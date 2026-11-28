@@ -13,13 +13,12 @@
 use std::collections::HashMap;
 
 use crate::FontId;
-use nimbus_rhi::format::Format;
-use nimbus_rhi::image::{Image2Desc, ImageTiling, ImageUsage};
-use nimbus_rhi::manager::allocator::{AllocationCreate, AllocationLocation};
-use nimbus_rhi::sampler::{SamplerAddressMode, SamplerFilter};
-use nimbus_rhi::types::MsaaSamples;
-use nimbus_rhi_ash::{Allocator, AshCommandQueue, Device, Image2, ImageView2, Sampler2};
 use nimbus_except::*;
+use nimbus_rhi::{
+	AllocationCreate, AllocationLocation, Allocator, Device, Format, Image2, Image2Builder,
+	ImageTiling, ImageUsage, MsaaSamples, Sampler2, Sampler2Builder, SamplerAddressMode,
+	SamplerFilter, TransferTime, UploadImage2Builder, Uploader, View2, View2Builder,
+};
 
 
 const ATLAS_SIZE: u32 = 2048;
@@ -33,11 +32,11 @@ pub struct CachedGlyph {
 }
 
 pub struct GlyphAtlas {
-	image: Image2,
+	image: Box<dyn Image2>,
 	#[allow(dead_code)]
-	view: ImageView2,
+	view: Box<dyn View2>,
 	#[allow(dead_code)]
-	sampler: Sampler2,
+	sampler: Box<dyn Sampler2>,
 	texture_id: u32,
 	width: u32,
 	height: u32,
@@ -50,31 +49,26 @@ pub struct GlyphAtlas {
 }
 
 impl GlyphAtlas {
-	pub fn new(device: &Device, allocator: &Allocator) -> Self {
-		let desc = Image2Desc {
-			width: ATLAS_SIZE,
-			height: ATLAS_SIZE,
-			format: Format::Norm8U,
-			usage: ImageUsage::Sampled | ImageUsage::TransferDst,
-			tiling: ImageTiling::Optimal,
-			create: AllocationCreate::empty(),
-			location: AllocationLocation::PreferDevice,
-			samples: MsaaSamples::Off,
-		};
+	pub fn new(device: &dyn Device, allocator: &dyn Allocator) -> Self {
+		let image = Image2Builder::new(ATLAS_SIZE, ATLAS_SIZE, Format::Norm8U)
+			.usage(ImageUsage::Sampled | ImageUsage::TransferDst)
+			.tiling(ImageTiling::Optimal)
+			.create(AllocationCreate::empty())
+			.location(AllocationLocation::PreferDevice)
+			.samples(MsaaSamples::Off)
+			.build(allocator);
 
-		let image = allocator.alloc_image2(&desc);
-		let view = device
-			.create_image_view(&image, Format::Norm8U)
-			.expect("Failed to create GlyphAtlas image view");
+		let view = View2Builder::new(image.as_ref(), Format::Norm8U).build(allocator);
 
-		let sampler = allocator.alloc_sampler2(
+		let sampler = Sampler2Builder::new(
 			[SamplerAddressMode::ClampToEdge; 3],
 			SamplerFilter::Linear,
 			SamplerFilter::Linear,
-		);
+		)
+		.build(allocator);
 
-		let texture_id = device.write_texture_descriptor(&view, &sampler);
-		nimbus_disp!(
+		let texture_id = device.write_texture_descriptor(view.as_ref(), sampler.as_ref());
+		nimbus_verb!(
 			"GlyphAtlas created ({}x{}) with texture_id={}",
 			ATLAS_SIZE,
 			ATLAS_SIZE,
@@ -171,21 +165,12 @@ impl GlyphAtlas {
 		Some(cached)
 	}
 
-	pub fn update_gpu(&mut self, device: &Device, allocator: &Allocator, queue: &AshCommandQueue) {
+	pub fn update_gpu(&mut self, uploader: &dyn Uploader) {
 		if self.dirty {
-			let res = device.upload_image_data(
-				allocator,
-				queue,
-				&self.image,
-				self.width,
-				self.height,
-				&self.cpu_buffer,
-			);
-			if let Err(e) = res {
-				nimbus_warn!("Failed to upload GlyphAtlas to GPU: {e:?}");
-			} else {
-				self.dirty = false;
-			}
+			UploadImage2Builder::new(self.image.as_mut(), &self.cpu_buffer)
+				.time(TransferTime::Now)
+				.upload(uploader);
+			self.dirty = false;
 		}
 	}
 }

@@ -1006,7 +1006,7 @@ dependencies = [
  "nimbus_platform",
  "nimbus_qdl",
  "nimbus_render2d",
- "nimbus_rhi_ash",
+ "nimbus_rhi_vk",
  "nimbus_theme",
  "nimbus_ui",
  "nimbus_ui_dock",
@@ -1025,7 +1025,7 @@ dependencies = [
  "nimbus_platform",
  "nimbus_render2d",
  "nimbus_rhi",
- "nimbus_rhi_ash",
+ "nimbus_rhi_vk",
  "nimbus_theme",
  "slotmap",
  "winit",
@@ -1049,7 +1049,6 @@ dependencies = [
  "nimbus_except",
  "nimbus_math",
  "nimbus_rhi",
- "nimbus_rhi_ash",
  "raw-window-handle",
  "winit",
 ]
@@ -1072,7 +1071,6 @@ dependencies = [
  "nimbus_except",
  "nimbus_math",
  "nimbus_rhi",
- "nimbus_rhi_ash",
 ]
 
 [[package]]
@@ -1085,7 +1083,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nimbus_rhi_ash"
+name = "nimbus_rhi_vk"
 version = "0.1.0"
 dependencies = [
  "ash",

@@ -11,6 +11,7 @@
 
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use nimbus_theme::Theme;
 use slotmap::SlotMap;
 use winit::application::ApplicationHandler;
@@ -19,15 +20,15 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
 use nimbus_except::*;
-use nimbus_rhi::manager::allocator::Allocator;
-use nimbus_rhi_ash::{AshVulkanBackend, CommandManager, Device};
+use nimbus_rhi::{Allocator, CommandManager, Device, PipelineManager, Uploader};
+use nimbus_rhi_vk::VkDevice;
 
 use crate::id::WindowHandle;
 use crate::task::{IntoTask, Task, TaskQueue};
 use crate::window::Window;
 
 
-pub type PreRenderCallback = Box<dyn FnMut(&Device, &CommandManager, &mut Window) + 'static>;
+pub type PreRenderCallback = Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
 
 pub struct Application {
 	pub theme: Theme,
@@ -48,7 +49,7 @@ impl Application {
 
 	pub fn set_on_pre_render<F>(&mut self, callback: F)
 	where
-		F: FnMut(&Device, &CommandManager, &mut Window) + 'static,
+		F: FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static,
 	{
 		self.on_pre_render = Some(Box::new(callback));
 	}
@@ -122,7 +123,9 @@ impl Application {
 			winit_map: HashMap::new(),
 			device: None,
 			allocator: None,
+			pipeline_manager: None,
 			cmd_manager: None,
+			uploader: None,
 		};
 
 		event_loop
@@ -140,9 +143,11 @@ struct AppRunner {
 	task_queue: TaskQueue,
 	on_pre_render: Option<PreRenderCallback>,
 	winit_map: HashMap<WindowId, WindowHandle>,
-	cmd_manager: Option<CommandManager>,
-	allocator: Option<Allocator<AshVulkanBackend>>,
-	device: Option<Device>,
+	uploader: Option<Arc<dyn Uploader>>,
+	cmd_manager: Option<Arc<dyn CommandManager>>,
+	pipeline_manager: Option<Arc<dyn PipelineManager>>,
+	allocator: Option<Arc<dyn Allocator>>,
+	device: Option<Arc<dyn Device>>,
 }
 
 impl Drop for AppRunner {
@@ -153,7 +158,9 @@ impl Drop for AppRunner {
 		self.on_pre_render = None;
 		self.windows.clear();
 		self.winit_map.clear();
+		self.uploader = None;
 		self.cmd_manager = None;
+		self.pipeline_manager = None;
 		self.allocator = None;
 		self.device = None;
 	}
@@ -162,25 +169,38 @@ impl Drop for AppRunner {
 impl ApplicationHandler for AppRunner {
 	fn resumed(&mut self, event_loop: &ActiveEventLoop) {
 		if self.device.is_none() {
-			nimbus_disp!("Initializing Application shared Vulkan RHI Device...");
+			nimbus_log!("Initializing Application shared RHI Device");
 
-			let mut device = Device::new_with_options("Nimbus Application", 0, 1, 0, 0, true);
-			let allocator = Allocator::new(&device);
-			device.init_descriptor_heap(&allocator);
-			let cmd_manager = CommandManager::new(&device);
+			let mut vk_device = VkDevice::new_with_options("Nimbus Application", 0, 1, 0, 0, true)
+				.expect("Failed to initialize RHI device");
+			let allocator: Arc<dyn Allocator> = Arc::new(vk_device.create_allocator());
+			let pipeline_manager: Arc<dyn PipelineManager> =
+				Arc::new(vk_device.create_pipeline_manager());
+			let cmd_manager: Arc<dyn CommandManager> = Arc::new(
+				vk_device
+					.create_command_manager()
+					.expect("Failed to create RHI command manager"),
+			);
+			let uploader: Arc<dyn Uploader> =
+				Arc::new(vk_device.create_uploader(allocator.clone(), cmd_manager.clone()));
+			vk_device.init_descriptor_heap(allocator.as_ref());
+			let device: Arc<dyn Device> = Arc::new(vk_device);
 
 			self.device = Some(device);
 			self.allocator = Some(allocator);
+			self.pipeline_manager = Some(pipeline_manager);
 			self.cmd_manager = Some(cmd_manager);
+			self.uploader = Some(uploader);
 		}
 
-		let device = self.device.as_ref().unwrap();
-		let allocator = self.allocator.as_ref().unwrap();
-		let cmd_manager = self.cmd_manager.as_ref().unwrap();
+		let device = self.device.as_ref().unwrap().as_ref();
+		let allocator = self.allocator.as_ref().unwrap().as_ref();
+		let pipeline_manager = self.pipeline_manager.as_ref().unwrap().as_ref();
+		let cmd_manager = self.cmd_manager.as_ref().unwrap().as_ref();
 
 		for (handle, window) in self.windows.iter_mut() {
 			if window.display.is_none() {
-				match window.init_graphics(event_loop, device, allocator, cmd_manager) {
+				match window.init_graphics(event_loop, device, allocator, pipeline_manager, cmd_manager) {
 					Ok(winit_id) => {
 						self.winit_map.insert(winit_id, handle);
 					}
@@ -215,7 +235,7 @@ impl ApplicationHandler for AppRunner {
 		};
 
 		let device = match &self.device {
-			Some(d) => d,
+			Some(d) => d.as_ref(),
 			None => return,
 		};
 
@@ -224,7 +244,7 @@ impl ApplicationHandler for AppRunner {
 		if let Some(window) = self.windows.get_mut(handle) {
 			match &event {
 				WindowEvent::CloseRequested => {
-					nimbus_disp!("Close requested for window \"{}\"", window.title);
+					nimbus_log!("Close requested for window \"{}\"", window.title);
 					window.handle_event(&event, device);
 					if window.should_close {
 						should_destroy = true;
@@ -232,11 +252,13 @@ impl ApplicationHandler for AppRunner {
 				}
 
 				WindowEvent::RedrawRequested => {
-					if let (Some(allocator), Some(cmd_manager)) = (&self.allocator, &self.cmd_manager) {
+					if let (Some(allocator), Some(cmd_manager), Some(uploader)) =
+						(&self.allocator, &self.cmd_manager, &self.uploader)
+					{
 						if let Some(cb) = &mut self.on_pre_render {
-							cb(device, cmd_manager, window);
+							cb(device, cmd_manager.as_ref(), window);
 						}
-						window.render_frame(device, allocator, cmd_manager, &self.theme);
+						window.render_frame(device, allocator.as_ref(), uploader.as_ref(), &self.theme);
 					}
 				}
 
@@ -252,7 +274,7 @@ impl ApplicationHandler for AppRunner {
 			self.windows.remove(handle);
 
 			if self.windows.is_empty() {
-				nimbus_disp!("All windows closed. Exiting Nimbus Application.");
+				nimbus_log!("All windows closed. Exiting Nimbus Application.");
 				event_loop.exit();
 			}
 		}
@@ -312,7 +334,7 @@ impl ApplicationHandler for AppRunner {
 				self.windows.remove(handle);
 			}
 			if self.windows.is_empty() {
-				nimbus_disp!("All windows closed. Exiting Nimbus Application.");
+				nimbus_log!("All windows closed. Exiting Nimbus Application.");
 				event_loop.exit();
 			}
 		}

@@ -60,12 +60,16 @@ pub fn get_log_level() -> LogType {
 
 pub fn resolve_module_tag(module_path: &str) -> &'static str {
 	match () {
+		_ if module_path.starts_with("nimbus_rhi_vk") => "RHI.VK",
 		_ if module_path.starts_with("nimbus_rhi") => "RHI",
 		_ if module_path.starts_with("nimbus_platform") => "PLATFORM",
 		_ if module_path.starts_with("nimbus_render") => "RENDER",
 		_ if module_path.starts_with("nimbus_math") => "MATH",
 		_ if module_path.starts_with("nimbus_core") => "CORE",
 		_ if module_path.starts_with("nimbus_ui") => "UI",
+		_ if module_path.starts_with("nimbus_qdl") => "QDL",
+		_ if module_path.starts_with("nimbus_theme") => "THEME",
+		_ if module_path.starts_with("nimbus_except") => "EXCEPT",
 		_ => "NIMBUS",
 	}
 }

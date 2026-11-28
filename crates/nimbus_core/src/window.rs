@@ -19,8 +19,7 @@ use nimbus_except::*;
 use nimbus_math::{Vec2, Vec4};
 use nimbus_platform::Display;
 use nimbus_render2d::Canvas2D;
-use nimbus_rhi::manager::allocator::Allocator;
-use nimbus_rhi_ash::{AshVulkanBackend, Command, CommandManager, Device, Synchronizer};
+use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Uploader};
 
 use crate::event::{ButtonState, Cursor, InputEvent, MouseButton};
 use crate::id::WindowHandle;
@@ -40,8 +39,8 @@ pub struct Window {
 	pub tree: UiTree,
 	pub(crate) display: Option<Display>,
 	pub(crate) canvas: Option<Canvas2D>,
-	pub(crate) synchronizer: Option<Synchronizer>,
-	pub(crate) cmd_buffers: Vec<Command>,
+	pub(crate) cmd_buffers: Vec<Box<dyn Command>>,
+	pub(crate) frame_index: usize,
 	pub(crate) last_cursor: Vec2<f32>,
 	pub(crate) last_cursor_icon: Cursor,
 	pub(crate) should_close: bool,
@@ -95,8 +94,8 @@ impl Window {
 			tree: UiTree::new(),
 			display: None,
 			canvas: None,
-			synchronizer: None,
 			cmd_buffers: Vec::new(),
+			frame_index: 0,
 			last_cursor: Vec2::ZERO,
 			last_cursor_icon: Cursor::Default,
 			should_close: false,
@@ -251,9 +250,10 @@ impl Window {
 	pub(crate) fn init_graphics(
 		&mut self,
 		event_loop: &ActiveEventLoop,
-		device: &Device,
-		allocator: &Allocator<AshVulkanBackend>,
-		cmd_manager: &CommandManager,
+		device: &dyn Device,
+		allocator: &dyn Allocator,
+		pipeline_manager: &dyn PipelineManager,
+		cmd_manager: &dyn CommandManager,
 	) -> Result<WindowId, String> {
 		let display = Display::new(
 			event_loop,
@@ -269,15 +269,19 @@ impl Window {
 			.scale_override
 			.unwrap_or(display.scale_factor() as f32)
 			.max(0.5);
-		let mut canvas = Canvas2D::new(device, allocator, display.swapchain().color_format());
+		let mut canvas = Canvas2D::new(
+			device,
+			allocator,
+			pipeline_manager,
+			display.swapchain().color_format(),
+		);
 		canvas.set_scale_factor(scale);
-		let synchronizer = Synchronizer::new(device, FRAMES_IN_FLIGHT);
 
 		let mut cmd_buffers = Vec::with_capacity(FRAMES_IN_FLIGHT as usize);
 		for _ in 0..FRAMES_IN_FLIGHT {
 			cmd_buffers.push(
 				cmd_manager
-					.allocate_graphic_command()
+					.allocate_graphics_command()
 					.map_err(|e| format!("Failed to allocate command buffer: {e}"))?,
 			);
 		}
@@ -289,14 +293,10 @@ impl Window {
 		self.winit_id = Some(winit_id);
 		self.display = Some(display);
 		self.canvas = Some(canvas);
-		self.synchronizer = Some(synchronizer);
 		self.cmd_buffers = cmd_buffers;
+		self.frame_index = 0;
 
-		nimbus_disp!(
-			"Window \"{}\" (id: {:?}) graphics initialized successfully!",
-			self.title,
-			winit_id
-		);
+		nimbus_log!("Window graphics initialized successfully!");
 
 		Ok(winit_id)
 	}
@@ -311,7 +311,7 @@ impl Window {
 		}
 	}
 
-	pub(crate) fn handle_event(&mut self, event: &WindowEvent, device: &Device) -> bool {
+	pub(crate) fn handle_event(&mut self, event: &WindowEvent, device: &dyn Device) -> bool {
 		let mut redraw_needed = false;
 
 		match event {
@@ -322,11 +322,6 @@ impl Window {
 			WindowEvent::Resized(size) => {
 				if size.width > 0 && size.height > 0 {
 					device.wait_idle();
-					device
-						.raw()
-						.compat()
-						.render_pass_cache
-						.clear_framebuffers(device.raw().device());
 					if let Some(display) = &mut self.display {
 						display.resize(size.width, size.height);
 						self.width = display.width();
@@ -603,9 +598,9 @@ impl Window {
 
 	pub(crate) fn render_frame(
 		&mut self,
-		device: &Device,
-		allocator: &Allocator<AshVulkanBackend>,
-		cmd_manager: &CommandManager,
+		device: &dyn Device,
+		allocator: &dyn Allocator,
+		uploader: &dyn Uploader,
 		theme: &Theme,
 	) {
 		self.process_tasks();
@@ -632,11 +627,10 @@ impl Window {
 			}
 		}
 
-		let (display, canvas, sync) =
-			match (&mut self.display, &mut self.canvas, &mut self.synchronizer) {
-				(Some(d), Some(c), Some(s)) => (d, c, s),
-				_ => return,
-			};
+		let (display, canvas) = match (&mut self.display, &mut self.canvas) {
+			(Some(d), Some(c)) => (d, c),
+			_ => return,
+		};
 
 		let scale = self
 			.scale_override
@@ -650,11 +644,6 @@ impl Window {
 			&& (inner_sz.width != display.width() || inner_sz.height != display.height())
 		{
 			device.wait_idle();
-			device
-				.raw()
-				.compat()
-				.render_pass_cache
-				.clear_framebuffers(device.raw().device());
 			display.resize(inner_sz.width, inner_sz.height);
 			self.width = display.width();
 			self.height = display.height();
@@ -664,20 +653,10 @@ impl Window {
 			self.tree.needs_layout = false;
 		}
 
-		sync.begin_frame();
-		let frame = sync.current_frame() as usize;
-		let wait_semaphore = sync.image_available_semaphore();
-
-		let image_index = match display.try_acquire_next_image_with_semaphore(&wait_semaphore) {
+		let image_index = match display.try_acquire_next_image() {
 			Ok(idx) => idx,
 			Err(_) => {
-				sync.end_frame();
 				device.wait_idle();
-				device
-					.raw()
-					.compat()
-					.render_pass_cache
-					.clear_framebuffers(device.raw().device());
 				let inner_sz = display.window().inner_size();
 				if inner_sz.width > 0 && inner_sz.height > 0 {
 					display.resize(inner_sz.width, inner_sz.height);
@@ -690,15 +669,11 @@ impl Window {
 				return;
 			}
 		};
-		let raw_target = match display.render_target(image_index) {
-			Some(t) => t,
-			None => {
-				sync.end_frame();
-				return;
-			}
+		let target = match display.render_target(image_index) {
+			Some(t) => t.without_depth(),
+			None => return,
 		};
 
-		let target = raw_target.without_depth();
 		let width = display.width();
 		let height = display.height();
 		if width != self.width || height != self.height {
@@ -722,44 +697,36 @@ impl Window {
 			self.tree.needs_layout = true;
 		}
 
-		// Dynamic render pass
+		// Record graphics pass
+		let frame = self.frame_index;
 		let cmd = &mut self.cmd_buffers[frame];
-		cmd.begin();
-
 		let clear_color = Vec4::new(
 			theme.monet.surface.container_lowest.r,
 			theme.monet.surface.container_lowest.g,
 			theme.monet.surface.container_lowest.b,
 			1.0,
 		);
-		cmd.begin_rendering(&target, clear_color);
 
-		canvas.render(
-			cmd,
-			&target,
-			width,
-			height,
-			device,
-			allocator,
-			cmd_manager.raw(),
-		);
+		cmd.record(|c| {
+			c.record_graphics(target.as_ref(), Some(clear_color), |r| {
+				canvas.render(r, width, height, allocator, uploader);
+			});
+		});
 
-		cmd.end_rendering(&target);
-		cmd.end();
+		if display.try_present(cmd.as_ref(), image_index).is_err() {
+			device.wait_idle();
+			let inner_sz = display.window().inner_size();
+			if inner_sz.width > 0 && inner_sz.height > 0 {
+				display.resize(inner_sz.width, inner_sz.height);
+				self.width = display.width();
+				self.height = display.height();
+			}
+			self.tree.needs_layout = true;
+			self.tree.needs_redraw = true;
+			display.request_redraw();
+		}
 
-		// Submit and present
-		let render_finished = display.render_finished_semaphore(image_index);
-		let in_flight_fence = sync.in_flight_fence();
-
-		cmd_manager.submit_with_sync(
-			cmd,
-			Some(&wait_semaphore),
-			Some(&render_finished),
-			Some(&in_flight_fence),
-		);
-
-		display.present_with_semaphore(image_index, &render_finished);
-		sync.end_frame();
+		self.frame_index = (self.frame_index + 1) % self.cmd_buffers.len();
 
 		// If any animation is actively running or layout/redraw was requested, queue next frame
 		if anim_active || self.tree.needs_redraw || self.tree.needs_layout {

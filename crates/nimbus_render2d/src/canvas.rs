@@ -10,9 +10,10 @@
 */
 
 use nimbus_math::Rect;
-use nimbus_rhi::types::Rect2D;
-use nimbus_rhi::{AllocationCreate, AllocationLocation, BufferUsage, Format, ShaderStage};
-use nimbus_rhi_ash::{AshCommandQueue, Command, Device, Allocator, Buffer, RenderTarget};
+use nimbus_rhi::{
+	AllocationCreate, AllocationLocation, Allocator, Buffer, BufferBuilder, BufferUsage, Device,
+	Format, PipelineManager, RecordGraphics, Rect2D, ShaderStage, Uploader,
+};
 
 use crate::{CurveShape, RectShape, TextShape};
 use crate::atlas::GlyphAtlas;
@@ -72,18 +73,23 @@ pub struct Canvas2D {
 	batches: Vec<DrawBatch>,
 	clip_stack: Vec<Rect<f32>>,
 	transform_stack: Vec<CanvasTransform>,
-	rect_buffers: [Option<Buffer>; FRAME_BUFFER_SLOTS],
-	glyph_buffers: [Option<Buffer>; FRAME_BUFFER_SLOTS],
-	curve_buffers: [Option<Buffer>; FRAME_BUFFER_SLOTS],
+	rect_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
+	glyph_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
+	curve_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
 	frame_slot: usize,
 	scale_factor: f32,
 }
 
 impl Canvas2D {
-	pub fn new(device: &Device, allocator: &Allocator, color_format: Format) -> Self {
-		let rect_pipeline = RectPipeline::new(device, color_format);
-		let text_pipeline = TextPipeline::new(device, color_format);
-		let curve_pipeline = CurvePipeline::new(device, color_format);
+	pub fn new(
+		device: &dyn Device,
+		allocator: &dyn Allocator,
+		pipeline_manager: &dyn PipelineManager,
+		color_format: Format,
+	) -> Self {
+		let rect_pipeline = RectPipeline::new(pipeline_manager, color_format);
+		let text_pipeline = TextPipeline::new(pipeline_manager, color_format);
+		let curve_pipeline = CurvePipeline::new(pipeline_manager, color_format);
 		let atlas = GlyphAtlas::new(device, allocator);
 
 		Self {
@@ -188,24 +194,22 @@ impl Canvas2D {
 	#[allow(clippy::too_many_arguments)]
 	pub fn render(
 		&mut self,
-		cmd: &mut Command,
-		_target: &RenderTarget,
+		rec: &mut dyn RecordGraphics,
 		width: u32,
 		height: u32,
-		device: &Device,
-		allocator: &Allocator,
-		queue: &AshCommandQueue,
+		allocator: &dyn Allocator,
+		uploader: &dyn Uploader,
 	) {
 		if self.batches.is_empty() {
 			return;
 		}
 
 		// Flush any new glyphs to the GPU atlas texture
-		self.atlas.update_gpu(device, allocator, queue);
+		self.atlas.update_gpu(uploader);
 
 		let scale = self.scale_factor.max(0.5);
 		let screen_size = [width as f32 / scale, height as f32 / scale];
-		cmd.set_viewport_and_scissor(width, height);
+		rec.set_viewport_and_scissor(width, height);
 
 		let slot = self.frame_slot;
 		self.frame_slot = (self.frame_slot + 1) % FRAME_BUFFER_SLOTS;
@@ -223,12 +227,13 @@ impl Canvas2D {
 				let alloc_size = byte_size
 					.max(INITIAL_BUFFER_CAPACITY as u64 * 96)
 					.next_power_of_two();
-				self.rect_buffers[slot] = Some(allocator.alloc_buffer(
-					alloc_size,
-					BufferUsage::StorageBuffer | BufferUsage::DeviceAddress,
-					AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite,
-					AllocationLocation::PreferHost,
-				));
+				self.rect_buffers[slot] = Some(
+					BufferBuilder::new(alloc_size)
+						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+						.create(AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite)
+						.location(AllocationLocation::PreferHost)
+						.build(allocator),
+				);
 			}
 
 			if let Some(buf) = &mut self.rect_buffers[slot] {
@@ -257,12 +262,13 @@ impl Canvas2D {
 				let alloc_size = byte_size
 					.max(INITIAL_BUFFER_CAPACITY as u64 * 48)
 					.next_power_of_two();
-				self.glyph_buffers[slot] = Some(allocator.alloc_buffer(
-					alloc_size,
-					BufferUsage::StorageBuffer | BufferUsage::DeviceAddress,
-					AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite,
-					AllocationLocation::PreferHost,
-				));
+				self.glyph_buffers[slot] = Some(
+					BufferBuilder::new(alloc_size)
+						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+						.create(AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite)
+						.location(AllocationLocation::PreferHost)
+						.build(allocator),
+				);
 			}
 
 			if let Some(buf) = &mut self.glyph_buffers[slot] {
@@ -291,12 +297,13 @@ impl Canvas2D {
 				let alloc_size = byte_size
 					.max(256u64 * std::mem::size_of::<CurveInstance>() as u64)
 					.next_power_of_two();
-				self.curve_buffers[slot] = Some(allocator.alloc_buffer(
-					alloc_size,
-					BufferUsage::StorageBuffer | BufferUsage::DeviceAddress,
-					AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite,
-					AllocationLocation::PreferHost,
-				));
+				self.curve_buffers[slot] = Some(
+					BufferBuilder::new(alloc_size)
+						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+						.create(AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite)
+						.location(AllocationLocation::PreferHost)
+						.build(allocator),
+				);
 			}
 
 			if let Some(buf) = &mut self.curve_buffers[slot] {
@@ -337,7 +344,7 @@ impl Canvas2D {
 			};
 
 			if current_scissor != Some(desired_scissor) {
-				cmd.set_scissor(
+				rec.set_scissor(
 					desired_scissor.x,
 					desired_scissor.y,
 					desired_scissor.width,
@@ -350,45 +357,45 @@ impl Canvas2D {
 				DrawBatch::Rects { start, count, .. } => {
 					if let Some(buf) = &self.rect_buffers[slot] {
 						if active_pipeline != Some(ActivePipeline::Rect) {
-							cmd.bind_pipeline(self.rect_pipeline.pipeline());
+							rec.bind_pipeline(self.rect_pipeline.pipeline());
 							let pc = RectPushConstants {
 								instance_addr: buf.address(),
 								screen_size,
 							};
-							cmd.push_constant(ShaderStage::Vertex, 0, &pc);
+							rec.push_constant(ShaderStage::Vertex, 0, &pc);
 							active_pipeline = Some(ActivePipeline::Rect);
 						}
-						cmd.draw(6, *count, 0, *start);
+						rec.draw(6, *count, 0, *start);
 					}
 				}
 				DrawBatch::Text { start, count, .. } => {
 					if let Some(buf) = &self.glyph_buffers[slot] {
 						if active_pipeline != Some(ActivePipeline::Text) {
-							cmd.bind_pipeline(self.text_pipeline.pipeline());
+							rec.bind_pipeline(self.text_pipeline.pipeline());
 							let pc = TextPushConstants {
 								glyph_addr: buf.address(),
 								screen_size,
 								texture_id: self.atlas.texture_id(),
 								_pad: 0,
 							};
-							cmd.push_constant(ShaderStage::Vertex | ShaderStage::Pixel, 0, &pc);
+							rec.push_constant(ShaderStage::Vertex | ShaderStage::Pixel, 0, &pc);
 							active_pipeline = Some(ActivePipeline::Text);
 						}
-						cmd.draw(6, *count, 0, *start);
+						rec.draw(6, *count, 0, *start);
 					}
 				}
 				DrawBatch::Curves { start, count, .. } => {
 					if let Some(buf) = &self.curve_buffers[slot] {
 						if active_pipeline != Some(ActivePipeline::Curve) {
-							cmd.bind_pipeline(self.curve_pipeline.pipeline());
+							rec.bind_pipeline(self.curve_pipeline.pipeline());
 							let pc = CurvePushConstants {
 								instance_addr: buf.address(),
 								screen_size,
 							};
-							cmd.push_constant(ShaderStage::Vertex, 0, &pc);
+							rec.push_constant(ShaderStage::Vertex, 0, &pc);
 							active_pipeline = Some(ActivePipeline::Curve);
 						}
-						cmd.draw(6, *count, 0, *start);
+						rec.draw(6, *count, 0, *start);
 					}
 				}
 			}

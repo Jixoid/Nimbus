@@ -10,17 +10,19 @@
 */
 
 
-pub mod allocator;
-pub mod command_manager;
-pub mod device;
-pub mod swapchain;
-pub mod synchronizer;
-pub mod uploader;
+mod allocator;
+mod command_manager;
+mod pipeline_manager;
+mod device;
+mod swapchain;
+mod uploader;
+mod types;
 
 
 pub use allocator::*;
 pub use command_manager::*;
+pub use pipeline_manager::*;
 pub use device::*;
 pub use swapchain::*;
-pub use synchronizer::*;
 pub use uploader::*;
+pub use types::*;

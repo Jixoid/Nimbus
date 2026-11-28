@@ -11,17 +11,18 @@
 
 
 use std::sync::Arc;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::dpi::LogicalSize;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{CursorIcon, Window, WindowAttributes};
 
-use nimbus_rhi_ash::{self as rhi, Device, Surface, Swapchain};
 use nimbus_except::*;
+use nimbus_rhi::{Command, Device, RenderTarget, RhiResult, Surface, Swapchain};
 
 
 pub struct Display {
-	swapchain: Swapchain,
-	surface: Surface,
+	swapchain: Box<dyn Swapchain>,
+	surface: Box<dyn Surface>,
 	window: Arc<Window>,
 	width: u32,
 	height: u32,
@@ -31,7 +32,7 @@ pub struct Display {
 impl Display {
 	pub fn new(
 		event_loop: &ActiveEventLoop,
-		device: &Device,
+		device: &dyn Device,
 		title: &str,
 		width: u32,
 		height: u32,
@@ -52,11 +53,22 @@ impl Display {
 		let phys_width = physical_size.width.max(1);
 		let phys_height = physical_size.height.max(1);
 
-		let surface = device.create_surface(&*window)?;
-		let swapchain = Swapchain::new(device, &surface, phys_width, phys_height, vsync);
+		let win_handle = window
+			.window_handle()
+			.map_err(|e| format!("Failed to get window handle: {e}"))?;
+		let disp_handle = window
+			.display_handle()
+			.map_err(|e| format!("Failed to get display handle: {e}"))?;
+
+		let surface = device
+			.create_surface(win_handle, disp_handle)
+			.map_err(|e| format!("Failed to create surface: {e}"))?;
+		let swapchain = device
+			.create_swapchain(surface.as_ref(), phys_width, phys_height, vsync)
+			.map_err(|e| format!("Failed to create swapchain: {e}"))?;
 		let (actual_width, actual_height) = swapchain.extent();
 
-		nimbus_disp!(
+		nimbus_log!(
 			"Platform window created: \"{}\" (logical: {}x{}, physical: {}x{}, scale: {:.2}) with swapchain ({} images)",
 			title,
 			width,
@@ -96,37 +108,20 @@ impl Display {
 		self.swapchain.acquire_next_image()
 	}
 
-	pub fn acquire_next_image_with_semaphore(&mut self, signal_semaphore: &rhi::Semaphore) -> u32 {
-		self
-			.swapchain
-			.acquire_next_image_with_semaphore(Some(signal_semaphore))
+	pub fn try_acquire_next_image(&mut self) -> RhiResult<u32> {
+		self.swapchain.try_acquire_next_image()
 	}
 
-	pub fn try_acquire_next_image_with_semaphore(
-		&mut self,
-		signal_semaphore: &rhi::Semaphore,
-	) -> rhi::RhiResult<u32> {
-		self
-			.swapchain
-			.try_acquire_next_image_with_semaphore(Some(signal_semaphore))
+	pub fn present(&mut self, cmd: &dyn Command, image_index: u32) {
+		self.swapchain.present(cmd, image_index);
 	}
 
-	pub fn present(&mut self, image_index: u32) {
-		self.swapchain.present(image_index);
+	pub fn try_present(&mut self, cmd: &dyn Command, image_index: u32) -> RhiResult<()> {
+		self.swapchain.try_present(cmd, image_index)
 	}
 
-	pub fn present_with_semaphore(&mut self, image_index: u32, wait_semaphore: &rhi::Semaphore) {
-		self
-			.swapchain
-			.present_with_semaphore(image_index, Some(wait_semaphore));
-	}
-
-	pub fn render_target(&self, index: u32) -> Option<rhi::RenderTarget<'_>> {
+	pub fn render_target(&self, index: u32) -> Option<&dyn RenderTarget> {
 		self.swapchain.render_target(index)
-	}
-
-	pub fn render_finished_semaphore(&self, index: u32) -> rhi::Semaphore {
-		self.swapchain.render_finished_semaphore(index)
 	}
 
 	pub fn set_cursor_icon(&self, icon: CursorIcon) {
@@ -161,11 +156,11 @@ impl Display {
 		self.swapchain.vsync()
 	}
 
-	pub fn swapchain(&self) -> &Swapchain {
-		&self.swapchain
+	pub fn swapchain(&self) -> &dyn Swapchain {
+		self.swapchain.as_ref()
 	}
 
-	pub fn surface(&self) -> &Surface {
-		&self.surface
+	pub fn surface(&self) -> &dyn Surface {
+		self.surface.as_ref()
 	}
 }

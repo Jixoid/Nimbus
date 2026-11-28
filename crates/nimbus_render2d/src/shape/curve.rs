@@ -10,12 +10,14 @@
 */
 
 
+use std::sync::Arc;
+
 use nimbus_math::{Color, Vec2};
-use nimbus_rhi::format::Format;
-use nimbus_rhi::pipeline::{Pipeline, PipelineMeta, PolygonMode, PrimitiveTopology};
-use nimbus_rhi::shader::{Shader, ShaderStage};
-use nimbus_rhi::types::MsaaSamples;
-use nimbus_rhi_ash::{AshVulkanBackend, Device};
+use nimbus_rhi::{
+	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayoutBuilder,
+	PipelineManager, PolygonMode, PrimitiveTopology, PushConstantSlot, ShaderBuilder, ShaderStage,
+	VT,
+};
 
 
 pub static CURVE_VERT_SPV: &[u8] = include_bytes!("../../shaders/curve.vert.spv");
@@ -127,36 +129,47 @@ pub struct CurvePushConstants {
 }
 
 pub struct CurvePipeline {
-	pipeline: Pipeline<AshVulkanBackend>,
+	pipeline: Arc<dyn PipelineGraphics>,
 }
 
 impl CurvePipeline {
-	pub fn new(device: &Device, color_format: Format) -> Self {
-		let vert_shader = Shader::new(device, ShaderStage::Vertex, CURVE_VERT_SPV, "main");
-		let frag_shader = Shader::new(device, ShaderStage::Pixel, CURVE_FRAG_SPV, "main");
+	pub fn new(pipeline_manager: &dyn PipelineManager, color_format: Format) -> Self {
+		let vert_shader = ShaderBuilder::new(ShaderStage::Vertex, CURVE_VERT_SPV, "main")
+			.build(pipeline_manager)
+			.expect("Failed to create curve vertex shader");
+		let frag_shader = ShaderBuilder::new(ShaderStage::Pixel, CURVE_FRAG_SPV, "main")
+			.build(pipeline_manager)
+			.expect("Failed to create curve fragment shader");
 
-		let meta = PipelineMeta::new_raw(
-			ShaderStage::Vertex,
-			std::mem::size_of::<CurvePushConstants>() as u32,
-		);
+		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Vertex,
+			types: vec![VT::new(
+				std::mem::size_of::<CurvePushConstants>() as u64,
+				4,
+				Format::Undefined,
+				1,
+			)],
+		}])
+		.build(pipeline_manager)
+		.expect("Failed to create curve pipeline layout");
 
-		let pipeline = Pipeline::new_graphics(
-			device,
-			&meta,
-			&[&vert_shader, &frag_shader],
-			PolygonMode::Fill,
-			PrimitiveTopology::TriangleList,
-			color_format,
-			Format::Undefined,
-			true,  // blend_enable
-			false, // depth_write
-			MsaaSamples::Off,
-		);
+		let pipeline = PipelineGraphicsBuilder::new(
+			layout.as_ref(),
+			vec![vert_shader.as_ref(), frag_shader.as_ref()],
+		)
+		.polygon_mode(PolygonMode::Fill)
+		.topology(PrimitiveTopology::TriangleList)
+		.color_format(color_format)
+		.depth(Format::Undefined, false)
+		.blend(true)
+		.samples(MsaaSamples::Off)
+		.build(pipeline_manager)
+		.expect("Failed to create curve graphics pipeline");
 
 		Self { pipeline }
 	}
 
-	pub fn pipeline(&self) -> &Pipeline<AshVulkanBackend> {
-		&self.pipeline
+	pub fn pipeline(&self) -> &dyn PipelineGraphics {
+		self.pipeline.as_ref()
 	}
 }
