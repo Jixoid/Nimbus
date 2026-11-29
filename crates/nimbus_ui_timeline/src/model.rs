@@ -181,10 +181,7 @@ impl TimelineTrack {
 
 fn eval_cubic(p0: f32, p1: f32, p2: f32, p3: f32, u: f32) -> f32 {
 	let inv = 1.0 - u;
-	inv * inv * inv * p0
-		+ 3.0 * inv * inv * u * p1
-		+ 3.0 * inv * u * u * p2
-		+ u * u * u * p3
+	inv * inv * inv * p0 + 3.0 * inv * inv * u * p1 + 3.0 * inv * u * u * p2 + u * u * u * p3
 }
 
 /// Evaluates `y(t)` on a cubic Bézier segment defined by `k0` and `k1` by solving `x(u) = t`.

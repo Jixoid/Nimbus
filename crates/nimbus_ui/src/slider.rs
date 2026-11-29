@@ -44,9 +44,10 @@ impl Slider {
 		let mut raw = self.min + ratio * (self.max - self.min);
 
 		if let Some(s) = self.step
-			&& s > 0.0 {
-				raw = (raw / s).round() * s;
-			}
+			&& s > 0.0
+		{
+			raw = (raw / s).round() * s;
+		}
 
 		raw.clamp(self.min, self.max)
 	}
@@ -128,12 +129,7 @@ impl Widget for Slider {
 		let right_start = val_pos + gap;
 		let right_w = (w - 1.0 - right_start).max(0.0);
 		if right_w > 0.0 {
-			let right_rect = Rect::new(
-				bounds.x() + right_start,
-				bounds.y() + 4.0,
-				right_w,
-				track_h,
-			);
+			let right_rect = Rect::new(bounds.x() + right_start, bounds.y() + 4.0, right_w, track_h);
 			canvas.draw(
 				RectShape::new(right_rect, monet[MonetRole::PrimaryOutline] * 0.5)
 					.radius4([inner_r, outer_r, outer_r, inner_r]),
@@ -219,7 +215,12 @@ impl Widget for Slider {
 		}
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"value" => self.value = value.expect_f32()?.clamp(self.min, self.max),
 			"min" => self.min = value.expect_f32()?,

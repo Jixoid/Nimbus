@@ -14,8 +14,8 @@ use std::{any, cell::Cell};
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent,
-	IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
+	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod,
+	LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -110,11 +110,9 @@ impl Popup {
 	pub fn set_open(&mut self, open: bool) {
 		self.open = open;
 		let target = if open { 1.0 } else { 0.0 };
-		self.progress.set_target(
-			target,
-			Duration::from_millis(150),
-			Easing::Emphasized,
-		);
+		self
+			.progress
+			.set_target(target, Duration::from_millis(150), Easing::Emphasized);
 	}
 
 	pub fn current_items(&self) -> &[PopupItem] {
@@ -168,21 +166,22 @@ impl Popup {
 	pub fn navigate_to(&mut self, index: usize, ctx: &mut EventCtx) {
 		let curr = self.current_items();
 		if let Some(item) = curr.get(index)
-			&& item.has_submenu() {
-				self.prev_stack = self.nav_stack.clone();
-				self.nav_stack.push(index);
-				self.hovered_index = None;
-				self.hovered_header = false;
-				self.slide_dir = 1.0;
-				self.slide_progress.snap_to(0.0);
-				self.slide_progress.set_target(
-					1.0,
-					Duration::from_millis(200),
-					Easing::EmphasizedDecelerate,
-				);
-				ctx.request_redraw();
-				ctx.request_layout();
-			}
+			&& item.has_submenu()
+		{
+			self.prev_stack = self.nav_stack.clone();
+			self.nav_stack.push(index);
+			self.hovered_index = None;
+			self.hovered_header = false;
+			self.slide_dir = 1.0;
+			self.slide_progress.snap_to(0.0);
+			self.slide_progress.set_target(
+				1.0,
+				Duration::from_millis(200),
+				Easing::EmphasizedDecelerate,
+			);
+			ctx.request_redraw();
+			ctx.request_layout();
+		}
 	}
 
 	pub fn navigate_back(&mut self, ctx: &mut EventCtx) {
@@ -209,14 +208,15 @@ impl Popup {
 	}
 
 	fn header_height(&self, has_title: bool) -> f32 {
-		if has_title {
-			34.0
-		} else {
-			0.0
-		}
+		if has_title { 34.0 } else { 0.0 }
 	}
 
-	fn calculate_row_rects(&self, bounds: Rect<f32>, items: &[PopupItem], has_title: bool) -> Vec<(Rect<f32>, bool)> {
+	fn calculate_row_rects(
+		&self,
+		bounds: Rect<f32>,
+		items: &[PopupItem],
+		has_title: bool,
+	) -> Vec<(Rect<f32>, bool)> {
 		let mut rows = Vec::with_capacity(items.len());
 		let item_height = self.item_row_height();
 		let mut curr_y = bounds.y() + self.header_height(has_title) + 4.0;
@@ -269,24 +269,32 @@ impl Popup {
 		hovered_header: bool,
 	) {
 		let monet = &theme.monet;
-		let page_bounds = Rect::new(bounds.x() + offset_x, bounds.y(), bounds.width(), bounds.height());
+		let page_bounds = Rect::new(
+			bounds.x() + offset_x,
+			bounds.y(),
+			bounds.width(),
+			bounds.height(),
+		);
 
 		// Header Bar
 		if let Some(t) = title {
 			let header_h = self.header_height(true);
-			let header_rect = Rect::new(page_bounds.x()+1.0, page_bounds.y()+1.0, page_bounds.width()-2.0, header_h);
+			let header_rect = Rect::new(
+				page_bounds.x() + 1.0,
+				page_bounds.y() + 1.0,
+				page_bounds.width() - 2.0,
+				header_h,
+			);
 
 			let top_r = theme.radius.medium;
-			canvas.draw(
-				if is_sub_level && hovered_header {
-					RectShape::new(header_rect, monet[MonetRole::Primary])
-						.radius4([top_r, top_r, 0.0, 0.0])
-						.noise(0.10)
-				} else {
-					RectShape::new(header_rect, monet[MonetRole::SurfaceContainer])
-						.radius4([top_r, top_r, 0.0, 0.0])
-				}
-			);
+			canvas.draw(if is_sub_level && hovered_header {
+				RectShape::new(header_rect, monet[MonetRole::Primary])
+					.radius4([top_r, top_r, 0.0, 0.0])
+					.noise(0.10)
+			} else {
+				RectShape::new(header_rect, monet[MonetRole::SurfaceContainer])
+					.radius4([top_r, top_r, 0.0, 0.0])
+			});
 
 			if is_sub_level {
 				let back_color = if hovered_header {
@@ -335,7 +343,10 @@ impl Popup {
 			let (row_rect, is_sep) = rows[i];
 
 			if is_sep {
-				canvas.draw(RectShape::new(row_rect, monet[MonetRole::SurfaceOutlineVariant]));
+				canvas.draw(RectShape::new(
+					row_rect,
+					monet[MonetRole::SurfaceOutlineVariant],
+				));
 				continue;
 			}
 
@@ -419,27 +430,53 @@ impl Popup {
 }
 
 
-fn draw_chevron_right(canvas: &mut Canvas2D, tip_x: f32, cy: f32, size: f32, thickness: f32, color: Color) {
+fn draw_chevron_right(
+	canvas: &mut Canvas2D,
+	tip_x: f32,
+	cy: f32,
+	size: f32,
+	thickness: f32,
+	color: Color,
+) {
 	let steps = (size / 0.5).ceil() as usize;
 	for i in 0..=steps {
 		let d = (i as f32) * (size / steps as f32);
 		let x = tip_x - size + d;
 		let y_top = cy - size + d;
 		let y_bot = cy + size - d;
-		canvas.draw(RectShape::new(Rect::new(x, y_top - thickness * 0.5, thickness, thickness), color));
-		canvas.draw(RectShape::new(Rect::new(x, y_bot - thickness * 0.5, thickness, thickness), color));
+		canvas.draw(RectShape::new(
+			Rect::new(x, y_top - thickness * 0.5, thickness, thickness),
+			color,
+		));
+		canvas.draw(RectShape::new(
+			Rect::new(x, y_bot - thickness * 0.5, thickness, thickness),
+			color,
+		));
 	}
 }
 
-fn draw_chevron_left(canvas: &mut Canvas2D, tip_x: f32, cy: f32, size: f32, thickness: f32, color: Color) {
+fn draw_chevron_left(
+	canvas: &mut Canvas2D,
+	tip_x: f32,
+	cy: f32,
+	size: f32,
+	thickness: f32,
+	color: Color,
+) {
 	let steps = (size / 0.5).ceil() as usize;
 	for i in 0..=steps {
 		let d = (i as f32) * (size / steps as f32);
 		let x = tip_x + size - d;
 		let y_top = cy - size + d;
 		let y_bot = cy + size - d;
-		canvas.draw(RectShape::new(Rect::new(x, y_top - thickness * 0.5, thickness, thickness), color));
-		canvas.draw(RectShape::new(Rect::new(x, y_bot - thickness * 0.5, thickness, thickness), color));
+		canvas.draw(RectShape::new(
+			Rect::new(x, y_top - thickness * 0.5, thickness, thickness),
+			color,
+		));
+		canvas.draw(RectShape::new(
+			Rect::new(x, y_bot - thickness * 0.5, thickness, thickness),
+			color,
+		));
 	}
 }
 
@@ -521,8 +558,8 @@ impl Widget for Popup {
 
 		// Animated Sliding Content
 		let slide_t = self.slide_progress.value();
-		let is_sliding = (self.slide_progress.is_animating() || slide_t < 0.999)
-			&& self.prev_stack != self.nav_stack;
+		let is_sliding =
+			(self.slide_progress.is_animating() || slide_t < 0.999) && self.prev_stack != self.nav_stack;
 
 		canvas.push_clip(bounds);
 
@@ -539,16 +576,7 @@ impl Widget for Popup {
 			let prev_sub = !self.prev_stack.is_empty();
 
 			self.draw_menu_page(
-				canvas,
-				ctx.theme,
-				font,
-				fface,
-				bounds,
-				out_offset,
-				prev_title,
-				prev_sub,
-				prev_items,
-				None,
+				canvas, ctx.theme, font, fface, bounds, out_offset, prev_title, prev_sub, prev_items, None,
 				false,
 			);
 
@@ -650,21 +678,23 @@ impl Widget for Popup {
 				if let Some(idx) = self.item_at_pos(*position) {
 					let curr = self.current_items();
 					if let Some(item) = curr.get(idx)
-						&& !item.disabled && item.text != "-" {
-							if item.has_submenu() {
-								// Drill down into submenu with animation
-								self.navigate_to(idx, ctx);
-								return EventResponse::Handled;
-							} else {
-								let item_text = item.text.clone();
-								self.selected_index = Some(idx);
-								if let Some(cb) = &mut self.on_selected {
-									cb.call2(idx, item_text);
-								}
-								ctx.request_redraw();
-								return EventResponse::Handled;
+						&& !item.disabled
+						&& item.text != "-"
+					{
+						if item.has_submenu() {
+							// Drill down into submenu with animation
+							self.navigate_to(idx, ctx);
+							return EventResponse::Handled;
+						} else {
+							let item_text = item.text.clone();
+							self.selected_index = Some(idx);
+							if let Some(cb) = &mut self.on_selected {
+								cb.call2(idx, item_text);
 							}
+							ctx.request_redraw();
+							return EventResponse::Handled;
 						}
+					}
 				}
 			}
 
@@ -674,7 +704,12 @@ impl Widget for Popup {
 		EventResponse::Ignored
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"title" => self.title = Some(value.expect_str()?.to_string()),
 			"min_width" => self.min_width = value.expect_f32()?,
@@ -840,15 +875,18 @@ impl From<PopupBuilder> for Popup {
 
 pub(crate) fn parse_popup_item(val: &PropertyValue) -> Option<PopupItem> {
 	if let Some(s) = val.as_str() {
-		return Some(PopupItem { text: s.to_string(), ..PopupItem::default()});
+		return Some(PopupItem {
+			text: s.to_string(),
+			..PopupItem::default()
+		});
 	}
 	if let Some(obj) = val.as_object() {
 		let text = obj.get("text").and_then(|t| t.as_str())?;
-		let mut item = PopupItem { text: text.to_string(), ..Default::default()};
-		if let Some(act) = obj
-			.get("action")
-			.and_then(|s| s.as_str())
-		{
+		let mut item = PopupItem {
+			text: text.to_string(),
+			..Default::default()
+		};
+		if let Some(act) = obj.get("action").and_then(|s| s.as_str()) {
 			item.action = Some(act.to_string());
 		}
 		if let Some(sc) = obj.get("shortcut").and_then(|s| s.as_str()) {

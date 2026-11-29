@@ -294,21 +294,33 @@ impl Pi for f128 {
 	}
 	fn sin(self) -> Self {
 		#[cfg(target_env = "msvc")]
-		{ (self as f64).sin() as f128 }
+		{
+			(self as f64).sin() as f128
+		}
 		#[cfg(not(target_env = "msvc"))]
-		{ self.sin() }
+		{
+			self.sin()
+		}
 	}
 	fn cos(self) -> Self {
 		#[cfg(target_env = "msvc")]
-		{ (self as f64).cos() as f128 }
+		{
+			(self as f64).cos() as f128
+		}
 		#[cfg(not(target_env = "msvc"))]
-		{ self.cos() }
+		{
+			self.cos()
+		}
 	}
 	fn tan(self) -> Self {
 		#[cfg(target_env = "msvc")]
-		{ (self as f64).tan() as f128 }
+		{
+			(self as f64).tan() as f128
+		}
 		#[cfg(not(target_env = "msvc"))]
-		{ self.tan() }
+		{
+			self.tan()
+		}
 	}
 	fn sin_cos(self) -> (Self, Self) {
 		#[cfg(target_env = "msvc")]
@@ -317,25 +329,39 @@ impl Pi for f128 {
 			(s as f128, c as f128)
 		}
 		#[cfg(not(target_env = "msvc"))]
-		{ self.sin_cos() }
+		{
+			self.sin_cos()
+		}
 	}
 	fn asin(self) -> Self {
 		#[cfg(target_env = "msvc")]
-		{ (self as f64).asin() as f128 }
+		{
+			(self as f64).asin() as f128
+		}
 		#[cfg(not(target_env = "msvc"))]
-		{ self.asin() }
+		{
+			self.asin()
+		}
 	}
 	fn acos(self) -> Self {
 		#[cfg(target_env = "msvc")]
-		{ (self as f64).acos() as f128 }
+		{
+			(self as f64).acos() as f128
+		}
 		#[cfg(not(target_env = "msvc"))]
-		{ self.acos() }
+		{
+			self.acos()
+		}
 	}
 	fn atan2(self, other: Self) -> Self {
 		#[cfg(target_env = "msvc")]
-		{ (self as f64).atan2(other as f64) as f128 }
+		{
+			(self as f64).atan2(other as f64) as f128
+		}
 		#[cfg(not(target_env = "msvc"))]
-		{ self.atan2(other) }
+		{
+			self.atan2(other)
+		}
 	}
 }
 
@@ -618,9 +644,13 @@ impl Sqrt for f64 {
 impl Sqrt for f128 {
 	fn sqrt(self) -> Self {
 		#[cfg(target_env = "msvc")]
-		{ (self as f64).sqrt() as f128 }
+		{
+			(self as f64).sqrt() as f128
+		}
 		#[cfg(not(target_env = "msvc"))]
-		{ self.sqrt() }
+		{
+			self.sqrt()
+		}
 	}
 }
 

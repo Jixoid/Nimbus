@@ -72,9 +72,7 @@ impl Widget for MultiProgressBar {
 
 		let total: f32 = self.segments.iter().map(|s| s.value.max(0.0)).sum();
 		if total <= 0.0001 && self.segments.is_empty() {
-			canvas.draw(
-				RectShape::new(ctx.bounds, monet[MonetRole::PrimaryOutline]).radius(pill_rad),
-			);
+			canvas.draw(RectShape::new(ctx.bounds, monet[MonetRole::PrimaryOutline]).radius(pill_rad));
 			return;
 		}
 
@@ -136,7 +134,12 @@ impl Widget for MultiProgressBar {
 		}
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"values" => {
 				let arr = value.expect_array()?;

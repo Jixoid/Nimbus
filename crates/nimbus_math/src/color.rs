@@ -38,7 +38,7 @@ impl<T: Number> Color<T> {
 		b: T::ZERO,
 		a: T::ONE,
 	};
-	
+
 	pub const WHITE: Self = Self {
 		r: T::ONE,
 		g: T::ONE,
@@ -125,24 +125,24 @@ impl<T: Float> Color<T> {
 		let b = chroma * f32::sin(h);
 
 		// OKLAB -> Linear sRGB
-		let l_ = light +(0.39633778 *a) +(0.21580376 *b);
-		let m_ = light -(0.105561346 *a) -(0.06385417 *b);
-		let s_ = light -(0.08948418 *a) -(1.2914855 *b);
+		let l_ = light + (0.39633778 * a) + (0.21580376 * b);
+		let m_ = light - (0.105561346 * a) - (0.06385417 * b);
+		let s_ = light - (0.08948418 * a) - (1.2914855 * b);
 
-		let l = l_ *l_ *l_;
-		let m = m_ *m_ *m_;
-		let s = s_ *s_ *s_;
+		let l = l_ * l_ * l_;
+		let m = m_ * m_ * m_;
+		let s = s_ * s_ * s_;
 
-		let r_lin = ( 4.0767417 *l) -(3.3077116 *m) +(0.23096994 *s);
-		let g_lin = (-1.268438 *l) +(2.6097574 *m) -(0.34131938 *s);
-		let b_lin = (-0.0041960863 *l) -(0.7034186 *m) +(1.7076147 *s);
+		let r_lin = (4.0767417 * l) - (3.3077116 * m) + (0.23096994 * s);
+		let g_lin = (-1.268438 * l) + (2.6097574 * m) - (0.34131938 * s);
+		let b_lin = (-0.0041960863 * l) - (0.7034186 * m) + (1.7076147 * s);
 
 		// Linear sRGB -> sRGB
 		let gamma_correct = |c: f32| -> f32 {
 			if c <= 0.0031308 {
-				12.92 *c
+				12.92 * c
 			} else {
-				1.055 *c.powf(1.0 / 2.4) -0.055
+				1.055 * c.powf(1.0 / 2.4) - 0.055
 			}
 		};
 
@@ -169,9 +169,9 @@ impl<T: Float> Color<T> {
 		let b_lin = to_linear(self.b.to_f32());
 
 		// Linear sRGB -> LMS
-		let l = (0.41222146 *r_lin) +(0.53633255 *g_lin) +(0.051445995 *b_lin);
-		let m = (0.2119035 *r_lin) +(0.6806995 *g_lin) +(0.10739696 *b_lin);
-		let s = (0.08830246 *r_lin) +(0.2817189 *g_lin) +(0.6299787 *b_lin);
+		let l = (0.41222146 * r_lin) + (0.53633255 * g_lin) + (0.051445995 * b_lin);
+		let m = (0.2119035 * r_lin) + (0.6806995 * g_lin) + (0.10739696 * b_lin);
+		let s = (0.08830246 * r_lin) + (0.2817189 * g_lin) + (0.6299787 * b_lin);
 
 		// LMS -> Non-linear LMS
 		let l_ = f32::powf(l, 1.0 / 3.0);
@@ -179,9 +179,9 @@ impl<T: Float> Color<T> {
 		let s_ = f32::powf(s, 1.0 / 3.0);
 
 		// Non-linear LMS -> OKLAB
-		let l = (0.21045426 *l_) +(0.7936178 *m_) -(0.004072047 *s_);
-		let a = (1.9779985 *l_) -(2.4285922 *m_) +(0.4505937 *s_);
-		let b = (0.025904037 *l_) +(0.78277177 *m_) -(0.80867577 *s_);
+		let l = (0.21045426 * l_) + (0.7936178 * m_) - (0.004072047 * s_);
+		let a = (1.9779985 * l_) - (2.4285922 * m_) + (0.4505937 * s_);
+		let b = (0.025904037 * l_) + (0.78277177 * m_) - (0.80867577 * s_);
 
 		// OKLAB -> OKLCH
 		let c = f32::sqrt(a * a + b * b);
@@ -190,11 +190,11 @@ impl<T: Float> Color<T> {
 		if h < 0.0 {
 			h += 360.0;
 		}
-		
+
 		(l, c, h)
 	}
 
-	
+
 	pub fn to_rgba_u8(&self) -> [u8; 4] {
 		let clamp_u8 = |v: T| -> u8 {
 			let clamped = T::clamp(v, T::ZERO, T::ONE);
@@ -410,11 +410,7 @@ pub fn parse_color(s: &str) -> Option<Color<f32>> {
 				pct.trim().parse::<f32>().ok()? / 100.0
 			} else {
 				let val = l_str.parse::<f32>().ok()?;
-				if val > 1.0 {
-					val / 100.0
-				} else {
-					val
-				}
+				if val > 1.0 { val / 100.0 } else { val }
 			};
 
 			let c_str = parts[1];

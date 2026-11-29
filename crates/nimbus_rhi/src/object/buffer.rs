@@ -18,7 +18,10 @@ use crate::{AllocationCreate, AllocationLocation, Allocator, AsAny, BufferUsage,
 
 /// Buffer Object
 pub trait Buffer: AsAny + Send + Sync {
-	fn builder(size: u64) -> BufferBuilder where Self: Sized {
+	fn builder(size: u64) -> BufferBuilder
+	where
+		Self: Sized,
+	{
 		BufferBuilder::new(size)
 	}
 
@@ -77,13 +80,13 @@ impl BufferBuilder {
 		self.usage = Some(usage);
 		self
 	}
-	
+
 	pub fn create(mut self, create: AllocationCreate) -> Self {
 		debug_assert_matches!(self.create, None);
 		self.create = Some(create);
 		self
 	}
-	
+
 	pub fn location(mut self, location: AllocationLocation) -> Self {
 		debug_assert_matches!(self.location, None);
 		self.location = Some(location);

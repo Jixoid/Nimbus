@@ -13,9 +13,8 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	Anchor, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent,
-	IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyError, PropertyValue,
-	Widget,
+	Anchor, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
+	LayoutCtx, MethodCallback, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
@@ -204,7 +203,11 @@ impl Widget for Viewport {
 					return EventResponse::Handled;
 				}
 			}
-			InputEvent::PointerButton { button, state, position } => {
+			InputEvent::PointerButton {
+				button,
+				state,
+				position,
+			} => {
 				let local = self.local_position(*position);
 				match state {
 					ButtonState::Pressed => {
@@ -239,9 +242,7 @@ impl Widget for Viewport {
 				}
 			}
 			InputEvent::Key {
-				key_name,
-				pressed,
-				..
+				key_name, pressed, ..
 			} => {
 				if let Some(cb) = &self.on_key {
 					cb.call2(key_name.clone(), *pressed);

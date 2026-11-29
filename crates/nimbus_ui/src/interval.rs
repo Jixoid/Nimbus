@@ -46,9 +46,10 @@ impl Interval {
 		let mut raw = self.min + ratio * (self.max - self.min);
 
 		if let Some(s) = self.step
-			&& s > 0.0 {
-				raw = (raw / s).round() * s;
-			}
+			&& s > 0.0
+		{
+			raw = (raw / s).round() * s;
+		}
 
 		raw.clamp(self.min, self.max)
 	}
@@ -110,15 +111,26 @@ impl Widget for Interval {
 		// Sol Boş Kısım (Start -> Pos1)
 		let left_w = (pos1 - gap - 1.0).max(0.0);
 		if left_w > 0.0 {
-			let left_rect = Rect::new(bounds.x() + 1.0, bounds.y() + track_padding, left_w, track_h);
-			canvas.draw(RectShape::new(left_rect, empty_color).radius4([outer_r, inner_r, inner_r, outer_r]));
+			let left_rect = Rect::new(
+				bounds.x() + 1.0,
+				bounds.y() + track_padding,
+				left_w,
+				track_h,
+			);
+			canvas
+				.draw(RectShape::new(left_rect, empty_color).radius4([outer_r, inner_r, inner_r, outer_r]));
 		}
 
 		// Orta Dolu Kısım (Pos1 -> Pos2)
 		let mid_start = pos1 + gap;
 		let mid_w = (pos2 - gap - mid_start).max(0.0);
 		if mid_w > 0.0 {
-			let mid_rect = Rect::new(bounds.x() + mid_start, bounds.y() + track_padding, mid_w, track_h);
+			let mid_rect = Rect::new(
+				bounds.x() + mid_start,
+				bounds.y() + track_padding,
+				mid_w,
+				track_h,
+			);
 			canvas.draw(
 				RectShape::new(mid_rect, monet[MonetRole::Secondary])
 					.radius(inner_r)
@@ -130,8 +142,15 @@ impl Widget for Interval {
 		let right_start = pos2 + gap;
 		let right_w = (w - 1.0 - right_start).max(0.0);
 		if right_w > 0.0 {
-			let right_rect = Rect::new(bounds.x() + right_start, bounds.y() + track_padding, right_w, track_h);
-			canvas.draw(RectShape::new(right_rect, empty_color).radius4([inner_r, outer_r, outer_r, inner_r]));
+			let right_rect = Rect::new(
+				bounds.x() + right_start,
+				bounds.y() + track_padding,
+				right_w,
+				track_h,
+			);
+			canvas.draw(
+				RectShape::new(right_rect, empty_color).radius4([inner_r, outer_r, outer_r, inner_r]),
+			);
 		}
 
 		// Handles (Pos1 ve Pos2)
@@ -270,7 +289,12 @@ impl Widget for Interval {
 		}
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"pos1" => self.pos1 = value.expect_f32()?.clamp(self.min, self.pos2),
 			"pos2" => self.pos2 = value.expect_f32()?.clamp(self.pos1, self.max),

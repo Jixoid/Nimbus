@@ -107,7 +107,12 @@ fn stepper_rects(box_bounds: Rect<f32>) -> (Rect<f32>, Rect<f32>) {
 	let x = box_bounds.max.x - w;
 	let half_h = box_bounds.height() * 0.5;
 	let up = Rect::new(x, box_bounds.y(), w, half_h);
-	let down = Rect::new(x, box_bounds.y() + half_h, w, (box_bounds.height() - half_h).max(0.0));
+	let down = Rect::new(
+		x,
+		box_bounds.y() + half_h,
+		w,
+		(box_bounds.height() - half_h).max(0.0),
+	);
 	(up, down)
 }
 
@@ -250,7 +255,10 @@ fn draw_spinbox_chrome(
 			title_w + 8.0,
 			3.0,
 		);
-		canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
+		canvas.draw(RectShape::new(
+			notch_rect,
+			monet[MonetRole::SurfaceContainer],
+		));
 
 		let title_font = match font {
 			Some(id) => Font::with_id(id, fface, 12.0),
@@ -303,9 +311,7 @@ fn draw_spinbox_chrome(
 	let draw_x = box_bounds.x() + TEXT_PADDING - scroll;
 	let text_y = box_bounds.y() + (box_bounds.height() - text_h) * 0.5;
 
-	if editing
-		&& let Some(sel_start) = selection_start
-	{
+	if editing && let Some(sel_start) = selection_start {
 		let sel_start = ensure_char_boundary(display_text, sel_start);
 		if sel_start != cursor_idx {
 			let start_pos = sel_start.min(cursor_idx);
@@ -678,8 +684,7 @@ impl Widget for SpinBox {
 								self.scrub_accum = 0.0;
 							} else {
 								self.is_dragging_text = true;
-								let local_x =
-									position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
+								let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
 								let idx = char_index_at_x(&self.buffer, self.font_size, local_x);
 								self.cursor_pos = idx;
 								self.selection_start = Some(idx);
@@ -719,8 +724,7 @@ impl Widget for SpinBox {
 							// Plain click without horizontal drag enters text-editing mode
 							self.editing = true;
 							self.buffer = self.value.to_string();
-							let local_x =
-								position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
+							let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
 							self.cursor_pos = char_index_at_x(&self.buffer, self.font_size, local_x);
 							self.selection_start = None;
 						}
@@ -1165,7 +1169,12 @@ impl FloatSpinBox {
 		if self.focused && self.editing {
 			self.buffer.clone()
 		} else {
-			format!("{}{}{}", self.prefix, self.format_value(self.value), self.suffix)
+			format!(
+				"{}{}{}",
+				self.prefix,
+				self.format_value(self.value),
+				self.suffix
+			)
 		}
 	}
 
@@ -1350,8 +1359,8 @@ impl Widget for FloatSpinBox {
 						let whole_steps = self.scrub_accum.trunc();
 						if whole_steps.abs() >= 1.0 {
 							self.scrub_accum -= whole_steps;
-							let next = self
-								.round_to_decimals((self.value + step * whole_steps).clamp(self.min, self.max));
+							let next =
+								self.round_to_decimals((self.value + step * whole_steps).clamp(self.min, self.max));
 							if (next - self.value).abs() > f64::EPSILON {
 								self.value = next;
 								self.buffer = self.format_value(next);
@@ -1409,8 +1418,7 @@ impl Widget for FloatSpinBox {
 								self.scrub_accum = 0.0;
 							} else {
 								self.is_dragging_text = true;
-								let local_x =
-									position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
+								let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
 								let idx = char_index_at_x(&self.buffer, self.font_size, local_x);
 								self.cursor_pos = idx;
 								self.selection_start = Some(idx);
@@ -1450,8 +1458,7 @@ impl Widget for FloatSpinBox {
 							// Plain click without horizontal drag enters text-editing mode
 							self.editing = true;
 							self.buffer = self.format_value(self.value);
-							let local_x =
-								position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
+							let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
 							self.cursor_pos = char_index_at_x(&self.buffer, self.font_size, local_x);
 							self.selection_start = None;
 						}

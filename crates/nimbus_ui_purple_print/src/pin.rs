@@ -196,7 +196,12 @@ pub(crate) fn draw_pin_icon(
 					let right_x = center.x + 1.0 + (1.0 - dy.abs() / 6.0) * 4.8;
 					let left_x = center.x - 5.0;
 					canvas.draw(RectShape::new(
-						Rect::new(left_x, center.y + dy - 0.6, (right_x - left_x).max(0.0), 1.3),
+						Rect::new(
+							left_x,
+							center.y + dy - 0.6,
+							(right_x - left_x).max(0.0),
+							1.3,
+						),
 						color,
 					));
 				}

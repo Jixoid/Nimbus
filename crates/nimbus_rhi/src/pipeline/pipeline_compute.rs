@@ -27,10 +27,7 @@ pub struct PipelineComputeBuilder<'a> {
 
 impl<'a> PipelineComputeBuilder<'a> {
 	pub fn new(layout: &'a dyn PipelineLayout, shader: &'a dyn Shader) -> Self {
-		Self {
-			layout,
-			shader,
-		}
+		Self { layout, shader }
 	}
 
 	pub fn build(self, pipemng: &dyn PipelineManager) -> RhiResult<Arc<dyn PipelineCompute>> {

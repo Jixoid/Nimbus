@@ -28,7 +28,8 @@ use crate::task::{IntoTask, Task, TaskQueue};
 use crate::window::Window;
 
 
-pub type PreRenderCallback = Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
+pub type PreRenderCallback =
+	Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
 
 pub struct Application {
 	pub theme: Theme,
@@ -105,10 +106,7 @@ impl Application {
 		android_app: winit::platform::android::activity::AndroidApp,
 	) -> Result<(), String> {
 		use winit::platform::android::EventLoopBuilderExtAndroid;
-		nimbus_platform::dialog::init_android(
-			android_app.vm_as_ptr(),
-			android_app.activity_as_ptr(),
-		);
+		nimbus_platform::dialog::init_android(android_app.vm_as_ptr(), android_app.activity_as_ptr());
 		let event_loop = EventLoop::builder()
 			.with_android_app(android_app)
 			.build()
@@ -323,7 +321,8 @@ impl ApplicationHandler for AppRunner {
 			}
 			if window.should_close {
 				closed_windows.push((handle, window.winit_id));
-			} else if window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
+			} else if window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed()
+			{
 				window.request_redraw();
 			}
 		}

@@ -58,24 +58,22 @@ impl PipelineManager for VkPipelineManager {
 			));
 		}
 
-		let words: Vec<u32> = if (desc.code.as_ptr() as usize)
-			.is_multiple_of(std::mem::align_of::<u32>())
-		{
-			unsafe {
-				std::slice::from_raw_parts(desc.code.as_ptr() as *const u32, desc.code.len() / 4)
-					.to_vec()
-			}
-		} else {
-			let mut words = vec![0u32; desc.code.len() / 4];
-			unsafe {
-				std::ptr::copy_nonoverlapping(
-					desc.code.as_ptr(),
-					words.as_mut_ptr() as *mut u8,
-					desc.code.len(),
-				);
-			}
-			words
-		};
+		let words: Vec<u32> =
+			if (desc.code.as_ptr() as usize).is_multiple_of(std::mem::align_of::<u32>()) {
+				unsafe {
+					std::slice::from_raw_parts(desc.code.as_ptr() as *const u32, desc.code.len() / 4).to_vec()
+				}
+			} else {
+				let mut words = vec![0u32; desc.code.len() / 4];
+				unsafe {
+					std::ptr::copy_nonoverlapping(
+						desc.code.as_ptr(),
+						words.as_mut_ptr() as *mut u8,
+						desc.code.len(),
+					);
+				}
+				words
+			};
 
 		let info = vk::ShaderModuleCreateInfo::default().code(&words);
 		let module = unsafe {
@@ -105,8 +103,7 @@ impl PipelineManager for VkPipelineManager {
 		&self,
 		desc: PipelineGraphicsBuilder,
 	) -> RhiResult<Arc<dyn PipelineGraphics>> {
-		let pipeline =
-			VkPipelineGraphics::create(&self.device, &self.compat, self.bindless_set, desc)?;
+		let pipeline = VkPipelineGraphics::create(&self.device, &self.compat, self.bindless_set, desc)?;
 		Ok(Arc::new(pipeline))
 	}
 

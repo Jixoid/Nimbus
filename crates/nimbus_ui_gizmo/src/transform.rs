@@ -22,9 +22,7 @@ use nimbus_core::{
 use nimbus_math::{Color, Plane, Quat, Rad, Rect, Transform, Vec2, Vec3};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
 
-use crate::camera::{
-	GizmoCamera, closest_axis_param, dist_point_to_segment_2d, point_in_quad_2d,
-};
+use crate::camera::{GizmoCamera, closest_axis_param, dist_point_to_segment_2d, point_in_quad_2d};
 
 
 const COLOR_X: Color = Color::new(0.95, 0.26, 0.30, 1.0);
@@ -170,8 +168,11 @@ impl TransformGizmo {
 	}
 
 	pub fn animate_camera(&mut self, camera: GizmoCamera) {
-		self.camera_anim
-			.set_target(camera, Duration::from_millis(280), Easing::EmphasizedDecelerate);
+		self.camera_anim.set_target(
+			camera,
+			Duration::from_millis(280),
+			Easing::EmphasizedDecelerate,
+		);
 	}
 
 	pub fn animate_camera_with(&mut self, camera: GizmoCamera, duration: Duration, easing: Easing) {
@@ -335,7 +336,13 @@ impl TransformGizmo {
 		}
 	}
 
-	fn draw_translate(&self, canvas: &mut Canvas2D, bounds: Rect<f32>, origin: Vec3<f32>, world_len: f32) {
+	fn draw_translate(
+		&self,
+		canvas: &mut Canvas2D,
+		bounds: Rect<f32>,
+		origin: Vec3<f32>,
+		world_len: f32,
+	) {
 		let Some((origin_2d, _)) = self.camera().project(origin, bounds) else {
 			return;
 		};
@@ -411,7 +418,13 @@ impl TransformGizmo {
 		);
 	}
 
-	fn draw_rotate(&self, canvas: &mut Canvas2D, bounds: Rect<f32>, origin: Vec3<f32>, world_len: f32) {
+	fn draw_rotate(
+		&self,
+		canvas: &mut Canvas2D,
+		bounds: Rect<f32>,
+		origin: Vec3<f32>,
+		world_len: f32,
+	) {
 		let Some((origin_2d, _)) = self.camera().project(origin, bounds) else {
 			return;
 		};
@@ -480,7 +493,13 @@ impl TransformGizmo {
 		}
 	}
 
-	fn draw_scale(&self, canvas: &mut Canvas2D, bounds: Rect<f32>, origin: Vec3<f32>, world_len: f32) {
+	fn draw_scale(
+		&self,
+		canvas: &mut Canvas2D,
+		bounds: Rect<f32>,
+		origin: Vec3<f32>,
+		world_len: f32,
+	) {
 		let Some((origin_2d, _)) = self.camera().project(origin, bounds) else {
 			return;
 		};
@@ -508,12 +527,7 @@ impl TransformGizmo {
 			canvas.draw(CurveShape::line(origin_2d, tip_2d, thickness, col));
 			canvas.draw(
 				RectShape::new(
-					Rect::new(
-						tip_2d.x - box_s * 0.5,
-						tip_2d.y - box_s * 0.5,
-						box_s,
-						box_s,
-					),
+					Rect::new(tip_2d.x - box_s * 0.5, tip_2d.y - box_s * 0.5, box_s, box_s),
 					col,
 				)
 				.radius(2.0),
@@ -595,11 +609,9 @@ impl Widget for TransformGizmo {
 					match self.mode {
 						GizmoMode::Translate => match drag.handle {
 							GizmoHandle::AxisX | GizmoHandle::AxisY | GizmoHandle::AxisZ => {
-								if let Some(t) = closest_axis_param(
-									&ray,
-									drag.start_transform.translation,
-									drag.axis_dir,
-								) {
+								if let Some(t) =
+									closest_axis_param(&ray, drag.start_transform.translation, drag.axis_dir)
+								{
 									let delta = Self::snap_val(
 										t - drag.start_axis_param,
 										self.snap.translate,
@@ -630,11 +642,11 @@ impl Widget for TransformGizmo {
 						},
 
 						GizmoMode::Rotate => {
-							if let Some((origin_2d, _)) =
-								self.camera().project(drag.start_transform.translation, bounds)
+							if let Some((origin_2d, _)) = self
+								.camera()
+								.project(drag.start_transform.translation, bounds)
 							{
-								let cur_ang =
-									(position.y - origin_2d.y).atan2(position.x - origin_2d.x);
+								let cur_ang = (position.y - origin_2d.y).atan2(position.x - origin_2d.x);
 								let mut delta = cur_ang - drag.start_angle;
 								if delta > std::f32::consts::PI {
 									delta -= TAU;
@@ -654,18 +666,15 @@ impl Widget for TransformGizmo {
 									raw_rad
 								};
 								drag.current_angle_delta = snapped_rad;
-								let q_delta =
-									Quat::from_axis_angle(drag.axis_dir, Rad::new(snapped_rad));
-								self.transform.rotation =
-									(q_delta * drag.start_transform.rotation).normalize();
+								let q_delta = Quat::from_axis_angle(drag.axis_dir, Rad::new(snapped_rad));
+								self.transform.rotation = (q_delta * drag.start_transform.rotation).normalize();
 								self.emit_changed();
 							}
 						}
 
 						GizmoMode::Scale => {
 							let dx = (position.x - drag.start_pointer.x) * 0.01;
-							let factor = Self::snap_val(1.0 + dx, self.snap.scale, self.snap.enabled)
-								.max(0.05);
+							let factor = Self::snap_val(1.0 + dx, self.snap.scale, self.snap.enabled).max(0.05);
 							let mut s = drag.start_transform.scale;
 							match drag.handle {
 								GizmoHandle::AxisX => s.x = (s.x * factor).max(0.01),

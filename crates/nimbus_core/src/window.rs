@@ -268,9 +268,11 @@ impl Window {
 			canvas.set_scale_factor(effective);
 		}
 		if let Some(display) = &self.display {
-			self
-				.tree
-				.layout_all(Self::logical_size(display.width(), display.height(), effective));
+			self.tree.layout_all(Self::logical_size(
+				display.width(),
+				display.height(),
+				effective,
+			));
 			self.tree.needs_layout = false;
 			self.tree.needs_redraw = true;
 			display.request_redraw();
@@ -457,12 +459,13 @@ impl Window {
 				let scale = self.scale_factor();
 				let scroll_delta = match delta {
 					MouseScrollDelta::LineDelta(x, y) => Vec2::new(*x * 32.0, *y * 32.0),
-					MouseScrollDelta::PixelDelta(p) => {
-						Vec2::new(p.x as f32 / scale, p.y as f32 / scale)
-					}
+					MouseScrollDelta::PixelDelta(p) => Vec2::new(p.x as f32 / scale, p.y as f32 / scale),
 				};
 
-				if self.tree.dispatch_pointer_scroll(self.last_cursor, scroll_delta) {
+				if self
+					.tree
+					.dispatch_pointer_scroll(self.last_cursor, scroll_delta)
+				{
 					redraw_needed = true;
 				}
 			}
@@ -633,11 +636,10 @@ impl Window {
 								redraw_needed = true;
 							} else {
 								retrigger_ime = true;
-								if self.tree.dispatch_pointer_button(
-									MouseButton::Left,
-									ButtonState::Released,
-									pos,
-								) {
+								if self
+									.tree
+									.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, pos)
+								{
 									redraw_needed = true;
 								}
 							}

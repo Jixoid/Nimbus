@@ -103,11 +103,9 @@ impl ScrollState {
 		if (new_target - current_target).abs() < 0.001 {
 			return false;
 		}
-		self.anim.set_target(
-			new_target,
-			Duration::from_millis(160),
-			Easing::Decelerate,
-		);
+		self
+			.anim
+			.set_target(new_target, Duration::from_millis(160), Easing::Decelerate);
 		self.offset = self.anim.value();
 		true
 	}
@@ -147,11 +145,9 @@ impl ScrollState {
 	pub fn end_touch_scroll(&mut self) -> bool {
 		self.touch_scrolling = false;
 		if self.overscroll.value().abs() > 0.01 {
-			self.overscroll.set_target(
-				0.0,
-				Duration::from_millis(260),
-				Easing::Decelerate,
-			);
+			self
+				.overscroll
+				.set_target(0.0, Duration::from_millis(260), Easing::Decelerate);
 			true
 		} else {
 			false
@@ -265,8 +261,16 @@ impl ScrollState {
 
 			InputEvent::TouchScroll { delta } => {
 				if !self.touch_scrolling {
-					let primary = if is_vertical { delta.y.abs() } else { delta.x.abs() };
-					let cross = if is_vertical { delta.x.abs() } else { delta.y.abs() };
+					let primary = if is_vertical {
+						delta.y.abs()
+					} else {
+						delta.x.abs()
+					};
+					let cross = if is_vertical {
+						delta.x.abs()
+					} else {
+						delta.y.abs()
+					};
 					if primary <= cross || primary < 0.001 {
 						return EventResponse::Ignored;
 					}
@@ -294,13 +298,14 @@ impl ScrollState {
 			} => match state {
 				ButtonState::Pressed => {
 					if let Some(thumb) = self.thumb_rect(bounds, is_vertical)
-						&& thumb.contains_point(*position) {
-							self.is_dragging = true;
-							self.drag_start_pos = if is_vertical { position.y } else { position.x };
-							self.drag_start_offset = self.anim.value();
-							ctx.request_redraw();
-							return EventResponse::Handled;
-						}
+						&& thumb.contains_point(*position)
+					{
+						self.is_dragging = true;
+						self.drag_start_pos = if is_vertical { position.y } else { position.x };
+						self.drag_start_offset = self.anim.value();
+						ctx.request_redraw();
+						return EventResponse::Handled;
+					}
 				}
 				ButtonState::Released => {
 					if self.is_dragging {
@@ -350,13 +355,7 @@ impl ScrollState {
 		EventResponse::Ignored
 	}
 
-	pub fn draw(
-		&self,
-		canvas: &mut Canvas2D,
-		bounds: Rect<f32>,
-		is_vertical: bool,
-		theme: &Theme,
-	) {
+	pub fn draw(&self, canvas: &mut Canvas2D, bounds: Rect<f32>, is_vertical: bool, theme: &Theme) {
 		if let Some(thumb) = self.thumb_rect(bounds, is_vertical) {
 			let color = if self.is_dragging {
 				theme.monet[MonetRole::Primary]
@@ -532,7 +531,12 @@ impl Widget for ScrollView {
 		}
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"scrollable_x" => self.scrollable_x = value.expect_bool()?,
 			"scrollable_y" => self.scrollable_y = value.expect_bool()?,

@@ -16,14 +16,14 @@ pub use nimbus_except as except;
 pub use nimbus_math as math;
 pub use nimbus_platform as platform;
 pub use nimbus_render2d as render2d;
-pub use nimbus_rhi_vk as rhi_vk;
+pub use nimbus_rhi as rhi;
 pub use nimbus_qdl as qdl;
 pub use nimbus_theme as theme;
 
 pub mod ext {
 	pub use nimbus_ui_purple_print as purple_print;
-	pub use nimbus_ui_gizmo        as gizmo;
-	pub use nimbus_ui_dock         as dock;
-	pub use nimbus_ui_timeline     as timeline;
-	pub use nimbus_ui_inspector    as inspector;
+	pub use nimbus_ui_gizmo as gizmo;
+	pub use nimbus_ui_dock as dock;
+	pub use nimbus_ui_timeline as timeline;
+	pub use nimbus_ui_inspector as inspector;
 }

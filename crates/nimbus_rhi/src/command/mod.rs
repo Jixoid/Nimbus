@@ -10,10 +10,10 @@
 */
 
 
-mod types;
 mod command;
-mod record_graphics;
 mod record_compute;
+mod record_graphics;
+mod types;
 
 pub use types::*;
 pub use command::*;

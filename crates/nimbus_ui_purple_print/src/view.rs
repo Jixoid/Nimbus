@@ -176,15 +176,15 @@ impl PurplePrintView {
 				direction: PinDirection::Input,
 				index: to_pin,
 			}),
-		)
-			&& (src.kind != dst.kind
-				|| !NodePin::is_compatible_types(src.data_type.as_deref(), dst.data_type.as_deref()))
-			{
-				return false;
-			}
+		) && (src.kind != dst.kind
+			|| !NodePin::is_compatible_types(src.data_type.as_deref(), dst.data_type.as_deref()))
+		{
+			return false;
+		}
 
 		// One incoming wire per input pin
-		self.connections
+		self
+			.connections
 			.retain(|c| !(c.to_node == to_node && c.to_pin == to_pin));
 
 		let conn = WireConnection {
@@ -221,7 +221,8 @@ impl PurplePrintView {
 	/// Removes all wires attached to `node_id`
 	pub fn disconnect_node(&mut self, node_id: ObjectID) -> bool {
 		let before = self.connections.len();
-		self.connections
+		self
+			.connections
 			.retain(|c| c.from_node != node_id && c.to_node != node_id);
 		let removed = self.connections.len() != before;
 		if removed && let Some(cb) = &self.on_disconnect {
@@ -247,14 +248,16 @@ impl PurplePrintView {
 	}
 
 	fn hit_node(&self, local_pos: Vec2<f32>) -> Option<&CachedNode> {
-		self.cached_nodes
+		self
+			.cached_nodes
 			.iter()
 			.rev()
 			.find(|n| n.rect.contains_point(local_pos))
 	}
 
 	fn find_cached_pin(&self, target: PinRef) -> Option<&CachedPin> {
-		self.cached_nodes
+		self
+			.cached_nodes
 			.iter()
 			.find(|n| n.id == target.node_id)
 			.and_then(|n| n.pins.iter().find(|p| p.pin_ref == target))
@@ -297,10 +300,8 @@ impl PurplePrintView {
 					let state = if pin.pin_ref.direction == src_ref.direction {
 						WireState::Invalid
 					} else if pin.kind != src_kind
-						|| !NodePin::is_compatible_types(
-							src_dtype.as_deref(),
-							pin.data_type.as_deref(),
-						) {
+						|| !NodePin::is_compatible_types(src_dtype.as_deref(), pin.data_type.as_deref())
+					{
 						WireState::NoSuitable
 					} else {
 						let (out_node, in_node) = match src_ref.direction {
@@ -356,9 +357,9 @@ impl Widget for PurplePrintView {
 		let children = ctx.children();
 
 		// Remove stale connections pointing to removed nodes
-		self.connections.retain(|c| {
-			children.contains(&c.from_node) && children.contains(&c.to_node)
-		});
+		self
+			.connections
+			.retain(|c| children.contains(&c.from_node) && children.contains(&c.to_node));
 
 		self.cached_nodes.clear();
 		self.render_wires.clear();
@@ -487,8 +488,15 @@ impl Widget for PurplePrintView {
 		for col in start_col..=end_col {
 			let x = bounds.x() + col as f32 * cell + self.pan.x;
 			let is_major = col.rem_euclid(major) == 0;
-			let (w, col_rgba) = if is_major { (1.5, major_col) } else { (1.0, minor_col) };
-			canvas.draw(RectShape::new(Rect::new(x, bounds.y(), w, bounds.height()), col_rgba));
+			let (w, col_rgba) = if is_major {
+				(1.5, major_col)
+			} else {
+				(1.0, minor_col)
+			};
+			canvas.draw(RectShape::new(
+				Rect::new(x, bounds.y(), w, bounds.height()),
+				col_rgba,
+			));
 		}
 
 		let start_row = ((-self.pan.y) / cell).floor() as i32;
@@ -496,8 +504,15 @@ impl Widget for PurplePrintView {
 		for row in start_row..=end_row {
 			let y = bounds.y() + row as f32 * cell + self.pan.y;
 			let is_major = row.rem_euclid(major) == 0;
-			let (h, col_rgba) = if is_major { (1.5, major_col) } else { (1.0, minor_col) };
-			canvas.draw(RectShape::new(Rect::new(bounds.x(), y, bounds.width(), h), col_rgba));
+			let (h, col_rgba) = if is_major {
+				(1.5, major_col)
+			} else {
+				(1.0, minor_col)
+			};
+			canvas.draw(RectShape::new(
+				Rect::new(bounds.x(), y, bounds.width(), h),
+				col_rgba,
+			));
 		}
 
 		// Connected Bezier wires (drawn behind nodes)
@@ -589,8 +604,7 @@ impl Widget for PurplePrintView {
 					if clicked_pin.pin_ref.direction == PinDirection::Input
 						&& let Some(pos) = self.connections.iter().position(|c| {
 							c.to_node == clicked_pin.pin_ref.node_id && c.to_pin == clicked_pin.pin_ref.index
-						})
-					{
+						}) {
 						let removed = self.connections.remove(pos);
 						if let Some(cb) = &self.on_disconnect {
 							cb.call1(removed.to_pin);

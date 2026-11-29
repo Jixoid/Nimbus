@@ -13,8 +13,8 @@
 use ash::vk;
 
 use nimbus_rhi::{
-	BufferUsage, CullMode, Format, ImageTiling, ImageUsage, IndexType, MsaaSamples,
-	PolygonMode, PrimitiveTopology, SamplerAddressMode, SamplerFilter, ShaderStage,
+	BufferUsage, CullMode, Format, ImageTiling, ImageUsage, IndexType, MsaaSamples, PolygonMode,
+	PrimitiveTopology, SamplerAddressMode, SamplerFilter, ShaderStage,
 };
 
 

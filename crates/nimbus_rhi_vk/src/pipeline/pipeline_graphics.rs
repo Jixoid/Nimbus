@@ -15,13 +15,13 @@ use std::sync::Arc;
 use ash::vk;
 
 use nimbus_rhi::{
-	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PolygonMode,
-	PrimitiveTopology, RhiError, RhiResult,
+	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PolygonMode, PrimitiveTopology,
+	RhiError, RhiResult,
 };
 
 use crate::convert::{
-	to_vk_cull_mode, to_vk_format, to_vk_polygon_mode, to_vk_primitive_topology,
-	to_vk_sample_count, to_vk_shader_stage,
+	to_vk_cull_mode, to_vk_format, to_vk_polygon_mode, to_vk_primitive_topology, to_vk_sample_count,
+	to_vk_shader_stage,
 };
 use crate::manager::DeviceCompat;
 use crate::pipeline::{VkPipelineLayout, VkShader};
@@ -127,8 +127,7 @@ impl VkPipelineGraphics {
 						PrimitiveTopology::LineList
 							| PrimitiveTopology::LineStrip
 							| PrimitiveTopology::PointList
-					)
-				{
+					) {
 					vk::CullModeFlags::NONE
 				} else {
 					vk::CullModeFlags::BACK

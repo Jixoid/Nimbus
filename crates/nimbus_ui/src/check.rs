@@ -14,8 +14,8 @@ use std::any;
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent,
-	Interpolate, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
+	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, Interpolate,
+	IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -77,7 +77,7 @@ impl Widget for Check {
 			monet[MonetRole::PrimaryOutline]
 		};
 		let border_color = inactive_border.interpolate(&monet[MonetRole::Primary], t_clamped);
-		
+
 		let box_radius = ctx.theme.radius.small.min(box_size * 0.34);
 		canvas.draw(
 			RectShape::new(box_rect, Color::TRANSPARENT)
@@ -144,7 +144,12 @@ impl Widget for Check {
 		EventResponse::Ignored
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"checked" => {
 				let b = value.expect_bool()?;

@@ -27,15 +27,15 @@ pub mod multi_progress;
 pub mod popup;
 pub mod progress;
 pub mod radio;
-pub mod slider;
 pub mod scroll;
+pub mod slider;
 pub mod spacer;
 pub mod spinbox;
 pub mod spinner;
 pub mod stack;
-pub mod text;
 pub mod switch;
 pub mod tabs;
+pub mod text;
 pub mod toast;
 pub mod tooltip;
 pub mod treeview;
@@ -89,7 +89,9 @@ pub fn register_widgets(registry: &mut WidgetRegistry) {
 	registry.register("qstd::switch", || Box::new(Switch::default()));
 	registry.register("qstd::slider", || Box::new(Slider::default()));
 	registry.register("qstd::interval", || Box::new(Interval::default()));
-	registry.register("qstd::multiprogressbar", || Box::new(MultiProgressBar::default()));
+	registry.register("qstd::multiprogressbar", || {
+		Box::new(MultiProgressBar::default())
+	});
 	registry.register("qstd::tabs", || Box::new(Tabs::default()));
 	registry.register("qstd::choice", || Box::new(Choice::default()));
 	registry.register("qstd::scroll", || Box::new(ScrollView::default()));

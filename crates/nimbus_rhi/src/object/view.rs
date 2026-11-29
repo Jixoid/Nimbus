@@ -15,27 +15,27 @@ use crate::{Allocator, AsAny, Format, Image2};
 
 /// Image2 View Object
 pub trait View2: AsAny + Send + Sync {
-  fn new(image: &dyn Image2, format: Format) -> View2Builder<'_> where Self: Sized {
-    View2Builder::new(image, format)
-  }
+	fn new(image: &dyn Image2, format: Format) -> View2Builder<'_>
+	where
+		Self: Sized,
+	{
+		View2Builder::new(image, format)
+	}
 }
 
 
 /// Image2 View Builder
 pub struct View2Builder<'a> {
-  pub image: &'a dyn Image2,
-  pub format: Format,
+	pub image: &'a dyn Image2,
+	pub format: Format,
 }
 
 impl<'a> View2Builder<'a> {
-  pub fn new(image: &'a dyn Image2, format: Format) -> Self {
-    Self {
-      image,
-      format,
-    }
-  }
+	pub fn new(image: &'a dyn Image2, format: Format) -> Self {
+		Self { image, format }
+	}
 
-  pub fn build(self, alloca: &dyn Allocator) -> Box<dyn View2> {
-    alloca.alloc_view2(self)
-  }
+	pub fn build(self, alloca: &dyn Allocator) -> Box<dyn View2> {
+		alloca.alloc_view2(self)
+	}
 }

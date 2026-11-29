@@ -19,7 +19,7 @@ nimbus_except = { path = "crates/nimbus_except" }
 nimbus_math = { path = "crates/nimbus_math" }
 nimbus_platform = { path = "crates/nimbus_platform" }
 nimbus_render2d = { path = "crates/nimbus_render2d" }
-nimbus_rhi_vk = { path = "crates/nimbus_rhi_vk" }
+nimbus_rhi = { path = "crates/nimbus_rhi" }
 nimbus_qdl = { path = "crates/nimbus_qdl" }
 nimbus_theme = { path = "crates/nimbus_theme" }
 

@@ -12,16 +12,22 @@
 
 use std::debug_assert_matches;
 
-use crate::{AllocationCreate, AllocationLocation, Allocator, AsAny, Format, ImageTiling, ImageUsage, MsaaSamples};
+use crate::{
+	AllocationCreate, AllocationLocation, Allocator, AsAny, Format, ImageTiling, ImageUsage,
+	MsaaSamples,
+};
 
 
 /// Image2 Object
 pub trait Image2: AsAny + Send + Sync {
-	fn builder(width: u32, height: u32, format: Format) -> Image2Builder where Self: Sized {
+	fn builder(width: u32, height: u32, format: Format) -> Image2Builder
+	where
+		Self: Sized,
+	{
 		Image2Builder::new(width, height, format)
 	}
 
-	
+
 	fn extent(&self) -> (u32, u32);
 	fn format(&self) -> Format;
 }
@@ -56,7 +62,7 @@ impl Image2Builder {
 	pub fn build(self, alloca: &dyn Allocator) -> Box<dyn Image2> {
 		alloca.alloc_image2(self)
 	}
-	
+
 
 	pub fn usage(mut self, usage: ImageUsage) -> Self {
 		debug_assert_matches!(self.usage, None);

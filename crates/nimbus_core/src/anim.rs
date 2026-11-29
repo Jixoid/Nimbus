@@ -184,9 +184,7 @@ fn sample_cubic_bezier(p1x: f32, p1y: f32, p2x: f32, p2y: f32, t: f32) -> f32 {
 
 	let mut s = t;
 	for _ in 0..8 {
-		let x = 3.0 * (1.0 - s) * (1.0 - s) * s * p1x
-			+ 3.0 * (1.0 - s) * s * s * p2x
-			+ s * s * s;
+		let x = 3.0 * (1.0 - s) * (1.0 - s) * s * p1x + 3.0 * (1.0 - s) * s * s * p2x + s * s * s;
 		let dx = 3.0 * (1.0 - s) * (1.0 - s) * p1x
 			+ 6.0 * (1.0 - s) * s * (p2x - p1x)
 			+ 3.0 * s * s * (1.0 - p2x);
@@ -203,9 +201,7 @@ fn sample_cubic_bezier(p1x: f32, p1y: f32, p2x: f32, p2y: f32, t: f32) -> f32 {
 		}
 	}
 
-	3.0 * (1.0 - s) * (1.0 - s) * s * p1y
-		+ 3.0 * (1.0 - s) * s * s * p2y
-		+ s * s * s
+	3.0 * (1.0 - s) * (1.0 - s) * s * p1y + 3.0 * (1.0 - s) * s * s * p2y + s * s * s
 }
 
 
@@ -247,7 +243,11 @@ impl Spring {
 	};
 
 	pub fn new(mass: f32, stiffness: f32, damping: f32) -> Self {
-		Self { mass, stiffness, damping }
+		Self {
+			mass,
+			stiffness,
+			damping,
+		}
 	}
 
 	/// Solves the spring position at elapsed time `t`
@@ -264,7 +264,7 @@ impl Spring {
 		let zeta = c / (2.0 * (k * m).sqrt());
 
 		let x0 = -1.0f32; // initial displacement relative to target
-		let v0 = 0.0f32;  // initial velocity
+		let v0 = 0.0f32; // initial velocity
 
 		let (x, v) = if zeta < 1.0 {
 			// Underdamped (oscillates / bounces)
@@ -319,10 +319,7 @@ impl Default for Spring {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum AnimMode {
 	Idle,
-	Curve {
-		duration: Duration,
-		easing: Easing,
-	},
+	Curve { duration: Duration, easing: Easing },
 	Spring(Spring),
 }
 
@@ -400,22 +397,18 @@ impl<T: Interpolate> Animated<T> {
 	pub fn is_animating_at(&self, now: Instant) -> bool {
 		match self.mode {
 			AnimMode::Idle => false,
-			AnimMode::Curve { duration, .. } => {
-				match self.start_time {
-					Some(start) => now < start + duration,
-					None => false,
+			AnimMode::Curve { duration, .. } => match self.start_time {
+				Some(start) => now < start + duration,
+				None => false,
+			},
+			AnimMode::Spring(spring) => match self.start_time {
+				Some(start) => {
+					let elapsed = now.saturating_duration_since(start).as_secs_f32();
+					let (_, settled) = spring.solve(elapsed);
+					!settled
 				}
-			}
-			AnimMode::Spring(spring) => {
-				match self.start_time {
-					Some(start) => {
-						let elapsed = now.saturating_duration_since(start).as_secs_f32();
-						let (_, settled) = spring.solve(elapsed);
-						!settled
-					}
-					None => false,
-				}
-			}
+				None => false,
+			},
 		}
 	}
 

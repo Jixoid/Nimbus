@@ -127,9 +127,7 @@ impl Widget for DragSource {
 		// Optional accent color dot
 		if let Some(acc) = self.accent {
 			let c = acc.get(monet) * alpha;
-			canvas.draw(
-				RectShape::new(Rect::new(x, gy_mid - 4.0, 8.0, 8.0), c).radius(4.0),
-			);
+			canvas.draw(RectShape::new(Rect::new(x, gy_mid - 4.0, 8.0, 8.0), c).radius(4.0));
 			x += 14.0;
 		}
 
@@ -190,8 +188,7 @@ impl Widget for DragSource {
 					Some(b) => format!("{} [{}]", self.text, b),
 					None => self.text.clone(),
 				};
-				let payload = DragPayload::text(self.kind.clone(), data_text)
-					.with_label(preview_label);
+				let payload = DragPayload::text(self.kind.clone(), data_text).with_label(preview_label);
 				ctx.begin_drag(*position, payload);
 				self.is_dragging = true;
 				ctx.request_redraw();
@@ -380,7 +377,8 @@ impl DropZone {
 		if self.accept.is_empty() {
 			return true;
 		}
-		self.accept
+		self
+			.accept
 			.iter()
 			.any(|pattern| pattern == "*" || pattern == kind)
 	}
@@ -445,7 +443,8 @@ impl Widget for DropZone {
 				ctx.theme.stroke.thick,
 			),
 			DropHoverState::Idle => (
-				self.background
+				self
+					.background
 					.map(|c| c.get(monet))
 					.unwrap_or(monet[MonetRole::SurfaceContainer]),
 				monet[MonetRole::PrimaryOutline] * 0.55,
@@ -489,14 +488,8 @@ impl Widget for DropZone {
 			badge_h,
 		);
 		let (badge_bg, badge_fg) = match self.hover_state {
-			DropHoverState::Accepted => (
-				monet[MonetRole::Primary] * 0.18,
-				monet[MonetRole::Primary],
-			),
-			DropHoverState::Rejected => (
-				monet[MonetRole::Error] * 0.18,
-				monet[MonetRole::Error],
-			),
+			DropHoverState::Accepted => (monet[MonetRole::Primary] * 0.18, monet[MonetRole::Primary]),
+			DropHoverState::Rejected => (monet[MonetRole::Error] * 0.18, monet[MonetRole::Error]),
 			DropHoverState::Idle => (
 				monet[MonetRole::SurfaceContainerHighest],
 				monet[MonetRole::OnSurfaceVariant],

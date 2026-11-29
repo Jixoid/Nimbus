@@ -77,7 +77,12 @@ pub trait Widget: AsAny + 'static {
 		EventResponse::Ignored
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, ctx: &PropertyCtx) -> Result<(), PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		ctx: &PropertyCtx,
+	) -> Result<(), PropertyError> {
 		let _ = (key, value, ctx);
 		Err(PropertyError::NotFound)
 	}
@@ -143,7 +148,12 @@ impl Widget for Box<dyn Widget> {
 		(**self).handle_event(ctx, event)
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, ctx: &PropertyCtx) -> Result<(), PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		ctx: &PropertyCtx,
+	) -> Result<(), PropertyError> {
 		(**self).set_property(key, value, ctx)
 	}
 

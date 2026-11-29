@@ -277,7 +277,13 @@ impl TreeView {
 		self.visible_rows.clear();
 		let filter_lower = self.filter.trim().to_ascii_lowercase();
 		let mut path = Vec::new();
-		Self::collect_rows(&self.items, 0, &filter_lower, &mut path, &mut self.visible_rows);
+		Self::collect_rows(
+			&self.items,
+			0,
+			&filter_lower,
+			&mut path,
+			&mut self.visible_rows,
+		);
 	}
 
 	fn collect_rows(
@@ -361,11 +367,12 @@ impl Widget for TreeView {
 		} else {
 			240.0
 		};
-		let h = if constraints.max_height.is_finite() && constraints.min_height >= constraints.max_height {
-			constraints.max_height
-		} else {
-			content_h.max(60.0).min(constraints.max_height)
-		};
+		let h =
+			if constraints.max_height.is_finite() && constraints.min_height >= constraints.max_height {
+				constraints.max_height
+			} else {
+				content_h.max(60.0).min(constraints.max_height)
+			};
 		let final_size = constraints.constrain(Vec2::new(w, h));
 		self.scroll.update(content_h, final_size.y);
 		self.scroll.sync();
@@ -456,15 +463,9 @@ impl Widget for TreeView {
 						.border(monet[MonetRole::Primary], theme.stroke.thick),
 				);
 			} else if is_selected {
-				canvas.draw(
-					RectShape::new(row_rect, monet[MonetRole::Primary])
-						.radius(row_r),
-				);
+				canvas.draw(RectShape::new(row_rect, monet[MonetRole::Primary]).radius(row_r));
 			} else if is_hovered {
-				canvas.draw(
-					RectShape::new(row_rect, monet[MonetRole::SurfaceContainerHigh])
-						.radius(row_r),
-				);
+				canvas.draw(RectShape::new(row_rect, monet[MonetRole::SurfaceContainerHigh]).radius(row_r));
 			}
 
 			// Indent guides
@@ -674,7 +675,10 @@ impl Widget for TreeView {
 						let row = self.visible_rows[row_idx].clone();
 						let chev_r = self.chevron_rect(bounds, row_idx, row.depth);
 						if hit_chevron {
-							if row.has_children && chev_r.contains_point(*position) && self.toggle_expanded(&row.path) {
+							if row.has_children
+								&& chev_r.contains_point(*position)
+								&& self.toggle_expanded(&row.path)
+							{
 								ctx.request_layout();
 								ctx.request_redraw();
 							}
@@ -886,7 +890,11 @@ mod tests {
 				TreeItem::new("Root")
 					.expanded(true)
 					.child(TreeItem::new("Camera"))
-					.child(TreeItem::new("Player").expanded(true).child(TreeItem::new("Sword"))),
+					.child(
+						TreeItem::new("Player")
+							.expanded(true)
+							.child(TreeItem::new("Sword")),
+					),
 				TreeItem::new("Environment"),
 			])
 			.build();

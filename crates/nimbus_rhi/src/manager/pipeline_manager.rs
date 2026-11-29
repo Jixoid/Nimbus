@@ -12,14 +12,26 @@
 
 use std::sync::Arc;
 
-use crate::{PipelineCompute, PipelineComputeBuilder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, RhiResult, Shader, ShaderBuilder};
+use crate::{
+	PipelineCompute, PipelineComputeBuilder, PipelineGraphics, PipelineGraphicsBuilder,
+	PipelineLayout, PipelineLayoutBuilder, RhiResult, Shader, ShaderBuilder,
+};
 
 
 pub trait PipelineManager: Send + Sync {
 	fn create_shader(&self, desc: ShaderBuilder) -> RhiResult<Box<dyn Shader>>;
 
-	fn create_pipeline_layout(&self, desc: PipelineLayoutBuilder) -> RhiResult<Arc<dyn PipelineLayout>>;
+	fn create_pipeline_layout(
+		&self,
+		desc: PipelineLayoutBuilder,
+	) -> RhiResult<Arc<dyn PipelineLayout>>;
 
-	fn create_pipeline_graphics(&self, desc: PipelineGraphicsBuilder) -> RhiResult<Arc<dyn PipelineGraphics>>;
-	fn create_pipeline_compute(&self, desc: PipelineComputeBuilder) -> RhiResult<Arc<dyn PipelineCompute>>;
+	fn create_pipeline_graphics(
+		&self,
+		desc: PipelineGraphicsBuilder,
+	) -> RhiResult<Arc<dyn PipelineGraphics>>;
+	fn create_pipeline_compute(
+		&self,
+		desc: PipelineComputeBuilder,
+	) -> RhiResult<Arc<dyn PipelineCompute>>;
 }

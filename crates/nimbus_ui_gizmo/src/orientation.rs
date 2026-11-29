@@ -171,8 +171,11 @@ impl OrientationGizmo {
 	}
 
 	pub fn animate_camera(&mut self, camera: GizmoCamera) {
-		self.camera_anim
-			.set_target(camera, Duration::from_millis(280), Easing::EmphasizedDecelerate);
+		self.camera_anim.set_target(
+			camera,
+			Duration::from_millis(280),
+			Easing::EmphasizedDecelerate,
+		);
 	}
 
 	pub fn animate_camera_with(&mut self, camera: GizmoCamera, duration: Duration, easing: Easing) {
@@ -281,9 +284,8 @@ impl Widget for OrientationGizmo {
 				} else {
 					arm_col
 				};
-				canvas.draw(
-					RectShape::new(Rect::new(pos.x - r, pos.y - r, r * 2.0, r * 2.0), col).radius(r),
-				);
+				canvas
+					.draw(RectShape::new(Rect::new(pos.x - r, pos.y - r, r * 2.0, r * 2.0), col).radius(r));
 
 				let (tw, th) = canvas.measure_text(ep.label, font_size);
 				canvas.draw(TextShape::new(

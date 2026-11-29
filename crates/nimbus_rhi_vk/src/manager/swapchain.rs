@@ -49,7 +49,10 @@ impl Drop for VkSurface {
 	fn drop(&mut self) {
 		if self.handle != vk::SurfaceKHR::null() {
 			unsafe {
-				self.device.surface_loader().destroy_surface(self.handle, None);
+				self
+					.device
+					.surface_loader()
+					.destroy_surface(self.handle, None);
 			}
 			self.handle = vk::SurfaceKHR::null();
 		}
@@ -558,7 +561,10 @@ impl Swapchain for VkSwapchain {
 		unsafe {
 			let _ = inner.device.device_wait_idle();
 		}
-		inner.compat.render_pass_cache.clear_framebuffers(&inner.device);
+		inner
+			.compat
+			.render_pass_cache
+			.clear_framebuffers(&inner.device);
 
 		inner.destroy_resources();
 
@@ -630,7 +636,10 @@ impl Swapchain for VkSwapchain {
 		unsafe {
 			let _ = inner.device.device_wait_idle();
 		}
-		inner.compat.render_pass_cache.clear_framebuffers(&inner.device);
+		inner
+			.compat
+			.render_pass_cache
+			.clear_framebuffers(&inner.device);
 		inner.msaa_samples = samples;
 		inner.destroy_resources();
 		let (targets, semaphores) =
@@ -734,7 +743,10 @@ impl Swapchain for VkSwapchain {
 	}
 
 	fn render_target(&self, index: u32) -> Option<&dyn RenderTarget> {
-		self.targets.get(index as usize).map(|t| t as &dyn RenderTarget)
+		self
+			.targets
+			.get(index as usize)
+			.map(|t| t as &dyn RenderTarget)
 	}
 
 	fn vsync(&self) -> bool {
@@ -774,8 +786,7 @@ fn select_swapchain_extent(
 			&& rotated_90_or_270
 			&& req_width > 0
 			&& req_height > 0
-			&& ((req_width > req_height)
-				!= (caps.current_extent.width > caps.current_extent.height));
+			&& ((req_width > req_height) != (caps.current_extent.width > caps.current_extent.height));
 		if swap_needed {
 			vk::Extent2D {
 				width: caps

@@ -10,10 +10,10 @@
 */
 
 
-mod shader;
-mod pipeline_layout;
-mod pipeline_graphics;
 mod pipeline_compute;
+mod pipeline_graphics;
+mod pipeline_layout;
+mod shader;
 
 pub use shader::*;
 pub use pipeline_layout::*;

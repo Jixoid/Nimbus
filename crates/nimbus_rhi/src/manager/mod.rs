@@ -12,11 +12,11 @@
 
 mod allocator;
 mod command_manager;
-mod pipeline_manager;
 mod device;
+mod pipeline_manager;
 mod swapchain;
-mod uploader;
 mod types;
+mod uploader;
 
 
 pub use allocator::*;

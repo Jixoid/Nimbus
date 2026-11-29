@@ -132,7 +132,11 @@ impl Edit {
 		let (total_w, _) = fface.measure_text(&self.text, self.font_size);
 		if target_x <= total_w {
 			let mid = last_w + (total_w - last_w) * 0.5;
-			if target_x < mid { last_idx } else { self.text.len() }
+			if target_x < mid {
+				last_idx
+			} else {
+				self.text.len()
+			}
 		} else {
 			self.text.len()
 		}
@@ -188,7 +192,10 @@ impl Widget for Edit {
 				title_w + 8.0,
 				stroke_w + 1.0,
 			);
-			canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
+			canvas.draw(RectShape::new(
+				notch_rect,
+				monet[MonetRole::SurfaceContainer],
+			));
 
 			let title_font = match self.font {
 				Some(id) => Font::with_id(id, fface, 12.0),
@@ -210,7 +217,12 @@ impl Widget for Edit {
 
 		let padding = 12.0;
 		let view_w = (box_bounds.width() - (padding * 2.0)).max(0.0);
-		let view_clip = Rect::new(box_bounds.x() + padding, box_bounds.y(), view_w, box_bounds.height());
+		let view_clip = Rect::new(
+			box_bounds.x() + padding,
+			box_bounds.y(),
+			view_w,
+			box_bounds.height(),
+		);
 
 		let cursor_idx = self.cursor_pos.min(self.text.len());
 		let prefix = &self.text[..cursor_idx];
@@ -475,7 +487,12 @@ impl Widget for Edit {
 		})
 	}
 
-	fn set_property(&mut self, name: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		name: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match name {
 			"text" => {
 				self.text = value.expect_str()?.to_string();

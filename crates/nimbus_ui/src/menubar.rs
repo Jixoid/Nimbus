@@ -14,9 +14,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue,
-	UiTree, Widget,
+	BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
+	MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -116,7 +115,8 @@ impl MenuBar {
 	}
 
 	fn item_at_pos(&self, bounds: Rect<f32>, pos: Vec2<f32>) -> Option<usize> {
-		self.item_rects(bounds)
+		self
+			.item_rects(bounds)
 			.into_iter()
 			.enumerate()
 			.find(|(_, r)| r.contains_point(pos))
@@ -154,7 +154,9 @@ impl MenuBar {
 		self.active_index = Some(index);
 
 		ctx.push_task(move |tree: &mut UiTree| {
-			let prev_ov = tree.get_widget::<MenuBar>(bar_id).and_then(|b| b.overlay_id);
+			let prev_ov = tree
+				.get_widget::<MenuBar>(bar_id)
+				.and_then(|b| b.overlay_id);
 			if let Some(old_id) = prev_ov {
 				tree.remove(old_id);
 			}
@@ -239,8 +241,7 @@ impl Widget for MenuBar {
 				);
 			} else if is_hovered {
 				canvas.draw(
-					RectShape::new(*rect, monet[MonetRole::SurfaceContainerHighest])
-						.radius(item_radius),
+					RectShape::new(*rect, monet[MonetRole::SurfaceContainerHighest]).radius(item_radius),
 				);
 			}
 
@@ -259,7 +260,13 @@ impl Widget for MenuBar {
 				rect.x() + (rect.width() - tw) * 0.5,
 				rect.y() + (rect.height() - th) * 0.5,
 			);
-			canvas.draw(TextShape::new(&item.text, font, self.font_size, pos, text_col));
+			canvas.draw(TextShape::new(
+				&item.text,
+				font,
+				self.font_size,
+				pos,
+				text_col,
+			));
 		}
 	}
 
@@ -623,9 +630,10 @@ impl Widget for MenuPopupOverlay {
 						.enumerate()
 						.find(|(_, r)| r.contains_point(*position))
 						.map(|(i, _)| i)
-						&& idx != self.active_index {
-							self.switch_menu(ctx, idx);
-						}
+						&& idx != self.active_index
+					{
+						self.switch_menu(ctx, idx);
+					}
 					return EventResponse::Handled;
 				}
 
@@ -649,16 +657,16 @@ impl Widget for MenuPopupOverlay {
 						.enumerate()
 						.find(|(_, r)| r.contains_point(*position))
 						.map(|(i, _)| i)
-					{
-						if idx == self.active_index {
-							self.dismiss(ctx, None);
-						} else if self.menus[idx].has_submenu() {
-							self.switch_menu(ctx, idx);
-						} else {
-							self.pressed_bar_index = Some(idx);
-						}
-						return EventResponse::Handled;
+				{
+					if idx == self.active_index {
+						self.dismiss(ctx, None);
+					} else if self.menus[idx].has_submenu() {
+						self.switch_menu(ctx, idx);
+					} else {
+						self.pressed_bar_index = Some(idx);
 					}
+					return EventResponse::Handled;
+				}
 				self.dismiss(ctx, None);
 				EventResponse::Handled
 			}

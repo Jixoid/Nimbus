@@ -19,7 +19,10 @@ pub trait Sampler2: AsAny + Send + Sync {
 		address_mode: [SamplerAddressMode; 3],
 		mag_filter: SamplerFilter,
 		min_filter: SamplerFilter,
-	) -> Sampler2Builder where Self: Sized {
+	) -> Sampler2Builder
+	where
+		Self: Sized,
+	{
 		Sampler2Builder::new(address_mode, mag_filter, min_filter)
 	}
 }

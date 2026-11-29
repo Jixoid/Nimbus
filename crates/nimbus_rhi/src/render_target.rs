@@ -20,7 +20,10 @@ use crate::MsaaSamples;
 
 /// Render Target Object
 pub trait RenderTarget: AsAny + Send + Sync {
-	fn builder<'a>(width: u32, height: u32) -> RenderTargetBuilder<'a> where Self: Sized {
+	fn builder<'a>(width: u32, height: u32) -> RenderTargetBuilder<'a>
+	where
+		Self: Sized,
+	{
 		RenderTargetBuilder::new(width, height)
 	}
 

@@ -23,9 +23,7 @@ use jni::{JNIEnv, JavaVM, NativeMethod};
 
 use nimbus_except::*;
 
-use super::{
-	FileDialog, FileFilter, MessageButtons, MessageDialog, MessageResult, PickedFile,
-};
+use super::{FileDialog, FileFilter, MessageButtons, MessageDialog, MessageResult, PickedFile};
 
 
 struct AndroidContext {
@@ -388,9 +386,12 @@ pub fn show_message_async(dlg: MessageDialog, cb: impl FnOnce(MessageResult) + S
 }
 
 pub fn open_content_fd(uri: &str, mode: &str) -> io::Result<std::fs::File> {
-	let ctx = ANDROID_CTX
-		.get()
-		.ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Android context not initialized"))?;
+	let ctx = ANDROID_CTX.get().ok_or_else(|| {
+		io::Error::new(
+			io::ErrorKind::NotConnected,
+			"Android context not initialized",
+		)
+	})?;
 	let mut env = ctx
 		.vm
 		.attach_current_thread()
@@ -464,8 +465,12 @@ pub fn show_soft_keyboard(input_type: i32) {
 		return;
 	};
 	if let Ok(mut env) = ctx.vm.attach_current_thread()
-		&& let Err(e) = env.call_method(&ctx.activity, "showSoftKeyboard", "(I)V", &[input_type.into()])
-	{
+		&& let Err(e) = env.call_method(
+			&ctx.activity,
+			"showSoftKeyboard",
+			"(I)V",
+			&[input_type.into()],
+		) {
 		nimbus_warn!("Failed to call showSoftKeyboard: {e}");
 	}
 }
@@ -502,9 +507,12 @@ pub fn update_ime_state(text: &str, sel_start: i32, sel_end: i32) {
 }
 
 pub fn take_persistable_permission(uri: &str, write: bool) -> io::Result<()> {
-	let ctx = ANDROID_CTX
-		.get()
-		.ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Android context not initialized"))?;
+	let ctx = ANDROID_CTX.get().ok_or_else(|| {
+		io::Error::new(
+			io::ErrorKind::NotConnected,
+			"Android context not initialized",
+		)
+	})?;
 	let mut env = ctx
 		.vm
 		.attach_current_thread()
@@ -542,9 +550,12 @@ pub fn take_persistable_permission(uri: &str, write: bool) -> io::Result<()> {
 }
 
 pub fn list_tree_children(tree_uri: &str) -> io::Result<Vec<PickedFile>> {
-	let ctx = ANDROID_CTX
-		.get()
-		.ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Android context not initialized"))?;
+	let ctx = ANDROID_CTX.get().ok_or_else(|| {
+		io::Error::new(
+			io::ErrorKind::NotConnected,
+			"Android context not initialized",
+		)
+	})?;
 	let mut env = ctx
 		.vm
 		.attach_current_thread()
@@ -562,7 +573,12 @@ pub fn list_tree_children(tree_uri: &str) -> io::Result<Vec<PickedFile>> {
 			&[(&j_uri).into()],
 		)
 		.and_then(|v| v.l())
-		.map_err(|e| io::Error::new(io::ErrorKind::Other, format!("listTreeChildren failed: {e}")))?;
+		.map_err(|e| {
+			io::Error::new(
+				io::ErrorKind::Other,
+				format!("listTreeChildren failed: {e}"),
+			)
+		})?;
 
 	let arr = JObjectArray::from(arr_obj);
 	let len = env.get_array_length(&arr).unwrap_or(0);

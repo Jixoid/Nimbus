@@ -14,7 +14,8 @@
 use std::os::unix::io::RawFd;
 
 use ash::vk;
-use nimbus_rhi::{CommandManager, Format, MsaaSamples, RhiError, RhiResult};
+pub use nimbus_rhi::ExternalMemoryHandle;
+use nimbus_rhi::{CommandManager, Format, ImportedTexture, MsaaSamples, RhiError, RhiResult};
 
 use crate::command::VkCommand;
 #[cfg(any(unix, windows))]
@@ -29,15 +30,6 @@ pub const EXTERNAL_SHARED_IMAGE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags
 		| vk::ImageUsageFlags::SAMPLED.as_raw()
 		| vk::ImageUsageFlags::TRANSFER_DST.as_raw(),
 );
-
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum ExternalMemoryHandle {
-	#[cfg(unix)]
-	OpaqueFd(RawFd),
-	#[cfg(windows)]
-	OpaqueWin32(isize),
-}
 
 #[cfg(any(unix, windows))]
 const fn platform_handle_type() -> vk::ExternalMemoryHandleTypeFlags {
@@ -338,6 +330,28 @@ impl ImportedExternalTexture {
 
 		cmd_manager.submit_sync(cmd.as_ref());
 		Ok(())
+	}
+}
+
+impl ImportedTexture for ImportedExternalTexture {
+	fn texture_id(&self) -> u32 {
+		self.texture_id
+	}
+
+	fn width(&self) -> u32 {
+		self.width
+	}
+
+	fn height(&self) -> u32 {
+		self.height
+	}
+
+	fn format(&self) -> Format {
+		self.format
+	}
+
+	fn transition_to_shader_read(&self, cmd_manager: &dyn CommandManager) -> RhiResult<()> {
+		ImportedExternalTexture::transition_to_shader_read(self, cmd_manager)
 	}
 }
 

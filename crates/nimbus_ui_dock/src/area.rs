@@ -165,7 +165,11 @@ impl DockArea {
 		}
 	}
 
-	fn compute_drop_target(&self, local_pos: Vec2<f32>, dragged_pane: ObjectID) -> Option<DropTarget> {
+	fn compute_drop_target(
+		&self,
+		local_pos: Vec2<f32>,
+		dragged_pane: ObjectID,
+	) -> Option<DropTarget> {
 		for leaf in &self.leaves {
 			if !leaf.full_rect.contains_point(local_pos) {
 				continue;
@@ -526,15 +530,18 @@ impl Widget for DockArea {
 				};
 
 				if tab.active || is_hovered {
-					canvas.draw(
-						RectShape::new(tab_abs, tab_bg).radius4([tab_r, tab_r, 0.0, 0.0]),
-					);
+					canvas.draw(RectShape::new(tab_abs, tab_bg).radius4([tab_r, tab_r, 0.0, 0.0]));
 				}
 
 				if tab.active {
 					let accent_h = theme.stroke.thick.clamp(1.5, 3.0);
 					canvas.draw(RectShape::new(
-						Rect::new(tab_abs.x() + 6.0, tab_abs.y(), (tab_abs.width() - 12.0).max(0.0), accent_h),
+						Rect::new(
+							tab_abs.x() + 6.0,
+							tab_abs.y(),
+							(tab_abs.width() - 12.0).max(0.0),
+							accent_h,
+						),
 						monet[MonetRole::Primary],
 					));
 				}
@@ -586,7 +593,10 @@ impl Widget for DockArea {
 				sp.rect.width(),
 				sp.rect.height(),
 			);
-			let active = self.splitter_drag.as_ref().is_some_and(|d| d.path == sp.path)
+			let active = self
+				.splitter_drag
+				.as_ref()
+				.is_some_and(|d| d.path == sp.path)
 				|| self.hovered_splitter.as_ref() == Some(&sp.path);
 
 			if active {
@@ -665,7 +675,10 @@ impl Widget for DockArea {
 			&drag.title,
 			font,
 			self.font_size,
-			Vec2::new(ghost_rect.x() + TAB_PADDING_X, ghost_rect.center().y - th * 0.5),
+			Vec2::new(
+				ghost_rect.x() + TAB_PADDING_X,
+				ghost_rect.center().y - th * 0.5,
+			),
 			monet[MonetRole::OnSurface],
 		));
 	}

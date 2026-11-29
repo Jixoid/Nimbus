@@ -10,11 +10,11 @@
 */
 
 
-mod types;
 mod pipeline_compute;
 mod pipeline_graphics;
 mod pipeline_layout;
 mod shader;
+mod types;
 
 pub use types::*;
 pub use pipeline_compute::*;

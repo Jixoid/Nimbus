@@ -26,11 +26,7 @@ pub struct ShaderBuilder<'a> {
 
 impl<'a> ShaderBuilder<'a> {
 	pub fn new(stage: ShaderStage, code: &'a [u8], entry: &'a str) -> Self {
-		Self {
-			stage,
-			code,
-			entry,
-		}
+		Self { stage, code, entry }
 	}
 
 	pub fn build(self, pipemng: &dyn PipelineManager) -> RhiResult<Box<dyn Shader>> {

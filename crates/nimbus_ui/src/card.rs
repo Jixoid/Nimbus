@@ -116,7 +116,12 @@ impl Widget for Card {
 		canvas.draw(shape);
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"paddings" => {
 				if let Some(p) = value.as_f32() {
@@ -129,7 +134,9 @@ impl Widget for Card {
 						.unwrap_or(8.0);
 					self.padding = top;
 				} else {
-					return Err(nimbus_core::PropertyError::InvalidValue { expected: "number or object" });
+					return Err(nimbus_core::PropertyError::InvalidValue {
+						expected: "number or object",
+					});
 				}
 			}
 			"corner_radius" => self.corner_radius = Some(value.expect_f32()?),

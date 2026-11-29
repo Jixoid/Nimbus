@@ -76,21 +76,20 @@ impl Widget for Stack {
 		}
 
 		let final_size = constraints.constrain(Vec2::new(max_w + pad, max_h + pad));
-		let inner_size = Vec2::new(
-			(final_size.x - pad).max(0.0),
-			(final_size.y - pad).max(0.0),
-		);
+		let inner_size = Vec2::new((final_size.x - pad).max(0.0), (final_size.y - pad).max(0.0));
 
 		// re-layout Fill-family children if stack size differed from available, then place all
 		for (child, anchor, size) in child_sizes {
 			let final_child_size = match anchor {
-				Anchor::Fill | Anchor::TopFill | Anchor::BottomFill | Anchor::LeftFill | Anchor::RightFill => {
-					ctx.layout_child(child, anchor.child_constraints(inner_size))
-				}
+				Anchor::Fill
+				| Anchor::TopFill
+				| Anchor::BottomFill
+				| Anchor::LeftFill
+				| Anchor::RightFill => ctx.layout_child(child, anchor.child_constraints(inner_size)),
 				_ => size,
 			};
-			let pos = Vec2::new(self.padding, self.padding)
-				+ anchor.position(inner_size, final_child_size);
+			let pos =
+				Vec2::new(self.padding, self.padding) + anchor.position(inner_size, final_child_size);
 			ctx.set_child_position(child, pos);
 		}
 

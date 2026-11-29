@@ -13,8 +13,8 @@
 use std::cell::{Cell, RefCell};
 
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent,
-	IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyValue, Spring, Widget,
+	Animated, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
+	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -59,12 +59,7 @@ impl Choice {
 			x_off += 16.0;
 			let (tab_w, _) = fface.measure_text(tab, self.font_size);
 			if i == index {
-				return Some(Rect::new(
-					x_off - 6.0,
-					0.0,
-					tab_w + 12.0,
-					height,
-				));
+				return Some(Rect::new(x_off - 6.0, 0.0, tab_w + 12.0, height));
 			}
 			x_off += tab_w;
 		}
@@ -73,7 +68,12 @@ impl Choice {
 
 	pub fn tab_rect(&self, bounds: Rect<f32>, index: usize) -> Option<Rect<f32>> {
 		self.local_tab_rect(bounds.height(), index).map(|r| {
-			Rect::new(bounds.x() + r.x(), bounds.y() + r.y(), r.width(), r.height())
+			Rect::new(
+				bounds.x() + r.x(),
+				bounds.y() + r.y(),
+				r.width(),
+				r.height(),
+			)
 		})
 	}
 
@@ -116,10 +116,8 @@ impl Widget for Choice {
 
 		let track_radius = theme.radius.large.min(bounds.height() * 0.5);
 
-		canvas.draw(
-			RectShape::new(bounds, monet[MonetRole::SurfaceContainerHigh])
-				.radius(track_radius),
-		);
+		canvas
+			.draw(RectShape::new(bounds, monet[MonetRole::SurfaceContainerHigh]).radius(track_radius));
 
 		// Animate indicator pill sliding/morphing
 		let cur_local_pill = self.indicator.borrow().value();
@@ -226,16 +224,17 @@ impl Widget for Choice {
 						&& self.tab_id != pressed as i32
 					{
 						self.tab_id = pressed as i32;
-						let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
+						let h = if bounds != Rect::ZERO {
+							bounds.height()
+						} else {
+							28.0
+						};
 						if let Some(target_local) = self.local_tab_rect(h, pressed) {
 							let mut ind = self.indicator.borrow_mut();
 							if *ind.target() == Rect::ZERO {
 								ind.snap_to(target_local);
 							} else {
-								ind.set_target_spring(
-									target_local,
-									Spring::INTERACTIVE,
-								);
+								ind.set_target_spring(target_local, Spring::INTERACTIVE);
 							}
 						}
 						if let Some(cb) = &mut self.on_changed {
@@ -272,7 +271,12 @@ impl Widget for Choice {
 		}
 	}
 
-	fn set_property(&mut self, name: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		name: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match name {
 			"tabs" => {
 				let arr = value.expect_array()?;
@@ -284,7 +288,11 @@ impl Widget for Choice {
 				}
 				self.tabs = list;
 				let bounds = self.last_bounds.get();
-				let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
+				let h = if bounds != Rect::ZERO {
+					bounds.height()
+				} else {
+					28.0
+				};
 				if let Some(target_local) = self.local_tab_rect(h, self.tab_id as usize) {
 					self.indicator.borrow_mut().snap_to(target_local);
 				}
@@ -294,7 +302,11 @@ impl Widget for Choice {
 				if self.tab_id != new_id {
 					self.tab_id = new_id;
 					let bounds = self.last_bounds.get();
-					let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
+					let h = if bounds != Rect::ZERO {
+						bounds.height()
+					} else {
+						28.0
+					};
 					if let Some(target_local) = self.local_tab_rect(h, new_id as usize) {
 						self.indicator.borrow_mut().snap_to(target_local);
 					}

@@ -92,12 +92,9 @@ impl Uploader for VkUploader {
 			.dst_offset(0)
 			.size(desc.src.len() as u64);
 		unsafe {
-			self.device.cmd_copy_buffer(
-				cmd_handle,
-				staging_vk.handle(),
-				dst_buf.handle(),
-				&[region],
-			);
+			self
+				.device
+				.cmd_copy_buffer(cmd_handle, staging_vk.handle(), dst_buf.handle(), &[region]);
 		}
 		cmd.end();
 

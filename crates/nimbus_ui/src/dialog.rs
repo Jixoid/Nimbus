@@ -151,11 +151,7 @@ impl Dialog {
 	}
 
 	fn header_height(&self) -> f32 {
-		if self.has_header() {
-			32.0
-		} else {
-			0.0
-		}
+		if self.has_header() { 32.0 } else { 0.0 }
 	}
 
 	fn close_button_rect(&self, card_rect: Rect<f32>) -> Rect<f32> {
@@ -166,7 +162,13 @@ impl Dialog {
 	}
 }
 
-fn draw_close_icon(canvas: &mut Canvas2D, center: Vec2<f32>, half_extent: f32, thickness: f32, color: Color) {
+fn draw_close_icon(
+	canvas: &mut Canvas2D,
+	center: Vec2<f32>,
+	half_extent: f32,
+	thickness: f32,
+	color: Color,
+) {
 	let steps = 12usize;
 	for i in 0..=steps {
 		let t = (i as f32 / steps as f32) * 2.0 - 1.0; // -1.0 to 1.0
@@ -253,7 +255,10 @@ impl Widget for Dialog {
 
 		for child in children {
 			let anchor = ctx.child_anchor(child);
-			let is_fill_x = matches!(anchor, Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill));
+			let is_fill_x = matches!(
+				anchor,
+				Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill)
+			);
 			let child_constraints = if is_fill_x && tight_card_w {
 				BoxConstraints::new(child_avail_w, child_avail_w, 0.0, f32::INFINITY)
 			} else {
@@ -433,9 +438,7 @@ impl Widget for Dialog {
 				if self.close_hovered {
 					let mut hover_bg = monet[MonetRole::SurfaceContainerHighest];
 					hover_bg.a *= t;
-					canvas.draw(
-						RectShape::new(close_rect, hover_bg).radius(close_rect.height() * 0.5),
-					);
+					canvas.draw(RectShape::new(close_rect, hover_bg).radius(close_rect.height() * 0.5));
 				}
 
 				let mut icon_col = if self.close_hovered {
@@ -517,9 +520,7 @@ impl Widget for Dialog {
 			}
 
 			// Consume mouse button and scroll events on the modal backdrop so they don't leak through
-			InputEvent::PointerButton { .. } | InputEvent::PointerScroll { .. } => {
-				EventResponse::Handled
-			}
+			InputEvent::PointerButton { .. } | InputEvent::PointerScroll { .. } => EventResponse::Handled,
 
 			_ => EventResponse::Ignored,
 		}
@@ -534,7 +535,11 @@ impl Widget for Dialog {
 		match key {
 			"title" => {
 				let s = value.expect_str()?;
-				self.title = if s.is_empty() { None } else { Some(s.to_string()) };
+				self.title = if s.is_empty() {
+					None
+				} else {
+					Some(s.to_string())
+				};
 			}
 			"open" => self.set_open(value.expect_bool()?, false),
 			"closable" => self.closable = value.expect_bool()?,

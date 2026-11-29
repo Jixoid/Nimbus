@@ -141,7 +141,7 @@ impl GizmoCamera {
 		}
 		let ndc_x = clip.x / clip.w;
 		let ndc_y = clip.y / clip.w;
-		
+
 		let sx = viewport.x() + (ndc_x * 0.5 + 0.5) * viewport.width();
 		let sy = viewport.y() + (ndc_y * 0.5 + 0.5) * viewport.height();
 		Some((Vec2::new(sx, sy), -v.z))
@@ -155,7 +155,8 @@ impl GizmoCamera {
 		let ndc_y = 1.0 - ((screen_pos.y - viewport.y()) / h) * 2.0;
 		let tan_half = (self.fov_y * 0.5).tan();
 
-		let dir = self.forward + self.right * (ndc_x * aspect * tan_half) + self.up * (ndc_y * tan_half);
+		let dir =
+			self.forward + self.right * (ndc_x * aspect * tan_half) + self.up * (ndc_y * tan_half);
 		Ray::new(self.position, dir)
 	}
 

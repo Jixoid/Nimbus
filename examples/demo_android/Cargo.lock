@@ -1207,7 +1207,7 @@ dependencies = [
  "nimbus_platform",
  "nimbus_qdl",
  "nimbus_render2d",
- "nimbus_rhi_vk",
+ "nimbus_rhi",
  "nimbus_theme",
  "nimbus_ui",
  "nimbus_ui_dock",

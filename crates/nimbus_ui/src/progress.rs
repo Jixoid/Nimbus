@@ -123,9 +123,7 @@ impl Widget for ProgressBar {
 			.track_color
 			.map(|c| c.get(monet))
 			.unwrap_or_else(|| monet[MonetRole::SurfaceContainerHighest]);
-		canvas.draw(
-			RectShape::new(bounds, track_color).radius(radius),
-		);
+		canvas.draw(RectShape::new(bounds, track_color).radius(radius));
 
 		// Fill
 		let fill_width = (bounds.width() * cur_ratio).clamp(0.0, bounds.width());
@@ -173,7 +171,13 @@ impl Widget for ProgressBar {
 			let ty = bounds.center().y - th * 0.5;
 
 			let text_color = monet[MonetRole::OnSurface];
-			canvas.draw(TextShape::new(&t, font, self.font_size, Vec2::new(tx, ty), text_color));
+			canvas.draw(TextShape::new(
+				&t,
+				font,
+				self.font_size,
+				Vec2::new(tx, ty),
+				text_color,
+			));
 		}
 	}
 

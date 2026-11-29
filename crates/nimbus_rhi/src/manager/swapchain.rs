@@ -29,10 +29,11 @@ pub trait Swapchain: Send + Sync {
 	fn msaa_samples(&self) -> MsaaSamples;
 
 	fn try_acquire_next_image(&mut self) -> crate::RhiResult<u32>;
-	
+
 	#[track_caller]
 	fn acquire_next_image(&mut self) -> u32 {
-		self.try_acquire_next_image()
+		self
+			.try_acquire_next_image()
 			.expect("RHI: failed to acquire next image")
 	}
 
@@ -43,7 +44,8 @@ pub trait Swapchain: Send + Sync {
 
 	#[track_caller]
 	fn present(&mut self, cmd: &dyn Command, image_index: u32) {
-		self.try_present(cmd, image_index)
+		self
+			.try_present(cmd, image_index)
 			.expect("RHI: failed to present image")
 	}
 

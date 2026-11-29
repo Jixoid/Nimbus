@@ -14,8 +14,8 @@ use std::any;
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent,
-	Interpolate, IntoMethod, LayoutCtx, MessageTarget, MethodCallback, PropertyCtx, PropertyValue, Widget,
+	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, Interpolate,
+	IntoMethod, LayoutCtx, MessageTarget, MethodCallback, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -79,7 +79,7 @@ impl Widget for Radio {
 			monet[MonetRole::PrimaryOutline]
 		};
 		let border_color = inactive_border.interpolate(&monet[MonetRole::Primary], t_clamped);
-		
+
 		// Outer circle
 		canvas.draw(
 			RectShape::new(outer_rect, Color::TRANSPARENT)
@@ -131,24 +131,23 @@ impl Widget for Radio {
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		if let InputEvent::Click { .. } = event
-			&& !self.checked {
-				self.checked = true;
-				self.progress.set_target(
-					1.0,
-					Duration::from_millis(160),
-					Easing::BackOut,
-				);
-				ctx.dispatch_message(
-					MessageTarget::Siblings,
-					"radio_selected",
-					PropertyValue::String(self.group.clone().unwrap_or_default()),
-				);
-				if let Some(cb) = &mut self.on_changed {
-					cb.call1(self.checked);
-				}
-				ctx.request_redraw();
-				return EventResponse::Handled;
+			&& !self.checked
+		{
+			self.checked = true;
+			self
+				.progress
+				.set_target(1.0, Duration::from_millis(160), Easing::BackOut);
+			ctx.dispatch_message(
+				MessageTarget::Siblings,
+				"radio_selected",
+				PropertyValue::String(self.group.clone().unwrap_or_default()),
+			);
+			if let Some(cb) = &mut self.on_changed {
+				cb.call1(self.checked);
 			}
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
 		EventResponse::Ignored
 	}
 
@@ -163,11 +162,9 @@ impl Widget for Radio {
 
 			if matches && self.checked {
 				self.checked = false;
-				self.progress.set_target(
-					0.0,
-					Duration::from_millis(120),
-					Easing::EaseIn,
-				);
+				self
+					.progress
+					.set_target(0.0, Duration::from_millis(120), Easing::EaseIn);
 				ctx.request_redraw();
 				if let Some(cb) = &mut self.on_changed {
 					cb.call1(self.checked);
@@ -179,7 +176,12 @@ impl Widget for Radio {
 		false
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"checked" => {
 				let b = value.expect_bool()?;

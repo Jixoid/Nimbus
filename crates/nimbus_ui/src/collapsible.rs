@@ -105,7 +105,9 @@ impl Collapsible {
 			bounds.x(),
 			bounds.y(),
 			bounds.width(),
-			self.header_height.min(bounds.height().max(self.header_height)),
+			self
+				.header_height
+				.min(bounds.height().max(self.header_height)),
 		)
 	}
 }
@@ -131,14 +133,8 @@ fn draw_rotating_chevron(
 	for i in 0..=steps {
 		let t = i as f32 / steps as f32;
 
-		let p1 = Vec2::new(
-			top.x + (tip.x - top.x) * t,
-			top.y + (tip.y - top.y) * t,
-		);
-		let p2 = Vec2::new(
-			bot.x + (tip.x - bot.x) * t,
-			bot.y + (tip.y - bot.y) * t,
-		);
+		let p1 = Vec2::new(top.x + (tip.x - top.x) * t, top.y + (tip.y - top.y) * t);
+		let p2 = Vec2::new(bot.x + (tip.x - bot.x) * t, bot.y + (tip.y - bot.y) * t);
 
 		let arms: &[Vec2<f32>] = if i == steps { &[p1] } else { &[p1, p2] };
 		for &p in arms {
@@ -182,7 +178,10 @@ impl Widget for Collapsible {
 
 		for child in children {
 			let anchor = ctx.child_anchor(child);
-			let is_fill_x = matches!(anchor, Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill));
+			let is_fill_x = matches!(
+				anchor,
+				Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill)
+			);
 			let child_constraints = if is_fill_x && tight_w {
 				BoxConstraints::new(avail_w, avail_w, 0.0, f32::INFINITY)
 			} else {
@@ -266,7 +265,9 @@ impl Widget for Collapsible {
 		} else {
 			0.0
 		};
-		let header_h = (self.header_height - inset).min(ctx.bounds.height()).max(0.0);
+		let header_h = (self.header_height - inset)
+			.min(ctx.bounds.height())
+			.max(0.0);
 		let header_rect = Rect::new(
 			ctx.bounds.x() + inset,
 			ctx.bounds.y() + inset,
@@ -283,7 +284,8 @@ impl Widget for Collapsible {
 		let header_bg = if self.header_hovered {
 			monet[MonetRole::SurfaceContainerHighest]
 		} else {
-			self.header_background
+			self
+				.header_background
 				.map(|c| c.get(monet))
 				.unwrap_or_else(|| monet[MonetRole::SurfaceContainerHigh])
 		};
@@ -370,7 +372,12 @@ impl Widget for Collapsible {
 		}
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), PropertyError> {
 		match key {
 			"title" => self.title = value.expect_str()?.to_string(),
 			"expanded" => self.set_open(value.expect_bool()?, false),

@@ -238,11 +238,7 @@ fn apply_property(
 		match widget.set_property(key, val, ctx) {
 			Ok(()) => {}
 			Err(PropertyError::NotFound) => {
-				nimbus_log!(
-					"Property '{}' not found on widget '{}'",
-					key,
-					widget.name(),
-				);
+				nimbus_log!("Property '{}' not found on widget '{}'", key, widget.name(),);
 			}
 			Err(PropertyError::InvalidValue { expected }) => {
 				nimbus_warn!(
@@ -311,7 +307,12 @@ mod tests {
 	#[test]
 	fn test_qdl_visible_and_enabled_attributes() {
 		let mut registry = WidgetRegistry::new();
-		registry.register("dummy::box", || Box::new(DummyBox { spacing: 10.0, height: 30.0 }));
+		registry.register("dummy::box", || {
+			Box::new(DummyBox {
+				spacing: 10.0,
+				height: 30.0,
+			})
+		});
 
 		let theme = Theme {
 			elevation: ElevationTokens::default(),
@@ -355,7 +356,10 @@ mod tests {
 		assert!(!tree.is_enabled(hidden));
 		assert!(tree.is_visible(last));
 
-		tree.layout_node(scene.root_id, BoxConstraints::loose(Vec2::new(400.0, 400.0)));
+		tree.layout_node(
+			scene.root_id,
+			BoxConstraints::loose(Vec2::new(400.0, 400.0)),
+		);
 		// Only first (20) + spacing (10) + last (30) = 60, hidden contributes 0 height and no extra spacing
 		assert_eq!(tree.bounds(scene.root_id).height(), 60.0);
 		assert_eq!(tree.bounds(hidden).size(), Vec2::ZERO);

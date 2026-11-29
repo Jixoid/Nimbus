@@ -18,9 +18,13 @@ use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use nimbus_except::*;
 use nimbus_rhi::{
-	Allocator, Buffer, CommandManager, Device, Queue, QueueGroup, RenderTarget,
-	RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain, View2,
+	Allocator, Buffer, CommandManager, Device, ExternalMemoryHandle, Format, ImportedTexture, Queue,
+	QueueGroup, RenderTarget, RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain,
+	View2,
 };
+
+#[cfg(any(unix, windows))]
+use crate::external::ImportedExternalTexture;
 
 use crate::manager::{
 	VkAllocator, VkCommandManager, VkPipelineManager, VkSurface, VkSwapchain, VkUploader,
@@ -408,8 +412,7 @@ impl VkDevice {
 
 		let props = unsafe { instance.get_physical_device_properties(physical_device) };
 		let device_api_version = props.api_version.min(instance_api_version);
-		let force_legacy =
-			std::env::var("MOCHI_FORCE_VK11_FALLBACK").ok().as_deref() == Some("1");
+		let force_legacy = std::env::var("MOCHI_FORCE_VK11_FALLBACK").ok().as_deref() == Some("1");
 
 		let supported_dev_exts = unsafe {
 			instance
@@ -526,9 +529,7 @@ impl VkDevice {
 				.shader_sampled_image_array_non_uniform_indexing(
 					sup_f12.shader_sampled_image_array_non_uniform_indexing == vk::TRUE,
 				)
-				.descriptor_binding_partially_bound(
-					sup_f12.descriptor_binding_partially_bound == vk::TRUE,
-				)
+				.descriptor_binding_partially_bound(sup_f12.descriptor_binding_partially_bound == vk::TRUE)
 				.descriptor_binding_sampled_image_update_after_bind(
 					sup_f12.descriptor_binding_sampled_image_update_after_bind == vk::TRUE,
 				)
@@ -737,7 +738,9 @@ impl VkDevice {
 		let bindless_pool = unsafe {
 			device
 				.create_descriptor_pool(&pool_info, None)
-				.map_err(|e| RhiError::InitializationFailed(format!("Failed to create bindless pool: {e}")))?
+				.map_err(|e| {
+					RhiError::InitializationFailed(format!("Failed to create bindless pool: {e}"))
+				})?
 		};
 
 		let set_layouts = [bindless_layout];
@@ -923,12 +926,7 @@ impl VkDevice {
 		}
 	}
 
-	pub fn update_raw_texture_descriptor(
-		&self,
-		id: u32,
-		view: vk::ImageView,
-		sampler: vk::Sampler,
-	) {
+	pub fn update_raw_texture_descriptor(&self, id: u32, view: vk::ImageView, sampler: vk::Sampler) {
 		if let Some(heap) = &self.inner.bindless_heap {
 			let image_info = [vk::DescriptorImageInfo::default()
 				.sampler(sampler)
@@ -1036,5 +1034,43 @@ impl Device for VkDevice {
 			.downcast_ref::<VkSampler2>()
 			.expect("Invalid Sampler2 backend type");
 		VkDevice::update_texture_descriptor(self, id, vk_view, vk_sampler);
+	}
+
+	fn import_external_texture(
+		&self,
+		handle: ExternalMemoryHandle,
+		allocation_size: u64,
+		width: u32,
+		height: u32,
+		format: Format,
+		existing_texture_id: Option<u32>,
+	) -> RhiResult<Box<dyn ImportedTexture>> {
+		#[cfg(any(unix, windows))]
+		{
+			let imported = ImportedExternalTexture::import(
+				self,
+				handle,
+				allocation_size,
+				width,
+				height,
+				format,
+				existing_texture_id,
+			)?;
+			Ok(Box::new(imported))
+		}
+		#[cfg(not(any(unix, windows)))]
+		{
+			let _ = (
+				handle,
+				allocation_size,
+				width,
+				height,
+				format,
+				existing_texture_id,
+			);
+			Err(RhiError::BackendError(
+				"External memory import is not supported on this platform".into(),
+			))
+		}
 	}
 }

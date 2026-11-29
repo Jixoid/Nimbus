@@ -21,15 +21,13 @@ pub trait PipelineLayout: AsAny + Send + Sync {}
 
 /// Pipeline Layout Builder
 pub struct PipelineLayoutBuilder {
-  pub push: Vec<PushConstantSlot>,
+	pub push: Vec<PushConstantSlot>,
 }
 
 impl PipelineLayoutBuilder {
-  pub fn new(push: Vec<PushConstantSlot>) -> Self {
-    Self {
-			push,
-		}
-  }
+	pub fn new(push: Vec<PushConstantSlot>) -> Self {
+		Self { push }
+	}
 
 	pub fn build(self, pipemng: &dyn PipelineManager) -> RhiResult<Arc<dyn PipelineLayout>> {
 		pipemng.create_pipeline_layout(self)

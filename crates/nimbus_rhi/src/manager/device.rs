@@ -12,7 +12,10 @@
 
 use raw_window_handle::{DisplayHandle, WindowHandle};
 
-use crate::{Allocator, RenderTarget, RenderTargetBuilder, RhiResult, Sampler2, Surface, Swapchain, View2};
+use crate::{
+	Allocator, AsAny, ExternalMemoryHandle, Format, ImportedTexture, RenderTarget,
+	RenderTargetBuilder, RhiResult, Sampler2, Surface, Swapchain, View2,
+};
 use crate::Buffer;
 
 
@@ -76,7 +79,7 @@ impl QueueGroup {
 
 
 /// Device
-pub trait Device: Send + Sync {
+pub trait Device: AsAny + Send + Sync {
 	fn wait_idle(&self);
 
 	fn main_q(&self) -> &Queue;
@@ -90,9 +93,29 @@ pub trait Device: Send + Sync {
 
 	fn create_render_target(&self, desc: RenderTargetBuilder) -> Box<dyn RenderTarget>;
 
-	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>>;
-	fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<Box<dyn Swapchain>>;
+	fn create_surface(
+		&self,
+		window: WindowHandle<'_>,
+		display: DisplayHandle<'_>,
+	) -> RhiResult<Box<dyn Surface>>;
+	fn create_swapchain(
+		&self,
+		surface: &dyn Surface,
+		width: u32,
+		height: u32,
+		vsync: bool,
+	) -> RhiResult<Box<dyn Swapchain>>;
 
 	fn write_texture_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32;
 	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2);
+
+	fn import_external_texture(
+		&self,
+		handle: ExternalMemoryHandle,
+		allocation_size: u64,
+		width: u32,
+		height: u32,
+		format: Format,
+		existing_texture_id: Option<u32>,
+	) -> RhiResult<Box<dyn ImportedTexture>>;
 }

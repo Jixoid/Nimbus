@@ -37,10 +37,25 @@ enum CurveHover {
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum CurveDrag {
-	Keyframe { track_idx: usize, kf_idx: usize },
-	InTangent { track_idx: usize, kf_idx: usize },
-	OutTangent { track_idx: usize, kf_idx: usize },
-	Pan { start: Vec2<f32>, orig_min_t: f32, orig_max_t: f32, orig_min_v: f32, orig_max_v: f32 },
+	Keyframe {
+		track_idx: usize,
+		kf_idx: usize,
+	},
+	InTangent {
+		track_idx: usize,
+		kf_idx: usize,
+	},
+	OutTangent {
+		track_idx: usize,
+		kf_idx: usize,
+	},
+	Pan {
+		start: Vec2<f32>,
+		orig_min_t: f32,
+		orig_max_t: f32,
+		orig_min_v: f32,
+		orig_max_v: f32,
+	},
 }
 
 
@@ -112,7 +127,10 @@ impl CurveEditor {
 	fn to_screen(&self, plot: Rect<f32>, time: f32, value: f32) -> Vec2<f32> {
 		let tx = (time - self.time_min) / (self.time_max - self.time_min).max(1e-4);
 		let ty = (value - self.value_min) / (self.value_max - self.value_min).max(1e-4);
-		Vec2::new(plot.x() + tx * plot.width(), plot.max.y - ty * plot.height())
+		Vec2::new(
+			plot.x() + tx * plot.width(),
+			plot.max.y - ty * plot.height(),
+		)
 	}
 
 	fn from_screen(&self, plot: Rect<f32>, pos: Vec2<f32>) -> (f32, f32) {
@@ -310,8 +328,11 @@ impl Widget for CurveEditor {
 			let sampled = track.sample(self.playhead);
 			let sp = self.to_screen(plot, self.playhead, sampled);
 			canvas.draw(
-				RectShape::new(Rect::new(sp.x - 4.5, sp.y - 4.5, 9.0, 9.0), monet[MonetRole::Error])
-					.radius(4.5),
+				RectShape::new(
+					Rect::new(sp.x - 4.5, sp.y - 4.5, 9.0, 9.0),
+					monet[MonetRole::Error],
+				)
+				.radius(4.5),
 			);
 		}
 
@@ -551,8 +572,10 @@ impl Widget for CurveEditor {
 						let moved_t = track.keyframes.get(kf_idx).map(|k| k.time);
 						track.sort_keyframes();
 						if let Some(t) = moved_t
-							&& let Some(new_idx) =
-								track.keyframes.iter().position(|k| (k.time - t).abs() < 1e-4)
+							&& let Some(new_idx) = track
+								.keyframes
+								.iter()
+								.position(|k| (k.time - t).abs() < 1e-4)
 						{
 							self.selected = Some((track_idx, new_idx));
 						}
@@ -592,9 +615,7 @@ impl Widget for CurveEditor {
 		match self.drag {
 			Some(CurveDrag::Pan { .. }) => Cursor::Grabbing,
 			Some(
-				CurveDrag::Keyframe { .. }
-				| CurveDrag::InTangent { .. }
-				| CurveDrag::OutTangent { .. },
+				CurveDrag::Keyframe { .. } | CurveDrag::InTangent { .. } | CurveDrag::OutTangent { .. },
 			) => Cursor::Move,
 			None => Cursor::Default,
 		}

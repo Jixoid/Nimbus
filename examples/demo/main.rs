@@ -64,7 +64,7 @@ fn main() {
 		Color::from_oklch(0.675, 0.138, 65.0),
 		Color::from_oklch(0.563, 0.038, 65.0),
 		Color::from_oklch(0.517, 0.052, 300.0),
-		true
+		true,
 	);
 
 	let theme = Theme {
@@ -130,116 +130,114 @@ fn main() {
 		nimbus_disp!("Menu action: [{}] {}", menu, action);
 		let tabs_id = main_tabs_menu.get();
 		let tasks_menu_cb = tasks_menu.clone();
-		tasks_menu.push_tree(move |tree| {
-			match action.as_str() {
-				"FileOpen" => {
-					let tq = tasks_menu_cb.clone();
-					nimbus::platform::FileDialog::new()
-						.title("Open File")
-						.pick_file_async(move |file| {
-							if let Some(f) = file {
-								let name = f.name().to_string();
-								tq.push_tree(move |tree| {
-									nimbus::ui::Toast::builder()
-										.title("File Selected")
-										.message(name)
-										.kind(nimbus::ui::ToastKind::Success)
-										.show(tree);
-								});
-							}
-						});
-				}
-				"FileSave" => {
-					let tq = tasks_menu_cb.clone();
-					nimbus::platform::FileDialog::new()
-						.title("Save File")
-						.file_name("untitled.txt")
-						.save_file_async(move |file| {
-							if let Some(f) = file {
-								let name = f.name().to_string();
-								tq.push_tree(move |tree| {
-									nimbus::ui::Toast::builder()
-										.title("Save Target")
-										.message(name)
-										.kind(nimbus::ui::ToastKind::Info)
-										.show(tree);
-								});
-							}
-						});
-				}
-				"HelpAbout" => {
-					let tq = tasks_menu_cb.clone();
-					nimbus::platform::MessageDialog::new()
-						.title("About Nimbus")
-						.description("Nimbus UI Framework")
-						.level(nimbus::platform::MessageLevel::Info)
-						.buttons(nimbus::platform::MessageButtons::Ok)
-						.show_async(move |res| {
+		tasks_menu.push_tree(move |tree| match action.as_str() {
+			"FileOpen" => {
+				let tq = tasks_menu_cb.clone();
+				nimbus::platform::FileDialog::new()
+					.title("Open File")
+					.pick_file_async(move |file| {
+						if let Some(f) = file {
+							let name = f.name().to_string();
 							tq.push_tree(move |tree| {
 								nimbus::ui::Toast::builder()
-									.title("About")
-									.message(format!("Dialog closed: {:?}", res))
+									.title("File Selected")
+									.message(name)
+									.kind(nimbus::ui::ToastKind::Success)
+									.show(tree);
+							});
+						}
+					});
+			}
+			"FileSave" => {
+				let tq = tasks_menu_cb.clone();
+				nimbus::platform::FileDialog::new()
+					.title("Save File")
+					.file_name("untitled.txt")
+					.save_file_async(move |file| {
+						if let Some(f) = file {
+							let name = f.name().to_string();
+							tq.push_tree(move |tree| {
+								nimbus::ui::Toast::builder()
+									.title("Save Target")
+									.message(name)
 									.kind(nimbus::ui::ToastKind::Info)
 									.show(tree);
 							});
+						}
+					});
+			}
+			"HelpAbout" => {
+				let tq = tasks_menu_cb.clone();
+				nimbus::platform::MessageDialog::new()
+					.title("About Nimbus")
+					.description("Nimbus UI Framework")
+					.level(nimbus::platform::MessageLevel::Info)
+					.buttons(nimbus::platform::MessageButtons::Ok)
+					.show_async(move |res| {
+						tq.push_tree(move |tree| {
+							nimbus::ui::Toast::builder()
+								.title("About")
+								.message(format!("Dialog closed: {:?}", res))
+								.kind(nimbus::ui::ToastKind::Info)
+								.show(tree);
 						});
+					});
+			}
+			"ViewComponents" => {
+				if let Some(id) = tabs_id
+					&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
+				{
+					tabs.set_tab(0, true, true);
 				}
-				"ViewComponents" => {
-					if let Some(id) = tabs_id
-						&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
-					{
-						tabs.set_tab(0, true, true);
-					}
+			}
+			"ViewPurplePrint" => {
+				if let Some(id) = tabs_id
+					&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
+				{
+					tabs.set_tab(1, true, true);
 				}
-				"ViewPurplePrint" => {
-					if let Some(id) = tabs_id
-						&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
-					{
-						tabs.set_tab(1, true, true);
-					}
+			}
+			"ViewGizmo" => {
+				if let Some(id) = tabs_id
+					&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
+				{
+					tabs.set_tab(2, true, true);
 				}
-				"ViewGizmo" => {
-					if let Some(id) = tabs_id
-						&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
-					{
-						tabs.set_tab(2, true, true);
-					}
+			}
+			"ViewDock" => {
+				if let Some(id) = tabs_id
+					&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
+				{
+					tabs.set_tab(3, true, true);
 				}
-				"ViewDock" => {
-					if let Some(id) = tabs_id
-						&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
-					{
-						tabs.set_tab(3, true, true);
-					}
+			}
+			"ViewTimeline" => {
+				if let Some(id) = tabs_id
+					&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
+				{
+					tabs.set_tab(4, true, true);
 				}
-				"ViewTimeline" => {
-					if let Some(id) = tabs_id
-						&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
-					{
-						tabs.set_tab(4, true, true);
-					}
+			}
+			"ViewInspector" => {
+				if let Some(id) = tabs_id
+					&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
+				{
+					tabs.set_tab(5, true, true);
 				}
-				"ViewInspector" => {
-					if let Some(id) = tabs_id
-						&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
-					{
-						tabs.set_tab(5, true, true);
-					}
+			}
+			"ViewDragDrop" => {
+				if let Some(id) = tabs_id
+					&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
+				{
+					tabs.set_tab(6, true, true);
 				}
-				"ViewDragDrop" => {
-					if let Some(id) = tabs_id
-						&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)
-					{
-						tabs.set_tab(6, true, true);
-					}
-				}
-				_ => {
-					nimbus::ui::Toast::builder()
-						.title(format!("Menu: {}", menu))
-						.message(format!("Action triggered: {}", action))
-						.kind(nimbus::ui::ToastKind::Info)
-						.show(tree);
-				}
+			}
+			_ => {
+				nimbus::ui::Toast::builder()
+					.title(format!("Menu: {}", menu))
+					.message(format!("Action triggered: {}", action))
+					.kind(nimbus::ui::ToastKind::Info)
+					.show(tree);
 			}
 		});
 	});
@@ -303,10 +301,26 @@ fn main() {
 		let idx = toast_counter.get();
 		toast_counter.set(idx + 1);
 		let (title, msg, kind) = match idx % 4 {
-			0 => ("Bilgi", "Yeni bir bildirim oluşturuldu.", nimbus::ui::ToastKind::Info),
-			1 => ("Başarılı", "Değişiklikler kaydedildi.", nimbus::ui::ToastKind::Success),
-			2 => ("Uyarı", "Bazı alanlar varsayılan değerle kaldı.", nimbus::ui::ToastKind::Warning),
-			_ => ("Hata", "Sunucuya bağlanılamadı.", nimbus::ui::ToastKind::Error),
+			0 => (
+				"Bilgi",
+				"Yeni bir bildirim oluşturuldu.",
+				nimbus::ui::ToastKind::Info,
+			),
+			1 => (
+				"Başarılı",
+				"Değişiklikler kaydedildi.",
+				nimbus::ui::ToastKind::Success,
+			),
+			2 => (
+				"Uyarı",
+				"Bazı alanlar varsayılan değerle kaldı.",
+				nimbus::ui::ToastKind::Warning,
+			),
+			_ => (
+				"Hata",
+				"Sunucuya bağlanılamadı.",
+				nimbus::ui::ToastKind::Error,
+			),
 		};
 		tasks_toast.push_tree(move |tree| {
 			nimbus::ui::Toast::builder()
@@ -381,7 +395,11 @@ fn main() {
 			let aspect = tg
 				.map(|id| {
 					let b = tree.bounds(id);
-					if b.height() > 1.0 { b.width() / b.height() } else { 16.0 / 9.0 }
+					if b.height() > 1.0 {
+						b.width() / b.height()
+					} else {
+						16.0 / 9.0
+					}
 				})
 				.unwrap_or(16.0 / 9.0);
 			let cam = nimbus::ext::gizmo::GizmoCamera::from_orbit(
@@ -458,7 +476,11 @@ fn main() {
 			let aspect = tg
 				.map(|id| {
 					let b = tree.bounds(id);
-					if b.height() > 1.0 { b.width() / b.height() } else { 16.0 / 9.0 }
+					if b.height() > 1.0 {
+						b.width() / b.height()
+					} else {
+						16.0 / 9.0
+					}
 				})
 				.unwrap_or(16.0 / 9.0);
 			let cam = nimbus::ext::gizmo::GizmoCamera::from_orbit(
@@ -498,7 +520,11 @@ fn main() {
 			let aspect = tg
 				.map(|id| {
 					let b = tree.bounds(id);
-					if b.height() > 1.0 { b.width() / b.height() } else { 16.0 / 9.0 }
+					if b.height() > 1.0 {
+						b.width() / b.height()
+					} else {
+						16.0 / 9.0
+					}
 				})
 				.unwrap_or(16.0 / 9.0);
 			let cam = nimbus::ext::gizmo::GizmoCamera::from_orbit(
@@ -832,28 +858,34 @@ fn main() {
 
 	// Seed example tracks for the Timeline + CurveEditor demo
 	let demo_tracks = vec![
-		nimbus::ext::timeline::TimelineTrack::new("Position X")
-			.with_keyframes(vec![
-				nimbus::ext::timeline::Keyframe::new(0.0, -0.8)
-					.with_tangents(nimbus::math::Vec2::new(-0.3, 0.0), nimbus::math::Vec2::new(0.6, 0.2)),
-				nimbus::ext::timeline::Keyframe::new(2.0, 1.0)
-					.with_tangents(nimbus::math::Vec2::new(-0.5, 0.1), nimbus::math::Vec2::new(0.5, -0.1)),
-				nimbus::ext::timeline::Keyframe::new(4.2, -0.4)
-					.with_tangents(nimbus::math::Vec2::new(-0.4, -0.2), nimbus::math::Vec2::new(0.5, 0.2)),
-				nimbus::ext::timeline::Keyframe::new(6.0, 0.6),
-			]),
-		nimbus::ext::timeline::TimelineTrack::new("Position Y")
-			.with_keyframes(vec![
-				nimbus::ext::timeline::Keyframe::new(0.0, 0.2).with_interp(nimbus::ext::timeline::KeyframeInterp::Linear),
-				nimbus::ext::timeline::Keyframe::new(1.5, -0.9).with_interp(nimbus::ext::timeline::KeyframeInterp::Bezier),
-				nimbus::ext::timeline::Keyframe::new(3.5, 0.85).with_interp(nimbus::ext::timeline::KeyframeInterp::Linear),
-				nimbus::ext::timeline::Keyframe::new(5.5, 0.0),
-			]),
-		nimbus::ext::timeline::TimelineTrack::new("Camera Cut")
-			.with_clips(vec![
-				nimbus::ext::timeline::TimelineClip::new(0.2, 2.2, "Intro Shot"),
-				nimbus::ext::timeline::TimelineClip::new(2.7, 2.8, "Hero Orbit"),
-			]),
+		nimbus::ext::timeline::TimelineTrack::new("Position X").with_keyframes(vec![
+			nimbus::ext::timeline::Keyframe::new(0.0, -0.8).with_tangents(
+				nimbus::math::Vec2::new(-0.3, 0.0),
+				nimbus::math::Vec2::new(0.6, 0.2),
+			),
+			nimbus::ext::timeline::Keyframe::new(2.0, 1.0).with_tangents(
+				nimbus::math::Vec2::new(-0.5, 0.1),
+				nimbus::math::Vec2::new(0.5, -0.1),
+			),
+			nimbus::ext::timeline::Keyframe::new(4.2, -0.4).with_tangents(
+				nimbus::math::Vec2::new(-0.4, -0.2),
+				nimbus::math::Vec2::new(0.5, 0.2),
+			),
+			nimbus::ext::timeline::Keyframe::new(6.0, 0.6),
+		]),
+		nimbus::ext::timeline::TimelineTrack::new("Position Y").with_keyframes(vec![
+			nimbus::ext::timeline::Keyframe::new(0.0, 0.2)
+				.with_interp(nimbus::ext::timeline::KeyframeInterp::Linear),
+			nimbus::ext::timeline::Keyframe::new(1.5, -0.9)
+				.with_interp(nimbus::ext::timeline::KeyframeInterp::Bezier),
+			nimbus::ext::timeline::Keyframe::new(3.5, 0.85)
+				.with_interp(nimbus::ext::timeline::KeyframeInterp::Linear),
+			nimbus::ext::timeline::Keyframe::new(5.5, 0.0),
+		]),
+		nimbus::ext::timeline::TimelineTrack::new("Camera Cut").with_clips(vec![
+			nimbus::ext::timeline::TimelineClip::new(0.2, 2.2, "Intro Shot"),
+			nimbus::ext::timeline::TimelineClip::new(2.7, 2.8, "Hero Orbit"),
+		]),
 	];
 	if let Some(id) = tl_view_id.get()
 		&& let Some(tl) = main_window
@@ -887,7 +919,7 @@ fn main() {
 		pp.connect(var_a, 0, add, 1);
 	}
 
-	
+
 	// Run Application
 	if let Err(e) = app.run() {
 		nimbus_error!("Application exited with error: {}", e);

@@ -86,7 +86,10 @@ impl Widget for VBox {
 		for child in children {
 			let anchor = ctx.child_anchor(child);
 			let is_expand_y = can_expand_y && matches!(anchor, Some(Anchor::Fill));
-			let is_fill_x = matches!(anchor, Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill));
+			let is_fill_x = matches!(
+				anchor,
+				Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill)
+			);
 
 			if is_expand_y {
 				expand_count += 1;
@@ -207,7 +210,9 @@ impl Widget for VBox {
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		if self.scrollable {
-			self.scroll.handle_event(ctx, event, self.last_bounds.get(), true)
+			self
+				.scroll
+				.handle_event(ctx, event, self.last_bounds.get(), true)
 		} else {
 			EventResponse::Ignored
 		}
@@ -221,7 +226,12 @@ impl Widget for VBox {
 		}
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"scrollable" => self.scrollable = value.expect_bool()?,
 			"spacing" => self.spacing = value.expect_f32()?,
@@ -381,7 +391,10 @@ impl Widget for HBox {
 		for child in children {
 			let anchor = ctx.child_anchor(child);
 			let is_expand_x = can_expand_x && matches!(anchor, Some(Anchor::Fill));
-			let is_fill_y = matches!(anchor, Some(Anchor::Fill | Anchor::LeftFill | Anchor::RightFill));
+			let is_fill_y = matches!(
+				anchor,
+				Some(Anchor::Fill | Anchor::LeftFill | Anchor::RightFill)
+			);
 
 			if is_expand_x {
 				expand_count += 1;
@@ -450,9 +463,9 @@ impl Widget for HBox {
 				Some(Anchor::Center | Anchor::CenterLeft | Anchor::CenterRight) => {
 					self.padding + (inner_h - size.y).max(0.0) * 0.5
 				}
-				Some(Anchor::BottomCenter | Anchor::BottomLeft | Anchor::BottomRight | Anchor::BottomFill) => {
-					self.padding + (inner_h - size.y).max(0.0)
-				}
+				Some(
+					Anchor::BottomCenter | Anchor::BottomLeft | Anchor::BottomRight | Anchor::BottomFill,
+				) => self.padding + (inner_h - size.y).max(0.0),
 				_ => self.padding,
 			};
 			ctx.set_child_position(child, Vec2::new(pos_x, pos_y));
@@ -502,7 +515,9 @@ impl Widget for HBox {
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		if self.scrollable {
-			self.scroll.handle_event(ctx, event, self.last_bounds.get(), false)
+			self
+				.scroll
+				.handle_event(ctx, event, self.last_bounds.get(), false)
 		} else {
 			EventResponse::Ignored
 		}
@@ -516,7 +531,12 @@ impl Widget for HBox {
 		}
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"scrollable" => self.scrollable = value.expect_bool()?,
 			"spacing" => self.spacing = value.expect_f32()?,

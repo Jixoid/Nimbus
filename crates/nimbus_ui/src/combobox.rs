@@ -136,7 +136,9 @@ impl ComboBox {
 	}
 
 	pub fn selected_text(&self) -> Option<&str> {
-		self.selected.and_then(|i| self.items.get(i).map(|s| s.as_str()))
+		self
+			.selected
+			.and_then(|i| self.items.get(i).map(|s| s.as_str()))
 	}
 
 	pub fn set_selected(&mut self, index: Option<usize>) {
@@ -265,7 +267,10 @@ impl Widget for ComboBox {
 				title_w + 8.0,
 				stroke_w + 1.0,
 			);
-			canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
+			canvas.draw(RectShape::new(
+				notch_rect,
+				monet[MonetRole::SurfaceContainer],
+			));
 
 			let title_font = match self.font {
 				Some(id) => Font::with_id(id, fface, 12.0),
@@ -354,9 +359,7 @@ impl Widget for ComboBox {
 			}
 
 			InputEvent::Key {
-				key_name,
-				pressed,
-				..
+				key_name, pressed, ..
 			} => {
 				if !pressed || self.items.is_empty() {
 					return EventResponse::Ignored;
@@ -576,7 +579,11 @@ impl ComboDropdown {
 		max_height: f32,
 	) -> Self {
 		let mut progress = Animated::new(0.0);
-		progress.set_target(1.0, Duration::from_millis(150), Easing::EmphasizedDecelerate);
+		progress.set_target(
+			1.0,
+			Duration::from_millis(150),
+			Easing::EmphasizedDecelerate,
+		);
 
 		Self {
 			owner_id,
@@ -603,14 +610,17 @@ impl ComboDropdown {
 			return DROPDOWN_PADDING * 2.0;
 		}
 		let row_h = self.row_height();
-		DROPDOWN_PADDING * 2.0 + self.items.len() as f32 * row_h + (self.items.len().saturating_sub(1)) as f32 * 2.0
+		DROPDOWN_PADDING * 2.0
+			+ self.items.len() as f32 * row_h
+			+ (self.items.len().saturating_sub(1)) as f32 * 2.0
 	}
 
 	fn menu_rect(&self, window_bounds: Rect<f32>) -> Rect<f32> {
 		let w = self.anchor_bounds.width().max(120.0);
 		let full_h = self.content_height().min(self.max_height);
 
-		let space_below = (window_bounds.max.y - self.anchor_bounds.max.y - DROPDOWN_GAP - 6.0).max(0.0);
+		let space_below =
+			(window_bounds.max.y - self.anchor_bounds.max.y - DROPDOWN_GAP - 6.0).max(0.0);
 		let space_above = (self.anchor_bounds.y() - window_bounds.y() - DROPDOWN_GAP - 6.0).max(0.0);
 
 		let (y, h) = if space_below >= full_h || space_below >= space_above {
@@ -618,7 +628,10 @@ impl ComboDropdown {
 			(self.anchor_bounds.max.y + DROPDOWN_GAP, h)
 		} else {
 			let h = full_h.min(space_above.max(self.row_height() + DROPDOWN_PADDING * 2.0));
-			((self.anchor_bounds.y() - DROPDOWN_GAP - h).max(window_bounds.y() + 4.0), h)
+			(
+				(self.anchor_bounds.y() - DROPDOWN_GAP - h).max(window_bounds.y() + 4.0),
+				h,
+			)
 		};
 
 		let x = self
@@ -751,13 +764,17 @@ impl Widget for ComboDropdown {
 			if is_hovered {
 				let mut hl = monet[MonetRole::Primary];
 				hl.a *= t;
-				canvas.draw(RectShape::new(row_rect, hl).radius(ctx.theme.radius.small).noise(0.10));
+				canvas.draw(
+					RectShape::new(row_rect, hl)
+						.radius(ctx.theme.radius.small)
+						.noise(0.10),
+				);
 			} else if is_selected {
 				canvas.draw(
 					RectShape::new(row_rect, monet[MonetRole::SurfaceContainerHigh])
 						.radius(ctx.theme.radius.small)
 						.border(monet[MonetRole::Primary], ctx.theme.stroke.thick),
-					);
+				);
 			}
 
 			let mut text_col = if is_hovered {
@@ -772,7 +789,13 @@ impl Widget for ComboDropdown {
 				row_rect.x() + 10.0,
 				row_rect.y() + (row_rect.height() - text_h) * 0.5,
 			);
-			canvas.draw(TextShape::new(item, font, self.font_size, text_pos, text_col));
+			canvas.draw(TextShape::new(
+				item,
+				font,
+				self.font_size,
+				text_pos,
+				text_col,
+			));
 		}
 
 		canvas.pop_clip();
@@ -858,9 +881,7 @@ impl Widget for ComboDropdown {
 			}
 
 			InputEvent::Key {
-				key_name,
-				pressed,
-				..
+				key_name, pressed, ..
 			} => {
 				if !pressed {
 					return EventResponse::Ignored;

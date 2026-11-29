@@ -512,12 +512,11 @@ impl<'a, 'fface> DrawShape for TextShape<'a, 'fface> {
 				continue;
 			}
 
-			if let Some(glyph) = canvas.atlas.get_or_cache(
-				shape.font.id(),
-				ch,
-				phys_px,
-				&shape.font.face().inner,
-			) {
+			if let Some(glyph) =
+				canvas
+					.atlas
+					.get_or_cache(shape.font.id(), ch, phys_px, &shape.font.face().inner)
+			{
 				if glyph.size[0] > 0.0 && glyph.size[1] > 0.0 {
 					let mut gw = glyph.size[0] / scale;
 					let mut gh = glyph.size[1] / scale;

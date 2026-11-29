@@ -71,19 +71,25 @@ impl Widget for Button {
 					(
 						monet[MonetRole::PrimaryFixedDim],
 						monet[MonetRole::OnPrimaryFixedVariant],
-						monet[MonetRole::PrimaryFixed], 2.0, 0.0
+						monet[MonetRole::PrimaryFixed],
+						2.0,
+						0.0,
 					)
 				} else if ctx.hovered {
 					(
 						monet[MonetRole::PrimaryFixed],
 						monet[MonetRole::OnPrimary],
-						Color::TRANSPARENT, 0.0, 0.0
+						Color::TRANSPARENT,
+						0.0,
+						0.0,
 					)
 				} else {
 					(
 						monet[MonetRole::Primary],
 						monet[MonetRole::OnPrimary],
-						Color::TRANSPARENT, 0.0, 0.0
+						Color::TRANSPARENT,
+						0.0,
+						0.0,
 					)
 				}
 			}
@@ -92,19 +98,25 @@ impl Widget for Button {
 					(
 						monet[MonetRole::SecondaryFixedDim],
 						monet[MonetRole::OnSecondaryFixedVariant],
-						monet[MonetRole::SecondaryFixed], 2.0, 0.0
+						monet[MonetRole::SecondaryFixed],
+						2.0,
+						0.0,
 					)
 				} else if ctx.hovered {
 					(
 						monet[MonetRole::SecondaryFixed],
 						monet[MonetRole::OnSecondary],
-						Color::TRANSPARENT, 0.0, 0.0
+						Color::TRANSPARENT,
+						0.0,
+						0.0,
 					)
 				} else {
 					(
 						monet[MonetRole::Secondary],
 						monet[MonetRole::OnSecondary],
-						Color::TRANSPARENT, 0.0, 0.0
+						Color::TRANSPARENT,
+						0.0,
+						0.0,
 					)
 				}
 			}
@@ -191,7 +203,12 @@ impl Widget for Button {
 		EventResponse::Ignored
 	}
 
-	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(
+		&mut self,
+		key: &str,
+		value: &PropertyValue,
+		_ctx: &PropertyCtx,
+	) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"text" => self.label = value.expect_str()?.to_string(),
 			"variant" => {
@@ -200,7 +217,11 @@ impl Widget for Button {
 					"tonal" => ButtonVariant::Tonal,
 					"elevated" => ButtonVariant::Elevated,
 					"outlined" => ButtonVariant::Outlined,
-					_ => return Err(nimbus_core::PropertyError::InvalidValue { expected: "filled | tonal | elevated | outlined" }),
+					_ => {
+						return Err(nimbus_core::PropertyError::InvalidValue {
+							expected: "filled | tonal | elevated | outlined",
+						});
+					}
 				};
 			}
 			"font_size" => self.font_size = value.expect_f32()?,
@@ -210,7 +231,9 @@ impl Widget for Button {
 				} else if let Some(v) = value.as_vec2() {
 					self.padding = v;
 				} else {
-					return Err(nimbus_core::PropertyError::InvalidValue { expected: "number or vec2" });
+					return Err(nimbus_core::PropertyError::InvalidValue {
+						expected: "number or vec2",
+					});
 				}
 			}
 			_ => return Err(nimbus_core::PropertyError::NotFound),

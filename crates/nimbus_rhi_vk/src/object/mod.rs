@@ -12,8 +12,8 @@
 
 mod buffer;
 mod image;
-mod view;
 mod sampler;
+mod view;
 
 pub use buffer::*;
 pub use image::*;

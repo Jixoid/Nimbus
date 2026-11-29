@@ -122,7 +122,8 @@ impl Toast {
 	pub fn push(tree: &mut UiTree, toast: Toast) -> ObjectID {
 		let position = toast.position;
 		let existing_host = tree.roots.iter().copied().find(|&root_id| {
-			tree.get_widget::<ToastHost>(root_id)
+			tree
+				.get_widget::<ToastHost>(root_id)
 				.is_some_and(|h| h.position == position)
 		});
 
@@ -231,7 +232,11 @@ struct ToastEntry {
 impl ToastEntry {
 	fn new(toast: Toast) -> Self {
 		let mut progress = Animated::new(0.0);
-		progress.set_target(1.0, Duration::from_millis(200), Easing::EmphasizedDecelerate);
+		progress.set_target(
+			1.0,
+			Duration::from_millis(200),
+			Easing::EmphasizedDecelerate,
+		);
 		Self {
 			toast,
 			progress,
@@ -249,7 +254,13 @@ impl ToastEntry {
 	}
 }
 
-fn draw_close_x(canvas: &mut Canvas2D, center: Vec2<f32>, half_extent: f32, thickness: f32, color: Color) {
+fn draw_close_x(
+	canvas: &mut Canvas2D,
+	center: Vec2<f32>,
+	half_extent: f32,
+	thickness: f32,
+	color: Color,
+) {
 	let steps = 10usize;
 	let r = thickness * 0.5;
 	for i in 0..=steps {
@@ -258,14 +269,24 @@ fn draw_close_x(canvas: &mut Canvas2D, center: Vec2<f32>, half_extent: f32, thic
 
 		canvas.draw(
 			RectShape::new(
-				Rect::new(center.x + offset - r, center.y + offset - r, thickness, thickness),
+				Rect::new(
+					center.x + offset - r,
+					center.y + offset - r,
+					thickness,
+					thickness,
+				),
 				color,
 			)
 			.radius(r),
 		);
 		canvas.draw(
 			RectShape::new(
-				Rect::new(center.x + offset - r, center.y - offset - r, thickness, thickness),
+				Rect::new(
+					center.x + offset - r,
+					center.y - offset - r,
+					thickness,
+					thickness,
+				),
 				color,
 			)
 			.radius(r),
@@ -392,17 +413,16 @@ impl Widget for ToastHost {
 				entry.toast.font_size,
 			);
 			let title_h = if let Some(title) = &entry.toast.title {
-				let (_, th) = ctx.measure_text_with_font(
-					title,
-					entry.toast.font,
-					entry.toast.font_size + 1.0,
-				);
+				let (_, th) =
+					ctx.measure_text_with_font(title, entry.toast.font, entry.toast.font_size + 1.0);
 				th + 4.0
 			} else {
 				0.0
 			};
 
-			let h = (TOAST_PADDING_Y * 2.0 + title_h + msg_h + 4.0).max(48.0).ceil();
+			let h = (TOAST_PADDING_Y * 2.0 + title_h + msg_h + 4.0)
+				.max(48.0)
+				.ceil();
 			entry.card_height = h;
 			max_w = max_w.max(entry.toast.width);
 			if i > 0 {
@@ -430,7 +450,10 @@ impl Widget for ToastHost {
 		let mut needs_layout = false;
 
 		for (i, (entry, base_card)) in self.entries.iter().zip(rects.iter()).enumerate() {
-			let dt = now.duration_since(entry.last_tick.get()).as_secs_f32().min(0.1);
+			let dt = now
+				.duration_since(entry.last_tick.get())
+				.as_secs_f32()
+				.min(0.1);
 			entry.last_tick.set(now);
 
 			let is_hovered = self.hovered_index == Some(i);
@@ -525,7 +548,11 @@ impl Widget for ToastHost {
 
 			// Text area
 			let text_x = card.x() + 18.0;
-			let right_pad = if entry.toast.closable { 34.0 } else { TOAST_PADDING_X };
+			let right_pad = if entry.toast.closable {
+				34.0
+			} else {
+				TOAST_PADDING_X
+			};
 			let text_w = (card.width() - 18.0 - right_pad).max(0.0);
 			let text_clip = Rect::new(text_x, card.y(), text_w, card.height());
 

@@ -94,7 +94,9 @@ impl PurplePrintNode {
 		kind: NodeBindKind,
 		data_type: impl Into<String>,
 	) -> usize {
-		self.inputs.push(NodePin::new(name, kind).with_data_type(data_type));
+		self
+			.inputs
+			.push(NodePin::new(name, kind).with_data_type(data_type));
 		self.inputs.len() - 1
 	}
 
@@ -109,7 +111,9 @@ impl PurplePrintNode {
 		kind: NodeBindKind,
 		data_type: impl Into<String>,
 	) -> usize {
-		self.outputs.push(NodePin::new(name, kind).with_data_type(data_type));
+		self
+			.outputs
+			.push(NodePin::new(name, kind).with_data_type(data_type));
 		self.outputs.len() - 1
 	}
 
@@ -318,7 +322,13 @@ impl Widget for PurplePrintNode {
 			let local = pin.local_pos.get();
 			let pos = bounds.min + local;
 			let connected = self.connected_inputs.get(i).copied().unwrap_or(false);
-			draw_pin_icon(canvas, pos, pin.kind, pin.effective_color_for(monet), connected);
+			draw_pin_icon(
+				canvas,
+				pos,
+				pin.kind,
+				pin.effective_color_for(monet),
+				connected,
+			);
 
 			if !pin.name.is_empty() {
 				let (_, lh) = canvas.measure_text(&pin.name, self.font_size);
@@ -337,7 +347,13 @@ impl Widget for PurplePrintNode {
 			let local = pin.local_pos.get();
 			let pos = bounds.min + local;
 			let connected = self.connected_outputs.get(i).copied().unwrap_or(false);
-			draw_pin_icon(canvas, pos, pin.kind, pin.effective_color_for(monet), connected);
+			draw_pin_icon(
+				canvas,
+				pos,
+				pin.kind,
+				pin.effective_color_for(monet),
+				connected,
+			);
 
 			if !pin.name.is_empty() {
 				let (lw, lh) = canvas.measure_text(&pin.name, self.font_size);
@@ -366,7 +382,11 @@ impl Widget for PurplePrintNode {
 			"width" => self.width = value.expect_f32()?.max(100.0),
 			"size" => {
 				if let Some(obj) = value.as_object() {
-					if let Some(w) = obj.get("w").or_else(|| obj.get("width")).and_then(|v| v.as_f32()) {
+					if let Some(w) = obj
+						.get("w")
+						.or_else(|| obj.get("width"))
+						.and_then(|v| v.as_f32())
+					{
 						self.width = w.max(100.0);
 					}
 				} else if let Some(v) = value.as_vec2() {
@@ -402,20 +422,14 @@ fn parse_pin_value(val: &PropertyValue, monet: &nimbus_theme::Monet) -> Option<N
 		return Some(NodePin::new(name, NodeBindKind::Circle));
 	}
 	if let Some(obj) = val.as_object() {
-		let name = obj
-			.get("name")
-			.and_then(|v| v.as_str())
-			.unwrap_or("");
+		let name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("");
 		let kind = obj
 			.get("kind")
 			.and_then(|v| v.as_str())
 			.and_then(NodeBindKind::parse)
 			.unwrap_or(NodeBindKind::Circle);
 		let mut pin = NodePin::new(name, kind);
-		if let Some(dtype) = obj
-			.get("dtype")
-			.and_then(|v| v.as_str())
-		{
+		if let Some(dtype) = obj.get("dtype").and_then(|v| v.as_str()) {
 			pin = pin.with_data_type(dtype);
 		}
 		if let Some(col) = obj.get("color").and_then(|v| v.resolve_color(monet)) {
@@ -495,7 +509,10 @@ impl PurplePrintNodeBuilder {
 		kind: NodeBindKind,
 		data_type: impl Into<String>,
 	) -> Self {
-		self.inner.inputs.push(NodePin::new(name, kind).with_data_type(data_type));
+		self
+			.inner
+			.inputs
+			.push(NodePin::new(name, kind).with_data_type(data_type));
 		self
 	}
 
@@ -510,7 +527,10 @@ impl PurplePrintNodeBuilder {
 		kind: NodeBindKind,
 		data_type: impl Into<String>,
 	) -> Self {
-		self.inner.outputs.push(NodePin::new(name, kind).with_data_type(data_type));
+		self
+			.inner
+			.outputs
+			.push(NodePin::new(name, kind).with_data_type(data_type));
 		self
 	}
 

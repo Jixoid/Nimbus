@@ -10,11 +10,11 @@
 */
 
 
-mod types;
 mod buffer;
 mod image;
-mod view;
 mod sampler;
+mod types;
+mod view;
 
 pub use types::*;
 pub use buffer::*;

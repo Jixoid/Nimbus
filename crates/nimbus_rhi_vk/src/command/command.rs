@@ -40,11 +40,7 @@ unsafe impl Send for VkCommand {}
 unsafe impl Sync for VkCommand {}
 
 impl VkCommand {
-	pub fn new(
-		device: &ash::Device,
-		handle: vk::CommandBuffer,
-		compat: Arc<DeviceCompat>,
-	) -> Self {
+	pub fn new(device: &ash::Device, handle: vk::CommandBuffer, compat: Arc<DeviceCompat>) -> Self {
 		Self {
 			device: device.clone(),
 			handle,
@@ -112,7 +108,9 @@ impl Command for VkCommand {
 			.expect("Invalid RenderTarget backend type");
 
 		let is_clear = clear_color.is_some();
-		let clear_rgba = clear_color.map(|c| [c.x, c.y, c.z, c.w]).unwrap_or([0.0; 4]);
+		let clear_rgba = clear_color
+			.map(|c| [c.x, c.y, c.z, c.w])
+			.unwrap_or([0.0; 4]);
 
 		let depth_layout = if self.compat.caps.use_dynamic_rendering() {
 			vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL
@@ -141,9 +139,7 @@ impl Command for VkCommand {
 						vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
 							| vk::PipelineStageFlags2::FRAGMENT_SHADER,
 					)
-					.src_access_mask(
-						vk::AccessFlags2::COLOR_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ,
-					)
+					.src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ)
 					.dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
 					.dst_access_mask(
 						vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
@@ -271,7 +267,9 @@ impl Command for VkCommand {
 		if self.compat.caps.use_dynamic_rendering() {
 			let color_attachments = if !is_depth_only {
 				let clear_val = vk::ClearValue {
-					color: vk::ClearColorValue { float32: clear_rgba },
+					color: vk::ClearColorValue {
+						float32: clear_rgba,
+					},
 				};
 
 				let has_resolve = target.resolve_view != vk::ImageView::null();
@@ -300,8 +298,7 @@ impl Command for VkCommand {
 
 			let has_depth_resolve = target.resolve_depth_view != vk::ImageView::null();
 			let depth_store_op = if is_depth_only
-				|| (!has_depth_resolve
-					&& target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+				|| (!has_depth_resolve && target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
 			{
 				vk::AttachmentStoreOp::STORE
 			} else {
@@ -338,7 +335,9 @@ impl Command for VkCommand {
 
 			if self.compat.caps.has_dynamic_rendering_core {
 				unsafe {
-					self.device.cmd_begin_rendering(self.handle, &rendering_info);
+					self
+						.device
+						.cmd_begin_rendering(self.handle, &rendering_info);
 				}
 			} else if let Some(dr) = &self.compat.dynamic_rendering_khr {
 				unsafe {
@@ -381,7 +380,9 @@ impl Command for VkCommand {
 			let mut clear_values = Vec::with_capacity(3);
 			if !is_depth_only {
 				clear_values.push(vk::ClearValue {
-					color: vk::ClearColorValue { float32: clear_rgba },
+					color: vk::ClearColorValue {
+						float32: clear_rgba,
+					},
 				});
 				if target.resolve_view != vk::ImageView::null() {
 					clear_values.push(vk::ClearValue {
@@ -405,7 +406,8 @@ impl Command for VkCommand {
 				.clear_values(&clear_values);
 
 			unsafe {
-				self.device
+				self
+					.device
 					.cmd_begin_render_pass(self.handle, &rp_begin, vk::SubpassContents::INLINE);
 			}
 		}

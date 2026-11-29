@@ -257,8 +257,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 		};
 
 		let r = theme.radius.small.min(bounds.height() * 0.4);
-		let is_active = self.editing_axis.is_some()
-			|| self.scrub.as_ref().is_some_and(|s| s.dragging);
+		let is_active = self.editing_axis.is_some() || self.scrub.as_ref().is_some_and(|s| s.dragging);
 		let is_hovered = self.hovered_axis.is_some();
 
 		let border_col = if is_active {
@@ -287,7 +286,10 @@ impl<const N: usize> Widget for VecEdit<N> {
 
 		for (i, seg) in segments.iter().enumerate() {
 			let seg_editing = self.editing_axis == Some(i);
-			let seg_scrubbing = self.scrub.as_ref().is_some_and(|s| s.axis == i && s.dragging);
+			let seg_scrubbing = self
+				.scrub
+				.as_ref()
+				.is_some_and(|s| s.axis == i && s.dragging);
 			let seg_hovered = self.hovered_axis == Some(i);
 
 			// Subtle per-segment highlight inside the unified card
@@ -313,14 +315,23 @@ impl<const N: usize> Widget for VecEdit<N> {
 				} else {
 					monet[MonetRole::OnSurface]
 				};
-				hl.a = if seg_editing || seg_scrubbing { 0.10 } else { 0.05 };
+				hl.a = if seg_editing || seg_scrubbing {
+					0.10
+				} else {
+					0.05
+				};
 				canvas.draw(RectShape::new(inner, hl).radius4(corners));
 			}
 
 			// Internal vertical divider between segments
 			if i > 0 {
 				canvas.draw(RectShape::new(
-					Rect::new(seg.x() - 0.5, seg.y() + 5.0, 1.0, (seg.height() - 10.0).max(0.0)),
+					Rect::new(
+						seg.x() - 0.5,
+						seg.y() + 5.0,
+						1.0,
+						(seg.height() - 10.0).max(0.0),
+					),
 					divider_col,
 				));
 			}
@@ -334,7 +345,10 @@ impl<const N: usize> Widget for VecEdit<N> {
 				lbl,
 				axis_font,
 				12.0,
-				Vec2::new(seg.x() + 6.0 + (letter_w - 6.0 - lw).max(0.0) * 0.5, seg.center().y - lh * 0.5),
+				Vec2::new(
+					seg.x() + 6.0 + (letter_w - 6.0 - lw).max(0.0) * 0.5,
+					seg.center().y - lh * 0.5,
+				),
 				axis_col,
 			));
 
@@ -355,24 +369,23 @@ impl<const N: usize> Widget for VecEdit<N> {
 			let (_, th) = canvas.measure_text(&display, self.font_size);
 			let text_pos = Vec2::new(text_area.x(), text_area.center().y - th * 0.5);
 
-			if seg_editing
-				&& let Some((s0, s1)) = self.selection_range() {
-					let b0 = Self::char_to_byte(&self.edit_buffer, s0);
-					let b1 = Self::char_to_byte(&self.edit_buffer, s1);
-					let (x0_off, _) = canvas.measure_text(&self.edit_buffer[..b0], self.font_size);
-					let (x1_off, _) = canvas.measure_text(&self.edit_buffer[..b1], self.font_size);
-					let sel_h = (th + 4.0).min(text_area.height() - 2.0).max(10.0);
-					let sel_rect = Rect::new(
-						text_pos.x + x0_off,
-						text_area.center().y - sel_h * 0.5,
-						(x1_off - x0_off).max(2.0),
-						sel_h,
-					);
-					canvas.draw(
-						RectShape::new(sel_rect, monet[MonetRole::PrimaryContainer])
-							.radius(theme.radius.xsmall.min(3.0)),
-					);
-				}
+			if seg_editing && let Some((s0, s1)) = self.selection_range() {
+				let b0 = Self::char_to_byte(&self.edit_buffer, s0);
+				let b1 = Self::char_to_byte(&self.edit_buffer, s1);
+				let (x0_off, _) = canvas.measure_text(&self.edit_buffer[..b0], self.font_size);
+				let (x1_off, _) = canvas.measure_text(&self.edit_buffer[..b1], self.font_size);
+				let sel_h = (th + 4.0).min(text_area.height() - 2.0).max(10.0);
+				let sel_rect = Rect::new(
+					text_pos.x + x0_off,
+					text_area.center().y - sel_h * 0.5,
+					(x1_off - x0_off).max(2.0),
+					sel_h,
+				);
+				canvas.draw(
+					RectShape::new(sel_rect, monet[MonetRole::PrimaryContainer])
+						.radius(theme.radius.xsmall.min(3.0)),
+				);
+			}
 
 			canvas.draw(TextShape::new(
 				&display,
@@ -472,9 +485,9 @@ impl<const N: usize> Widget for VecEdit<N> {
 
 					// Double-click on axis letter resets component to default
 					let now = Instant::now();
-					let is_double = self.last_click.is_some_and(|(t, prev_ax)| {
-						prev_ax == axis && now.duration_since(t).as_millis() < 350
-					});
+					let is_double = self
+						.last_click
+						.is_some_and(|(t, prev_ax)| prev_ax == axis && now.duration_since(t).as_millis() < 350);
 					self.last_click = Some((now, axis));
 
 					if is_double && position.x <= seg.x() + letter_w {
@@ -569,7 +582,11 @@ impl<const N: usize> Widget for VecEdit<N> {
 						return EventResponse::Handled;
 					}
 					"ArrowUp" => {
-						let base = self.edit_buffer.trim().parse::<f32>().unwrap_or(self.values[axis]);
+						let base = self
+							.edit_buffer
+							.trim()
+							.parse::<f32>()
+							.unwrap_or(self.values[axis]);
 						let nv = self.clamp_val(base + self.step);
 						if self.uniform {
 							self.values = [nv; N];
@@ -582,7 +599,11 @@ impl<const N: usize> Widget for VecEdit<N> {
 						return EventResponse::Handled;
 					}
 					"ArrowDown" => {
-						let base = self.edit_buffer.trim().parse::<f32>().unwrap_or(self.values[axis]);
+						let base = self
+							.edit_buffer
+							.trim()
+							.parse::<f32>()
+							.unwrap_or(self.values[axis]);
 						let nv = self.clamp_val(base - self.step);
 						if self.uniform {
 							self.values = [nv; N];
@@ -663,7 +684,11 @@ impl<const N: usize> Widget for VecEdit<N> {
 				let start_ch = self.edit_buffer[..start_b].chars().count();
 				let end_ch = self.edit_buffer[..end_b].chars().count();
 				self.cursor = end_ch;
-				self.selection_anchor = if start_ch != end_ch { Some(start_ch) } else { None };
+				self.selection_anchor = if start_ch != end_ch {
+					Some(start_ch)
+				} else {
+					None
+				};
 				ctx.request_redraw();
 				EventResponse::Handled
 			}
@@ -779,7 +804,12 @@ impl Vec3Edit {
 
 impl Vec4Edit {
 	pub fn vec4(&self) -> Vec4<f32> {
-		Vec4::new(self.values[0], self.values[1], self.values[2], self.values[3])
+		Vec4::new(
+			self.values[0],
+			self.values[1],
+			self.values[2],
+			self.values[3],
+		)
 	}
 }
 

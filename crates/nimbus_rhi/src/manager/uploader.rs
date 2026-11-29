@@ -41,7 +41,7 @@ impl<'a> UploadBufferBuilder<'a> {
 		uploader.upload_buffer(self);
 	}
 
-	
+
 	pub fn time(mut self, time: TransferTime) -> Self {
 		debug_assert_matches!(self.time, None);
 		self.time = Some(time);

@@ -252,11 +252,12 @@ impl Widget for TimelineView {
 		} else {
 			640.0
 		};
-		let h = if constraints.max_height.is_finite() && constraints.min_height >= constraints.max_height {
-			constraints.max_height
-		} else {
-			min_h.min(constraints.max_height)
-		};
+		let h =
+			if constraints.max_height.is_finite() && constraints.min_height >= constraints.max_height {
+				constraints.max_height
+			} else {
+				min_h.min(constraints.max_height)
+			};
 		constraints.constrain(Vec2::new(w, h))
 	}
 
@@ -343,7 +344,10 @@ impl Widget for TimelineView {
 			self.header_width,
 			(bounds.height() - RULER_HEIGHT).max(0.0),
 		);
-		canvas.draw(RectShape::new(header_body, monet[MonetRole::SurfaceContainerLow]));
+		canvas.draw(RectShape::new(
+			header_body,
+			monet[MonetRole::SurfaceContainerLow],
+		));
 
 		// Track rows (left header + alternating lane tint)
 		let mut grid_tint = monet[MonetRole::OnSurface];
@@ -366,7 +370,12 @@ impl Widget for TimelineView {
 				));
 			} else if ti % 2 == 1 {
 				canvas.draw(RectShape::new(
-					Rect::new(bounds.x() + self.header_width, y, ruler_rect.width(), self.row_height),
+					Rect::new(
+						bounds.x() + self.header_width,
+						y,
+						ruler_rect.width(),
+						self.row_height,
+					),
 					grid_tint,
 				));
 			}
@@ -380,8 +389,11 @@ impl Widget for TimelineView {
 			// Track color dot + name
 			let tcol = track.resolved_color(ti, monet);
 			canvas.draw(
-				RectShape::new(Rect::new(bounds.x() + 10.0, y + self.row_height * 0.5 - 4.0, 8.0, 8.0), tcol)
-					.radius(4.0),
+				RectShape::new(
+					Rect::new(bounds.x() + 10.0, y + self.row_height * 0.5 - 4.0, 8.0, 8.0),
+					tcol,
+				)
+				.radius(4.0),
 			);
 			let name_col = if track.muted {
 				monet[MonetRole::OnSurfaceVariant]
@@ -513,7 +525,12 @@ impl Widget for TimelineView {
 			for clip in &track.clips {
 				let x0 = self.time_to_x(bounds, clip.start);
 				let x1 = self.time_to_x(bounds, clip.end());
-				let cr = Rect::new(x0, y + 4.0, (x1 - x0).max(6.0), (self.row_height - 8.0).max(8.0));
+				let cr = Rect::new(
+					x0,
+					y + 4.0,
+					(x1 - x0).max(6.0),
+					(self.row_height - 8.0).max(8.0),
+				);
 				let mut cfill = clip.color.map(|c| c.get(monet)).unwrap_or(tcol);
 				cfill.a = if track.muted { 0.22 } else { 0.38 };
 				canvas.draw(
@@ -557,12 +574,17 @@ impl Widget for TimelineView {
 		// Playhead line + top handle
 		let px = self.time_to_x(bounds, cur_time);
 		let ph_col = monet[MonetRole::Error];
+		canvas.draw(
+			RectShape::new(Rect::new(px - 7.0, bounds.y() + 2.0, 14.0, 15.0), ph_col)
+				.radius(theme.radius.xsmall),
+		);
 		canvas.draw(RectShape::new(
-			Rect::new(px - 7.0, bounds.y() + 2.0, 14.0, 15.0),
-			ph_col,
-		).radius(theme.radius.xsmall));
-		canvas.draw(RectShape::new(
-			Rect::new(px - 1.0, bounds.y() + 15.0, 2.0, (bounds.height() - 15.0).max(0.0)),
+			Rect::new(
+				px - 1.0,
+				bounds.y() + 15.0,
+				2.0,
+				(bounds.height() - 15.0).max(0.0),
+			),
 			ph_col,
 		));
 
@@ -570,11 +592,21 @@ impl Widget for TimelineView {
 
 		// Vertical separator between header & timeline
 		canvas.draw(RectShape::new(
-			Rect::new(bounds.x() + self.header_width - 1.0, bounds.y(), 1.0, bounds.height()),
+			Rect::new(
+				bounds.x() + self.header_width - 1.0,
+				bounds.y(),
+				1.0,
+				bounds.height(),
+			),
 			monet[MonetRole::SurfaceOutlineVariant],
 		));
 		canvas.draw(RectShape::new(
-			Rect::new(bounds.x(), bounds.y() + RULER_HEIGHT - 1.0, bounds.width(), 1.0),
+			Rect::new(
+				bounds.x(),
+				bounds.y() + RULER_HEIGHT - 1.0,
+				bounds.width(),
+				1.0,
+			),
 			monet[MonetRole::SurfaceOutlineVariant],
 		));
 
@@ -597,7 +629,10 @@ impl Widget for TimelineView {
 							}
 							ctx.request_redraw();
 						}
-						DragAction::Pan { start_x, start_scroll } => {
+						DragAction::Pan {
+							start_x,
+							start_scroll,
+						} => {
 							self.scroll_x = (start_scroll - (position.x - start_x)).max(0.0);
 							ctx.request_redraw();
 						}
@@ -644,7 +679,10 @@ impl Widget for TimelineView {
 								ctx.request_redraw();
 							}
 						}
-						DragAction::ResizeClipRight { track_idx, clip_idx } => {
+						DragAction::ResizeClipRight {
+							track_idx,
+							clip_idx,
+						} => {
 							let t = self.snap_time(self.x_to_time(bounds, position.x));
 							if let Some(track) = self.tracks.get_mut(track_idx)
 								&& !track.locked
@@ -826,8 +864,7 @@ impl Widget for TimelineView {
 						// Double-click on empty track lane inserts a keyframe
 						let now = Instant::now();
 						let is_double = self.last_click.is_some_and(|(prev_t, prev_p)| {
-							now.duration_since(prev_t).as_millis() < 350
-								&& (*position - prev_p).length() < 6.0
+							now.duration_since(prev_t).as_millis() < 350 && (*position - prev_p).length() < 6.0
 						});
 						self.last_click = Some((now, *position));
 
@@ -877,8 +914,10 @@ impl Widget for TimelineView {
 						let moved_t = track.keyframes.get(kf_idx).map(|k| k.time);
 						track.sort_keyframes();
 						if let Some(t) = moved_t
-							&& let Some(new_idx) =
-								track.keyframes.iter().position(|k| (k.time - t).abs() < 1e-4)
+							&& let Some(new_idx) = track
+								.keyframes
+								.iter()
+								.position(|k| (k.time - t).abs() < 1e-4)
 						{
 							self.selected_keyframe = Some((track_idx, new_idx));
 						}
@@ -895,7 +934,8 @@ impl Widget for TimelineView {
 				}
 				if delta.y.abs() > 0.01 {
 					let lane_left = bounds.x() + self.header_width;
-					let rel_x = (self.last_pointer.x - lane_left).clamp(0.0, (bounds.width() - self.header_width).max(1.0));
+					let rel_x = (self.last_pointer.x - lane_left)
+						.clamp(0.0, (bounds.width() - self.header_width).max(1.0));
 					let t_anchor = (rel_x + self.scroll_x) / self.pixels_per_sec.max(1.0);
 					let factor = if delta.y > 0.0 { 1.12 } else { 1.0 / 1.12 };
 					self.pixels_per_sec = (self.pixels_per_sec * factor).clamp(24.0, 500.0);
