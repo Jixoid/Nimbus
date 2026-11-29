@@ -41,6 +41,7 @@ pub use method::{
 pub use node::{Anchor, NodeData};
 pub use property::{parse_color, PropertyCtx, PropertyError, PropertyValue};
 pub use registry::{create_widget, register_global_widget, WidgetFactory, WidgetRegistry};
+pub use nimbus_platform::ime::{ImeInputType, ImeState, utf16_to_utf8_offset, utf8_to_utf16_offset};
 pub use nimbus_render2d::Canvas2D;
 pub use task::{IntoTask, Task, TaskQueue, TaskSender};
 pub use tree::UiTree;

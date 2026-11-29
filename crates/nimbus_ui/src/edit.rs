@@ -13,8 +13,9 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyValue, Widget,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState,
+	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyValue,
+	Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -427,6 +428,18 @@ impl Widget for Edit {
 				}
 			}
 
+			InputEvent::ImeSetSelection {
+				start_utf16,
+				end_utf16,
+			} => {
+				let start = utf16_to_utf8_offset(&self.text, *start_utf16);
+				let end = utf16_to_utf8_offset(&self.text, *end_utf16);
+				self.cursor_pos = end;
+				self.selection_start = if start != end { Some(start) } else { None };
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
 			InputEvent::FocusLost => {
 				self.is_dragging = false;
 				self.selection_start = None;
@@ -446,6 +459,20 @@ impl Widget for Edit {
 
 	fn cursor(&self) -> Cursor {
 		Cursor::Text
+	}
+
+	fn ime_state(&self) -> Option<ImeState> {
+		let end = utf8_to_utf16_offset(&self.text, self.cursor_pos);
+		let start = self
+			.selection_start
+			.map(|s| utf8_to_utf16_offset(&self.text, s))
+			.unwrap_or(end);
+		Some(ImeState {
+			input_type: ImeInputType::Text,
+			text: self.text.clone(),
+			sel_start: start,
+			sel_end: end,
+		})
 	}
 
 	fn set_property(&mut self, name: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {

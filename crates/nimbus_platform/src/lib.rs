@@ -10,6 +10,10 @@
 */
 
 
+pub mod dialog;
 pub mod display;
+pub mod ime;
 
+pub use dialog::*;
 pub use display::*;
+pub use ime::*;

@@ -12,6 +12,7 @@
 
 use std::any::Any;
 use nimbus_math::Vec2;
+use nimbus_platform::ime::ImeState;
 use nimbus_render2d::Canvas2D;
 
 use crate::draw::DrawCtx;
@@ -61,6 +62,14 @@ pub trait Widget: AsAny + 'static {
 
 	fn cursor(&self) -> Cursor {
 		Cursor::Default
+	}
+
+	fn ime_state(&self) -> Option<ImeState> {
+		None
+	}
+
+	fn accepts_text_input(&self) -> bool {
+		self.ime_state().is_some()
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
@@ -120,6 +129,14 @@ impl Widget for Box<dyn Widget> {
 
 	fn cursor(&self) -> Cursor {
 		(**self).cursor()
+	}
+
+	fn ime_state(&self) -> Option<ImeState> {
+		(**self).ime_state()
+	}
+
+	fn accepts_text_input(&self) -> bool {
+		(**self).accepts_text_input()
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {

@@ -10,3 +10,9 @@ raw-window-handle = "0.6"
 nimbus_math = { path = "../nimbus_math" }
 nimbus_rhi = { path = "../nimbus_rhi" }
 nimbus_except = { path = "../nimbus_except" }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

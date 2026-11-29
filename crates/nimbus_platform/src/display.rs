@@ -132,6 +132,24 @@ impl Display {
 		self.window.set_title(title);
 	}
 
+	pub fn set_ime_mode(&self, mode: Option<crate::ime::ImeInputType>) {
+		#[cfg(not(target_os = "android"))]
+		self.window.set_ime_allowed(mode.is_some());
+		#[cfg(target_os = "android")]
+		match mode {
+			Some(t) => crate::ime::show_soft_keyboard(t),
+			None => crate::ime::hide_soft_keyboard(),
+		}
+	}
+
+	pub fn update_ime_state(&self, text: &str, sel_start: usize, sel_end: usize) {
+		crate::ime::update_ime_state(text, sel_start, sel_end);
+	}
+
+	pub fn set_ime_allowed(&self, allowed: bool) {
+		self.set_ime_mode(allowed.then_some(crate::ime::ImeInputType::Text));
+	}
+
 	pub fn request_redraw(&self) {
 		self.window.request_redraw();
 	}

@@ -13,8 +13,9 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState,
+	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError,
+	PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -860,6 +861,18 @@ impl Widget for SpinBox {
 				}
 			}
 
+			InputEvent::ImeSetSelection {
+				start_utf16,
+				end_utf16,
+			} if self.editing => {
+				let start = utf16_to_utf8_offset(&self.buffer, *start_utf16);
+				let end = utf16_to_utf8_offset(&self.buffer, *end_utf16);
+				self.cursor_pos = end;
+				self.selection_start = if start != end { Some(start) } else { None };
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
 			_ => EventResponse::Ignored,
 		}
 	}
@@ -923,6 +936,23 @@ impl Widget for SpinBox {
 		} else {
 			Cursor::Default
 		}
+	}
+
+	fn ime_state(&self) -> Option<ImeState> {
+		if !self.editing {
+			return None;
+		}
+		let end = utf8_to_utf16_offset(&self.buffer, self.cursor_pos);
+		let start = self
+			.selection_start
+			.map(|s| utf8_to_utf16_offset(&self.buffer, s))
+			.unwrap_or(end);
+		Some(ImeState {
+			input_type: ImeInputType::Integer,
+			text: self.buffer.clone(),
+			sel_start: start,
+			sel_end: end,
+		})
 	}
 }
 
@@ -1570,6 +1600,18 @@ impl Widget for FloatSpinBox {
 				}
 			}
 
+			InputEvent::ImeSetSelection {
+				start_utf16,
+				end_utf16,
+			} if self.editing => {
+				let start = utf16_to_utf8_offset(&self.buffer, *start_utf16);
+				let end = utf16_to_utf8_offset(&self.buffer, *end_utf16);
+				self.cursor_pos = end;
+				self.selection_start = if start != end { Some(start) } else { None };
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
 			_ => EventResponse::Ignored,
 		}
 	}
@@ -1642,6 +1684,23 @@ impl Widget for FloatSpinBox {
 		} else {
 			Cursor::Default
 		}
+	}
+
+	fn ime_state(&self) -> Option<ImeState> {
+		if !self.editing {
+			return None;
+		}
+		let end = utf8_to_utf16_offset(&self.buffer, self.cursor_pos);
+		let start = self
+			.selection_start
+			.map(|s| utf8_to_utf16_offset(&self.buffer, s))
+			.unwrap_or(end);
+		Some(ImeState {
+			input_type: ImeInputType::Decimal,
+			text: self.buffer.clone(),
+			sel_start: start,
+			sel_end: end,
+		})
 	}
 }
 

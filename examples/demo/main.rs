@@ -129,8 +129,61 @@ fn main() {
 	events.register("OnMenuAction", move |action: String, menu: String| {
 		nimbus_disp!("Menu action: [{}] {}", menu, action);
 		let tabs_id = main_tabs_menu.get();
+		let tasks_menu_cb = tasks_menu.clone();
 		tasks_menu.push_tree(move |tree| {
 			match action.as_str() {
+				"FileOpen" => {
+					let tq = tasks_menu_cb.clone();
+					nimbus::platform::FileDialog::new()
+						.title("Open File")
+						.pick_file_async(move |file| {
+							if let Some(f) = file {
+								let name = f.name().to_string();
+								tq.push_tree(move |tree| {
+									nimbus::ui::Toast::builder()
+										.title("File Selected")
+										.message(name)
+										.kind(nimbus::ui::ToastKind::Success)
+										.show(tree);
+								});
+							}
+						});
+				}
+				"FileSave" => {
+					let tq = tasks_menu_cb.clone();
+					nimbus::platform::FileDialog::new()
+						.title("Save File")
+						.file_name("untitled.txt")
+						.save_file_async(move |file| {
+							if let Some(f) = file {
+								let name = f.name().to_string();
+								tq.push_tree(move |tree| {
+									nimbus::ui::Toast::builder()
+										.title("Save Target")
+										.message(name)
+										.kind(nimbus::ui::ToastKind::Info)
+										.show(tree);
+								});
+							}
+						});
+				}
+				"HelpAbout" => {
+					let tq = tasks_menu_cb.clone();
+					nimbus::platform::MessageDialog::new()
+						.title("About Nimbus")
+						.description("Nimbus UI Framework")
+						.level(nimbus::platform::MessageLevel::Info)
+						.buttons(nimbus::platform::MessageButtons::Ok)
+						.show_async(move |res| {
+							tq.push_tree(move |tree| {
+								nimbus::ui::Toast::builder()
+									.title("About")
+									.message(format!("Dialog closed: {:?}", res))
+									.kind(nimbus::ui::ToastKind::Info)
+									.show(tree);
+							});
+						});
+				}
 				"ViewComponents" => {
 					if let Some(id) = tabs_id
 						&& let Some(tabs) = tree.get_widget_mut::<nimbus::ui::Tabs>(id)

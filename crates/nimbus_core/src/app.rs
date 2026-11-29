@@ -105,6 +105,10 @@ impl Application {
 		android_app: winit::platform::android::activity::AndroidApp,
 	) -> Result<(), String> {
 		use winit::platform::android::EventLoopBuilderExtAndroid;
+		nimbus_platform::dialog::init_android(
+			android_app.vm_as_ptr(),
+			android_app.activity_as_ptr(),
+		);
 		let event_loop = EventLoop::builder()
 			.with_android_app(android_app)
 			.build()
@@ -312,8 +316,9 @@ impl ApplicationHandler for AppRunner {
 		}
 
 		let mut closed_windows = Vec::new();
+		let has_ime = nimbus_platform::ime::has_pending_ime_events();
 		for (handle, window) in self.windows.iter_mut() {
-			if !window.tree.task_queue.is_empty() {
+			if !window.tree.task_queue.is_empty() || has_ime {
 				window.process_tasks();
 			}
 			if window.should_close {

@@ -1410,6 +1410,23 @@ impl UiTree {
 		true
 	}
 
+	pub fn focused_ime_state(&self) -> Option<nimbus_platform::ime::ImeState> {
+		self.focused_node
+			.and_then(|id| self.widgets.get(id))
+			.and_then(|w| w.as_ref())
+			.and_then(|w| w.ime_state())
+	}
+
+	pub fn focused_accepts_text_input(&self) -> bool {
+		self.focused_ime_state().is_some()
+			|| self
+				.focused_node
+				.and_then(|id| self.widgets.get(id))
+				.and_then(|w| w.as_ref())
+				.map(|w| w.accepts_text_input())
+				.unwrap_or(false)
+	}
+
 	pub fn dispatch_os_file_cancel(&mut self) -> bool {
 		let mut redraw_requested = false;
 		let mut layout_requested = false;

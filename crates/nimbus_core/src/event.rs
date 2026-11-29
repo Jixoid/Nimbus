@@ -120,6 +120,10 @@ pub enum InputEvent {
 		text: Option<String>,
 		pressed: bool,
 	},
+	ImeSetSelection {
+		start_utf16: usize,
+		end_utf16: usize,
+	},
 	DragEnter {
 		position: Vec2<f32>,
 		payload: Arc<DragPayload>,

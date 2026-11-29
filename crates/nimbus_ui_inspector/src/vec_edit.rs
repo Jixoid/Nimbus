@@ -14,8 +14,9 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState,
+	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError,
+	PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
 };
 use nimbus_math::{Color, Rect, Vec2, Vec3, Vec4};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -653,6 +654,20 @@ impl<const N: usize> Widget for VecEdit<N> {
 				EventResponse::Ignored
 			}
 
+			InputEvent::ImeSetSelection {
+				start_utf16,
+				end_utf16,
+			} if self.editing_axis.is_some() => {
+				let start_b = utf16_to_utf8_offset(&self.edit_buffer, *start_utf16);
+				let end_b = utf16_to_utf8_offset(&self.edit_buffer, *end_utf16);
+				let start_ch = self.edit_buffer[..start_b].chars().count();
+				let end_ch = self.edit_buffer[..end_b].chars().count();
+				self.cursor = end_ch;
+				self.selection_anchor = if start_ch != end_ch { Some(start_ch) } else { None };
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
 			InputEvent::FocusLost => {
 				if self.editing_axis.is_some() || self.scrub.is_some() {
 					self.blur();
@@ -673,6 +688,27 @@ impl<const N: usize> Widget for VecEdit<N> {
 		} else {
 			Cursor::Default
 		}
+	}
+
+	fn ime_state(&self) -> Option<ImeState> {
+		if self.editing_axis.is_none() {
+			return None;
+		}
+		let end_b = Self::char_to_byte(&self.edit_buffer, self.cursor);
+		let end = utf8_to_utf16_offset(&self.edit_buffer, end_b);
+		let start = self
+			.selection_anchor
+			.map(|c| {
+				let b = Self::char_to_byte(&self.edit_buffer, c);
+				utf8_to_utf16_offset(&self.edit_buffer, b)
+			})
+			.unwrap_or(end);
+		Some(ImeState {
+			input_type: ImeInputType::Decimal,
+			text: self.edit_buffer.clone(),
+			sel_start: start,
+			sel_end: end,
+		})
 	}
 
 	fn set_property(

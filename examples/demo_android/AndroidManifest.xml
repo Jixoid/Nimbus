@@ -15,11 +15,11 @@
 
     <application
         android:label="Nimbus Demo"
-        android:hasCode="false"
+        android:hasCode="true"
         android:debuggable="true">
 
         <activity
-            android:name="android.app.NativeActivity"
+            android:name="org.qaos.nimbus.NimbusActivity"
             android:label="Nimbus Demo"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:exported="true">

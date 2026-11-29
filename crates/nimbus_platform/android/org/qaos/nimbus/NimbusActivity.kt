@@ -1,0 +1,443 @@
+package org.qaos.nimbus
+
+import android.app.AlertDialog
+import android.app.NativeActivity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.InputType
+import android.text.Selection
+import android.text.TextUtils
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import java.util.concurrent.atomic.AtomicBoolean
+
+
+private const val FILE_REQ_BASE = 0x4E42
+
+class NimbusActivity: NativeActivity() {
+    private var nextActivityCode = FILE_REQ_BASE
+    private val pendingActivityRequests = HashMap<Int, Long>()
+    private var imeView: ImeInputView? = null
+    private var imeInputMode: Int = 0
+    private val imeEditable: Editable = Editable.Factory.getInstance().newEditable("")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ensureImeView()
+    }
+
+    external fun nativeOnMessageResult(requestId: Long, resultCode: Int)
+    external fun nativeOnFileResult(requestId: Long, uris: Array<String>, names: Array<String>)
+    external fun nativeOnImeCommit(text: String)
+    external fun nativeOnImeKey(keyName: String)
+    external fun nativeOnImeSetSelection(start: Int, end: Int)
+
+    // Soft Keyboard / IME
+    
+    private inner class ImeInputView(ctx: Context) : View(ctx) {
+        init {
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        override fun onCheckIsTextEditor(): Boolean = true
+
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+            outAttrs.inputType = when (imeInputMode) {
+                1 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+                2 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            }
+            outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_DONE
+            outAttrs.initialSelStart = Selection.getSelectionStart(imeEditable)
+            outAttrs.initialSelEnd = Selection.getSelectionEnd(imeEditable)
+            return object : BaseInputConnection(this, true) {
+                override fun getEditable(): Editable = imeEditable
+
+                override fun getCursorCapsMode(reqModes: Int): Int {
+                    if (imeInputMode != 0) return 0
+                    val pos = Selection.getSelectionStart(imeEditable)
+                    val safe = if (pos < 0) 0 else pos
+                    return TextUtils.getCapsMode(imeEditable, safe, reqModes)
+                }
+
+                override fun setSelection(start: Int, end: Int): Boolean {
+                    val len = imeEditable.length
+                    val s = if (start < 0) 0 else if (start > len) len else start
+                    val e = if (end < 0) 0 else if (end > len) len else end
+                    val ok = super.setSelection(s, e)
+                    nativeOnImeSetSelection(s, e)
+                    val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.updateSelection(this@ImeInputView, s, e, -1, -1)
+                    return ok
+                }
+
+                override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                    val ok = super.commitText(text, newCursorPosition)
+                    if (!text.isNullOrEmpty()) {
+                        nativeOnImeCommit(text.toString())
+                    }
+                    return ok
+                }
+
+                override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                    return true
+                }
+
+                override fun finishComposingText(): Boolean = true
+
+                override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                    val ok = super.deleteSurroundingText(beforeLength, afterLength)
+                    val count = if (beforeLength > 1) beforeLength else 1
+                    var i = 0
+                    while (i < count) {
+                        nativeOnImeKey("Backspace")
+                        i++
+                    }
+                    return ok
+                }
+
+                override fun sendKeyEvent(event: KeyEvent): Boolean {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        when (event.keyCode) {
+                            KeyEvent.KEYCODE_DEL -> {
+                                nativeOnImeKey("Backspace")
+                                return true
+                            }
+                            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                nativeOnImeKey("Enter")
+                                return true
+                            }
+                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                nativeOnImeKey("ArrowLeft")
+                                return true
+                            }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                nativeOnImeKey("ArrowRight")
+                                return true
+                            }
+                            else -> {
+                                val ch = event.unicodeChar
+                                if (ch != 0 && !Character.isISOControl(ch)) {
+                                    nativeOnImeCommit(String(Character.toChars(ch)))
+                                    return true
+                                }
+                            }
+                        }
+                    }
+                    return super.sendKeyEvent(event)
+                }
+
+                override fun performEditorAction(actionCode: Int): Boolean {
+                    nativeOnImeKey("Enter")
+                    return true
+                }
+            }
+        }
+    }
+
+    private fun ensureImeView(): ImeInputView? {
+        val existing = imeView
+        if (existing != null) return existing
+        val root = findViewById<ViewGroup>(android.R.id.content)
+            ?: (window?.decorView as? ViewGroup)
+            ?: return null
+        val view = ImeInputView(this)
+        root.addView(view, FrameLayout.LayoutParams(1, 1))
+        imeView = view
+        return view
+    }
+
+    fun updateImeState(text: String, selStart: Int, selEnd: Int) {
+        runOnUiThread {
+            val len = text.length
+            val s = if (selStart < 0) 0 else if (selStart > len) len else selStart
+            val e = if (selEnd < 0) 0 else if (selEnd > len) len else selEnd
+            if (!text.equals(imeEditable.toString())) {
+                imeEditable.replace(0, imeEditable.length, text)
+            }
+            Selection.setSelection(imeEditable, s, e)
+            val view = imeView
+            if (view != null) {
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.updateSelection(view, s, e, -1, -1)
+            }
+        }
+    }
+
+    fun showSoftKeyboard(inputMode: Int) {
+        runOnUiThread {
+            imeInputMode = inputMode
+            val view = ensureImeView() ?: return@runOnUiThread
+            if (!view.requestFocusFromTouch()) {
+                view.requestFocus()
+            }
+            view.post {
+                if (!view.requestFocusFromTouch()) {
+                    view.requestFocus()
+                }
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.restartInput(view)
+                val shown = imm?.showSoftInput(view, 0) ?: false
+                if (!shown) {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        view.windowInsetsController?.show(WindowInsets.Type.ime())
+                    }
+                    view.postDelayed({
+                        if (!view.requestFocusFromTouch()) {
+                            view.requestFocus()
+                        }
+                        val imm2 = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm2?.restartInput(view)
+                        val shown2 = imm2?.showSoftInput(view, 0) ?: false
+                        if (!shown2 && Build.VERSION.SDK_INT >= 30) {
+                            view.windowInsetsController?.show(WindowInsets.Type.ime())
+                        }
+                    }, 60L)
+                }
+            }
+        }
+    }
+
+    fun hideSoftKeyboard() {
+        runOnUiThread {
+            val view = imeView ?: window?.decorView
+            if (view != null) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    view.windowInsetsController?.hide(WindowInsets.Type.ime())
+                }
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(view.windowToken, 0)
+                imeView?.clearFocus()
+            }
+        }
+    }
+
+    // Native OS Dialogs
+    
+    private fun finishMessage(done: AtomicBoolean, requestId: Long, code: Int) {
+        if (done.compareAndSet(false, true)) {
+            nativeOnMessageResult(requestId, code)
+        }
+    }
+
+    fun showAlertDialog(requestId: Long, title: String?, message: String?, buttonsMode: Int) {
+        runOnUiThread {
+            val done = AtomicBoolean(false)
+
+            val builder = AlertDialog.Builder(this@NimbusActivity)
+            if (!title.isNullOrEmpty()) builder.setTitle(title)
+            if (!message.isNullOrEmpty()) builder.setMessage(message)
+
+            // Result codes: 0 = Cancel, 1 = Ok, 2 = Yes, 3 = No
+            when (buttonsMode) {
+                1 -> { // OkCancel
+                    builder.setPositiveButton(android.R.string.ok) { _, _ -> finishMessage(done, requestId, 1) }
+                    builder.setNegativeButton(android.R.string.cancel) { _, _ -> finishMessage(done, requestId, 0) }
+                }
+                2 -> { // YesNo
+                    builder.setPositiveButton(android.R.string.yes) { _, _ -> finishMessage(done, requestId, 2) }
+                    builder.setNegativeButton(android.R.string.no) { _, _ -> finishMessage(done, requestId, 3) }
+                }
+                3 -> { // YesNoCancel
+                    builder.setPositiveButton(android.R.string.yes) { _, _ -> finishMessage(done, requestId, 2) }
+                    builder.setNegativeButton(android.R.string.no) { _, _ -> finishMessage(done, requestId, 3) }
+                    builder.setNeutralButton(android.R.string.cancel) { _, _ -> finishMessage(done, requestId, 0) }
+                }
+                else -> { // Ok
+                    builder.setPositiveButton(android.R.string.ok) { _, _ -> finishMessage(done, requestId, 1) }
+                }
+            }
+
+            builder.setOnCancelListener { finishMessage(done, requestId, 0) }
+            builder.setOnDismissListener { finishMessage(done, requestId, 0) }
+            builder.show()
+        }
+    }
+
+    fun openFilePicker(requestId: Long, title: String?, multiple: Boolean, mimeTypes: Array<String>?) {
+        runOnUiThread {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+                type = if (!mimeTypes.isNullOrEmpty()) mimeTypes[0] else "*/*"
+                if (mimeTypes != null && mimeTypes.size > 1) {
+                    putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
+                }
+                if (multiple) {
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+            }
+            launchPicker(requestId, Intent.createChooser(intent, title ?: ""))
+        }
+    }
+
+    fun saveFilePicker(requestId: Long, defaultName: String?, mimeType: String?) {
+        runOnUiThread {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+                type = if (!mimeType.isNullOrEmpty()) mimeType else "*/*"
+                if (!defaultName.isNullOrEmpty()) {
+                    putExtra(Intent.EXTRA_TITLE, defaultName)
+                }
+            }
+            launchPicker(requestId, intent)
+        }
+    }
+
+    fun openFolderPicker(requestId: Long) {
+        runOnUiThread {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+            }
+            launchPicker(requestId, intent)
+        }
+    }
+
+    private fun launchPicker(requestId: Long, intent: Intent) {
+        val code = nextActivityCode++
+        pendingActivityRequests[code] = requestId
+        try {
+            startActivityForResult(intent, code)
+        } catch (_: Exception) {
+            pendingActivityRequests.remove(code)
+            nativeOnFileResult(requestId, emptyArray(), emptyArray())
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val requestId = pendingActivityRequests.remove(requestCode)
+        if (requestId == null) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+
+        if (resultCode != RESULT_OK || data == null) {
+            nativeOnFileResult(requestId, emptyArray(), emptyArray())
+            return
+        }
+
+        val uris = ArrayList<String>()
+        val names = ArrayList<String>()
+
+        val clip = data.clipData
+        if (clip != null && clip.itemCount > 0) {
+            for (i in 0 until clip.itemCount) {
+                val uri = clip.getItemAt(i).uri
+                if (uri != null) {
+                    uris.add(uri.toString())
+                    names.add(queryDisplayName(uri))
+                }
+            }
+        } else {
+            val uri = data.data
+            if (uri != null) {
+                uris.add(uri.toString())
+                names.add(queryDisplayName(uri))
+            }
+        }
+
+        nativeOnFileResult(requestId, uris.toTypedArray(), names.toTypedArray())
+    }
+
+    // SAF File Access Helpers
+    
+    private fun queryDisplayName(uri: Uri): String {
+        try {
+            val c = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            if (c != null) {
+                try {
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            val name = c.getString(idx)
+                            if (name != null) return name
+                        }
+                    }
+                } finally {
+                    c.close()
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return uri.lastPathSegment ?: uri.toString()
+    }
+
+    fun openContentFd(uriStr: String, mode: String): Int {
+        return try {
+            contentResolver.openFileDescriptor(Uri.parse(uriStr), mode)?.detachFd() ?: -1
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    fun takePersistablePermission(uriStr: String, write: Boolean): Boolean {
+        return try {
+            var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            if (write) {
+                flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            }
+            contentResolver.takePersistableUriPermission(Uri.parse(uriStr), flags)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun listTreeChildren(treeUriStr: String): Array<String> {
+        val result = ArrayList<String>()
+        try {
+            val treeUri = Uri.parse(treeUriStr)
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            )
+            val c = contentResolver.query(childrenUri, projection, null, null, null)
+            if (c != null) {
+                try {
+                    val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    while (c.moveToNext()) {
+                        val childId = if (idIdx >= 0) c.getString(idIdx) else continue
+                        val childName = if (nameIdx >= 0) c.getString(nameIdx) ?: childId else childId
+                        val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                        result.add(childUri.toString())
+                        result.add(childName)
+                    }
+                } finally {
+                    c.close()
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return result.toTypedArray()
+    }
+}

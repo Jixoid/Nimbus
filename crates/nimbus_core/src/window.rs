@@ -43,6 +43,8 @@ pub struct Window {
 	pub(crate) frame_index: usize,
 	pub(crate) last_cursor: Vec2<f32>,
 	pub(crate) last_cursor_icon: Cursor,
+	pub(crate) last_ime_type: Option<nimbus_platform::ime::ImeInputType>,
+	pub(crate) last_ime_snapshot: Option<(String, usize, usize)>,
 	pub(crate) should_close: bool,
 	pub(crate) scale_override: Option<f32>,
 	pub(crate) touch: TouchGestureState,
@@ -98,6 +100,8 @@ impl Window {
 			frame_index: 0,
 			last_cursor: Vec2::ZERO,
 			last_cursor_icon: Cursor::Default,
+			last_ime_type: None,
+			last_ime_snapshot: None,
 			should_close: false,
 			scale_override: None,
 			touch: TouchGestureState::default(),
@@ -161,6 +165,37 @@ impl Window {
 				}
 			}
 		}
+
+		let ime_events = nimbus_platform::ime::drain_ime_events();
+		let had_ime_events = !ime_events.is_empty();
+		for ev in ime_events {
+			let input = match ev {
+				nimbus_platform::ime::ImeEvent::Commit(text) => InputEvent::Key {
+					key_name: "Ime".to_string(),
+					text: Some(text),
+					pressed: true,
+				},
+				nimbus_platform::ime::ImeEvent::Key(key_name) => InputEvent::Key {
+					key_name,
+					text: None,
+					pressed: true,
+				},
+				nimbus_platform::ime::ImeEvent::SetSelection { start, end } => {
+					InputEvent::ImeSetSelection {
+						start_utf16: start,
+						end_utf16: end,
+					}
+				}
+			};
+			if self.tree.dispatch_key(&input) {
+				self.tree.needs_redraw = true;
+			}
+			executed = true;
+		}
+		if had_ime_events {
+			self.sync_ime(false);
+		}
+
 		executed
 	}
 
@@ -311,8 +346,31 @@ impl Window {
 		}
 	}
 
+	fn sync_ime(&mut self, force_show: bool) {
+		let state = self.tree.focused_ime_state();
+		let next_type = state.as_ref().map(|s| s.input_type);
+		if let Some(s) = &state {
+			let snap = (s.text.clone(), s.sel_start, s.sel_end);
+			if self.last_ime_snapshot.as_ref() != Some(&snap) {
+				if let Some(display) = &self.display {
+					display.update_ime_state(&snap.0, snap.1, snap.2);
+				}
+				self.last_ime_snapshot = Some(snap);
+			}
+		} else {
+			self.last_ime_snapshot = None;
+		}
+		if next_type != self.last_ime_type || (next_type.is_some() && force_show) {
+			self.last_ime_type = next_type;
+			if let Some(display) = &self.display {
+				display.set_ime_mode(next_type);
+			}
+		}
+	}
+
 	pub(crate) fn handle_event(&mut self, event: &WindowEvent, device: &dyn Device) -> bool {
 		let mut redraw_needed = false;
+		let mut retrigger_ime = false;
 
 		match event {
 			WindowEvent::CloseRequested => {
@@ -379,7 +437,10 @@ impl Window {
 					WinitMouseButton::Other(_) => return false, // MouseButton::Other(*c),
 				};
 				let btn_state = match state {
-					ElementState::Pressed => ButtonState::Pressed,
+					ElementState::Pressed => {
+						retrigger_ime = true;
+						ButtonState::Pressed
+					}
 					ElementState::Released => ButtonState::Released,
 				};
 
@@ -570,12 +631,15 @@ impl Window {
 							} else if touch.phase == TouchPhase::Cancelled {
 								self.tree.cancel_pressed();
 								redraw_needed = true;
-							} else if self.tree.dispatch_pointer_button(
-								MouseButton::Left,
-								ButtonState::Released,
-								pos,
-							) {
-								redraw_needed = true;
+							} else {
+								retrigger_ime = true;
+								if self.tree.dispatch_pointer_button(
+									MouseButton::Left,
+									ButtonState::Released,
+									pos,
+								) {
+									redraw_needed = true;
+								}
 							}
 						}
 					}
@@ -588,6 +652,7 @@ impl Window {
 		if self.process_tasks() {
 			redraw_needed = true;
 		}
+		self.sync_ime(retrigger_ime);
 
 		if redraw_needed || self.tree.needs_redraw || self.tree.needs_layout {
 			self.request_redraw();
