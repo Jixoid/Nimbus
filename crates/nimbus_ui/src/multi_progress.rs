@@ -87,9 +87,7 @@ impl Widget for MultiProgressBar {
 		let mut items: Vec<(f32, Color)> = Vec::new();
 		for (i, seg) in self.segments.iter().enumerate() {
 			if seg.value > 0.0 {
-				let color = seg
-					.color
-					.unwrap_or_else(|| default_palette[i % default_palette.len()]);
+				let color = seg.color.unwrap_or_else(|| default_palette[i % default_palette.len()]);
 				items.push((seg.value, color));
 			}
 		}
@@ -134,12 +132,7 @@ impl Widget for MultiProgressBar {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"values" => {
 				let arr = value.expect_array()?;
@@ -160,14 +153,8 @@ impl Widget for MultiProgressBar {
 							i += 1;
 						}
 						PropertyValue::Object(obj) => {
-							let val = obj
-								.get("value")
-								.or_else(|| obj.get("val"))
-								.and_then(|v| v.as_f32())
-								.unwrap_or(0.0);
-							let color = obj
-								.get("color")
-								.and_then(|c| c.resolve_color(&ctx.theme.monet));
+							let val = obj.get("value").or_else(|| obj.get("val")).and_then(|v| v.as_f32()).unwrap_or(0.0);
+							let color = obj.get("color").and_then(|c| c.resolve_color(&ctx.theme.monet));
 							segs.push(ProgressSegment::new(val, color));
 							i += 1;
 						}
@@ -220,10 +207,7 @@ impl MultiProgressBarBuilder {
 	where
 		I: IntoIterator<Item = f32>,
 	{
-		self.inner.segments = values
-			.into_iter()
-			.map(|v| ProgressSegment::new(v, None))
-			.collect();
+		self.inner.segments = values.into_iter().map(|v| ProgressSegment::new(v, None)).collect();
 		self
 	}
 

@@ -133,20 +133,18 @@ fn main() {
 		tasks_menu.push_tree(move |tree| match action.as_str() {
 			"FileOpen" => {
 				let tq = tasks_menu_cb.clone();
-				nimbus::platform::FileDialog::new()
-					.title("Open File")
-					.pick_file_async(move |file| {
-						if let Some(f) = file {
-							let name = f.name().to_string();
-							tq.push_tree(move |tree| {
-								nimbus::ui::Toast::builder()
-									.title("File Selected")
-									.message(name)
-									.kind(nimbus::ui::ToastKind::Success)
-									.show(tree);
-							});
-						}
-					});
+				nimbus::platform::FileDialog::new().title("Open File").pick_file_async(move |file| {
+					if let Some(f) = file {
+						let name = f.name().to_string();
+						tq.push_tree(move |tree| {
+							nimbus::ui::Toast::builder()
+								.title("File Selected")
+								.message(name)
+								.kind(nimbus::ui::ToastKind::Success)
+								.show(tree);
+						});
+					}
+				});
 			}
 			"FileSave" => {
 				let tq = tasks_menu_cb.clone();
@@ -277,12 +275,7 @@ fn main() {
 		if let Some(target) = target_id_cb.get() {
 			let tasks_for_worker = tasks_dialog.clone();
 			tasks_dialog.push_tree(move |tree| {
-				let dlg_id = nimbus::ui::Dialog::attach_wait_overlay(
-					tree,
-					target,
-					"Please Wait",
-					"Loading resources, please wait...",
-				);
+				let dlg_id = nimbus::ui::Dialog::attach_wait_overlay(tree, target, "Please Wait", "Loading resources, please wait...");
 
 				std::thread::spawn(move || {
 					std::thread::sleep(std::time::Duration::from_secs(3));
@@ -301,33 +294,13 @@ fn main() {
 		let idx = toast_counter.get();
 		toast_counter.set(idx + 1);
 		let (title, msg, kind) = match idx % 4 {
-			0 => (
-				"Bilgi",
-				"Yeni bir bildirim oluşturuldu.",
-				nimbus::ui::ToastKind::Info,
-			),
-			1 => (
-				"Başarılı",
-				"Değişiklikler kaydedildi.",
-				nimbus::ui::ToastKind::Success,
-			),
-			2 => (
-				"Uyarı",
-				"Bazı alanlar varsayılan değerle kaldı.",
-				nimbus::ui::ToastKind::Warning,
-			),
-			_ => (
-				"Hata",
-				"Sunucuya bağlanılamadı.",
-				nimbus::ui::ToastKind::Error,
-			),
+			0 => ("Bilgi", "Yeni bir bildirim oluşturuldu.", nimbus::ui::ToastKind::Info),
+			1 => ("Başarılı", "Değişiklikler kaydedildi.", nimbus::ui::ToastKind::Success),
+			2 => ("Uyarı", "Bazı alanlar varsayılan değerle kaldı.", nimbus::ui::ToastKind::Warning),
+			_ => ("Hata", "Sunucuya bağlanılamadı.", nimbus::ui::ToastKind::Error),
 		};
 		tasks_toast.push_tree(move |tree| {
-			nimbus::ui::Toast::builder()
-				.title(title)
-				.message(msg)
-				.kind(kind)
-				.show(tree);
+			nimbus::ui::Toast::builder().title(title).message(msg).kind(kind).show(tree);
 		});
 	});
 
@@ -395,11 +368,7 @@ fn main() {
 			let aspect = tg
 				.map(|id| {
 					let b = tree.bounds(id);
-					if b.height() > 1.0 {
-						b.width() / b.height()
-					} else {
-						16.0 / 9.0
-					}
+					if b.height() > 1.0 { b.width() / b.height() } else { 16.0 / 9.0 }
 				})
 				.unwrap_or(16.0 / 9.0);
 			let cam = nimbus::ext::gizmo::GizmoCamera::from_orbit(
@@ -476,11 +445,7 @@ fn main() {
 			let aspect = tg
 				.map(|id| {
 					let b = tree.bounds(id);
-					if b.height() > 1.0 {
-						b.width() / b.height()
-					} else {
-						16.0 / 9.0
-					}
+					if b.height() > 1.0 { b.width() / b.height() } else { 16.0 / 9.0 }
 				})
 				.unwrap_or(16.0 / 9.0);
 			let cam = nimbus::ext::gizmo::GizmoCamera::from_orbit(
@@ -520,11 +485,7 @@ fn main() {
 			let aspect = tg
 				.map(|id| {
 					let b = tree.bounds(id);
-					if b.height() > 1.0 {
-						b.width() / b.height()
-					} else {
-						16.0 / 9.0
-					}
+					if b.height() > 1.0 { b.width() / b.height() } else { 16.0 / 9.0 }
 				})
 				.unwrap_or(16.0 / 9.0);
 			let cam = nimbus::ext::gizmo::GizmoCamera::from_orbit(
@@ -831,13 +792,8 @@ fn main() {
 		});
 	});
 
-	let scene = nimbus::qdl::load_into_tree(
-		include_str!("main.qdl"),
-		main_window.tree_mut(),
-		&theme,
-		&events,
-	)
-	.expect("Failed to load qdl window");
+	let scene =
+		nimbus::qdl::load_into_tree(include_str!("main.qdl"), main_window.tree_mut(), &theme, &events).expect("Failed to load qdl window");
 
 	target_id.set(Some(scene.root_id));
 	main_tabs_id.set(scene.named_nodes.get("main_tabs").copied());
@@ -859,27 +815,15 @@ fn main() {
 	// Seed example tracks for the Timeline + CurveEditor demo
 	let demo_tracks = vec![
 		nimbus::ext::timeline::TimelineTrack::new("Position X").with_keyframes(vec![
-			nimbus::ext::timeline::Keyframe::new(0.0, -0.8).with_tangents(
-				nimbus::math::Vec2::new(-0.3, 0.0),
-				nimbus::math::Vec2::new(0.6, 0.2),
-			),
-			nimbus::ext::timeline::Keyframe::new(2.0, 1.0).with_tangents(
-				nimbus::math::Vec2::new(-0.5, 0.1),
-				nimbus::math::Vec2::new(0.5, -0.1),
-			),
-			nimbus::ext::timeline::Keyframe::new(4.2, -0.4).with_tangents(
-				nimbus::math::Vec2::new(-0.4, -0.2),
-				nimbus::math::Vec2::new(0.5, 0.2),
-			),
+			nimbus::ext::timeline::Keyframe::new(0.0, -0.8).with_tangents(nimbus::math::Vec2::new(-0.3, 0.0), nimbus::math::Vec2::new(0.6, 0.2)),
+			nimbus::ext::timeline::Keyframe::new(2.0, 1.0).with_tangents(nimbus::math::Vec2::new(-0.5, 0.1), nimbus::math::Vec2::new(0.5, -0.1)),
+			nimbus::ext::timeline::Keyframe::new(4.2, -0.4).with_tangents(nimbus::math::Vec2::new(-0.4, -0.2), nimbus::math::Vec2::new(0.5, 0.2)),
 			nimbus::ext::timeline::Keyframe::new(6.0, 0.6),
 		]),
 		nimbus::ext::timeline::TimelineTrack::new("Position Y").with_keyframes(vec![
-			nimbus::ext::timeline::Keyframe::new(0.0, 0.2)
-				.with_interp(nimbus::ext::timeline::KeyframeInterp::Linear),
-			nimbus::ext::timeline::Keyframe::new(1.5, -0.9)
-				.with_interp(nimbus::ext::timeline::KeyframeInterp::Bezier),
-			nimbus::ext::timeline::Keyframe::new(3.5, 0.85)
-				.with_interp(nimbus::ext::timeline::KeyframeInterp::Linear),
+			nimbus::ext::timeline::Keyframe::new(0.0, 0.2).with_interp(nimbus::ext::timeline::KeyframeInterp::Linear),
+			nimbus::ext::timeline::Keyframe::new(1.5, -0.9).with_interp(nimbus::ext::timeline::KeyframeInterp::Bezier),
+			nimbus::ext::timeline::Keyframe::new(3.5, 0.85).with_interp(nimbus::ext::timeline::KeyframeInterp::Linear),
 			nimbus::ext::timeline::Keyframe::new(5.5, 0.0),
 		]),
 		nimbus::ext::timeline::TimelineTrack::new("Camera Cut").with_clips(vec![
@@ -888,16 +832,12 @@ fn main() {
 		]),
 	];
 	if let Some(id) = tl_view_id.get()
-		&& let Some(tl) = main_window
-			.tree_mut()
-			.get_widget_mut::<nimbus::ext::timeline::TimelineView>(id)
+		&& let Some(tl) = main_window.tree_mut().get_widget_mut::<nimbus::ext::timeline::TimelineView>(id)
 	{
 		tl.tracks = demo_tracks.clone();
 	}
 	if let Some(id) = tl_curve_id.get()
-		&& let Some(curve) = main_window
-			.tree_mut()
-			.get_widget_mut::<nimbus::ext::timeline::CurveEditor>(id)
+		&& let Some(curve) = main_window.tree_mut().get_widget_mut::<nimbus::ext::timeline::CurveEditor>(id)
 	{
 		curve.tracks = demo_tracks;
 	}

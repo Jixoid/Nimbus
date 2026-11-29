@@ -49,10 +49,7 @@ impl Drop for VkSurface {
 	fn drop(&mut self) {
 		if self.handle != vk::SurfaceKHR::null() {
 			unsafe {
-				self
-					.device
-					.surface_loader()
-					.destroy_surface(self.handle, None);
+				self.device.surface_loader().destroy_surface(self.handle, None);
 			}
 			self.handle = vk::SurfaceKHR::null();
 		}
@@ -140,9 +137,7 @@ impl Drop for SwapchainInner {
 		self.destroy_resources();
 		if self.swapchain != vk::SwapchainKHR::null() {
 			unsafe {
-				self
-					.swapchain_loader
-					.destroy_swapchain(self.swapchain, None);
+				self.swapchain_loader.destroy_swapchain(self.swapchain, None);
 			}
 			self.swapchain = vk::SwapchainKHR::null();
 		}
@@ -330,9 +325,7 @@ impl VkSwapchain {
 		})
 	}
 
-	fn build_targets(
-		inner: &mut SwapchainInner,
-	) -> RhiResult<(Vec<VkRenderTarget>, Vec<VkSemaphore>)> {
+	fn build_targets(inner: &mut SwapchainInner) -> RhiResult<(Vec<VkRenderTarget>, Vec<VkSemaphore>)> {
 		let mut targets = Vec::new();
 		let mut semaphores = Vec::new();
 
@@ -467,9 +460,7 @@ impl VkSwapchain {
 				.lock()
 				.unwrap()
 				.allocate(&msaa_alloc_desc)
-				.map_err(|e| {
-					RhiError::BackendError(format!("Failed to allocate MSAA color memory: {e}"))
-				})?;
+				.map_err(|e| RhiError::BackendError(format!("Failed to allocate MSAA color memory: {e}")))?;
 
 			unsafe {
 				inner
@@ -516,21 +507,10 @@ impl VkSwapchain {
 			};
 			semaphores.push(VkSemaphore::new(&inner.device, sem));
 
-			let (color_image, color_view, resolve_image, resolve_view) = if inner.msaa_samples.count() > 1
-			{
-				(
-					inner.msaa_color_image,
-					inner.msaa_color_view,
-					inner.images[i],
-					inner.image_views[i],
-				)
+			let (color_image, color_view, resolve_image, resolve_view) = if inner.msaa_samples.count() > 1 {
+				(inner.msaa_color_image, inner.msaa_color_view, inner.images[i], inner.image_views[i])
 			} else {
-				(
-					inner.images[i],
-					inner.image_views[i],
-					vk::Image::null(),
-					vk::ImageView::null(),
-				)
+				(inner.images[i], inner.image_views[i], vk::Image::null(), vk::ImageView::null())
 			};
 
 			let target = VkRenderTarget {
@@ -561,10 +541,7 @@ impl Swapchain for VkSwapchain {
 		unsafe {
 			let _ = inner.device.device_wait_idle();
 		}
-		inner
-			.compat
-			.render_pass_cache
-			.clear_framebuffers(&inner.device);
+		inner.compat.render_pass_cache.clear_framebuffers(&inner.device);
 
 		inner.destroy_resources();
 
@@ -609,9 +586,7 @@ impl Swapchain for VkSwapchain {
 		};
 
 		unsafe {
-			inner
-				.swapchain_loader
-				.destroy_swapchain(old_swapchain, None);
+			inner.swapchain_loader.destroy_swapchain(old_swapchain, None);
 		}
 		inner.swapchain = new_swapchain;
 
@@ -622,8 +597,7 @@ impl Swapchain for VkSwapchain {
 				.expect("Failed to get swapchain images")
 		};
 
-		let (targets, semaphores) =
-			Self::build_targets(&mut inner).expect("Failed to rebuild swapchain targets");
+		let (targets, semaphores) = Self::build_targets(&mut inner).expect("Failed to rebuild swapchain targets");
 		self.targets = targets;
 		self.render_finished_semaphores = semaphores;
 	}
@@ -636,14 +610,10 @@ impl Swapchain for VkSwapchain {
 		unsafe {
 			let _ = inner.device.device_wait_idle();
 		}
-		inner
-			.compat
-			.render_pass_cache
-			.clear_framebuffers(&inner.device);
+		inner.compat.render_pass_cache.clear_framebuffers(&inner.device);
 		inner.msaa_samples = samples;
 		inner.destroy_resources();
-		let (targets, semaphores) =
-			Self::build_targets(&mut inner).expect("Failed to rebuild swapchain targets for MSAA");
+		let (targets, semaphores) = Self::build_targets(&mut inner).expect("Failed to rebuild swapchain targets for MSAA");
 		self.targets = targets;
 		self.render_finished_semaphores = semaphores;
 	}
@@ -743,10 +713,7 @@ impl Swapchain for VkSwapchain {
 	}
 
 	fn render_target(&self, index: u32) -> Option<&dyn RenderTarget> {
-		self
-			.targets
-			.get(index as usize)
-			.map(|t| t as &dyn RenderTarget)
+		self.targets.get(index as usize).map(|t| t as &dyn RenderTarget)
 	}
 
 	fn vsync(&self) -> bool {
@@ -759,10 +726,7 @@ impl Swapchain for VkSwapchain {
 }
 
 fn select_pre_transform(caps: &vk::SurfaceCapabilitiesKHR) -> vk::SurfaceTransformFlagsKHR {
-	if caps
-		.supported_transforms
-		.contains(vk::SurfaceTransformFlagsKHR::IDENTITY)
-	{
+	if caps.supported_transforms.contains(vk::SurfaceTransformFlagsKHR::IDENTITY) {
 		vk::SurfaceTransformFlagsKHR::IDENTITY
 	} else {
 		caps.current_transform
@@ -776,12 +740,8 @@ fn select_swapchain_extent(
 	req_height: u32,
 ) -> vk::Extent2D {
 	if caps.current_extent.width != u32::MAX {
-		let rotated_90_or_270 = caps
-			.current_transform
-			.contains(vk::SurfaceTransformFlagsKHR::ROTATE_90)
-			|| caps
-				.current_transform
-				.contains(vk::SurfaceTransformFlagsKHR::ROTATE_270);
+		let rotated_90_or_270 = caps.current_transform.contains(vk::SurfaceTransformFlagsKHR::ROTATE_90)
+			|| caps.current_transform.contains(vk::SurfaceTransformFlagsKHR::ROTATE_270);
 		let swap_needed = pre_transform == vk::SurfaceTransformFlagsKHR::IDENTITY
 			&& rotated_90_or_270
 			&& req_width > 0

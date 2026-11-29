@@ -13,9 +13,8 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState,
-	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyValue,
-	Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
+	MethodCallback, MouseButton, PropertyCtx, PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -132,11 +131,7 @@ impl Edit {
 		let (total_w, _) = fface.measure_text(&self.text, self.font_size);
 		if target_x <= total_w {
 			let mid = last_w + (total_w - last_w) * 0.5;
-			if target_x < mid {
-				last_idx
-			} else {
-				self.text.len()
-			}
+			if target_x < mid { last_idx } else { self.text.len() }
 		} else {
 			self.text.len()
 		}
@@ -164,12 +159,7 @@ impl Widget for Edit {
 		let has_title = !self.title.is_empty();
 
 		let box_bounds = if has_title {
-			Rect::new(
-				bounds.x(),
-				bounds.y() + 5.0,
-				bounds.width(),
-				(bounds.height() - 5.0).max(0.0),
-			)
+			Rect::new(bounds.x(), bounds.y() + 5.0, bounds.width(), (bounds.height() - 5.0).max(0.0))
 		} else {
 			bounds
 		};
@@ -192,10 +182,7 @@ impl Widget for Edit {
 				title_w + 8.0,
 				stroke_w + 1.0,
 			);
-			canvas.draw(RectShape::new(
-				notch_rect,
-				monet[MonetRole::SurfaceContainer],
-			));
+			canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
 
 			let title_font = match self.font {
 				Some(id) => Font::with_id(id, fface, 12.0),
@@ -217,12 +204,7 @@ impl Widget for Edit {
 
 		let padding = 12.0;
 		let view_w = (box_bounds.width() - (padding * 2.0)).max(0.0);
-		let view_clip = Rect::new(
-			box_bounds.x() + padding,
-			box_bounds.y(),
-			view_w,
-			box_bounds.height(),
-		);
+		let view_clip = Rect::new(box_bounds.x() + padding, box_bounds.y(), view_w, box_bounds.height());
 
 		let cursor_idx = self.cursor_pos.min(self.text.len());
 		let prefix = &self.text[..cursor_idx];
@@ -276,12 +258,7 @@ impl Widget for Edit {
 
 		if ctx.focused {
 			let cursor_x = draw_x + cursor_offset;
-			let cursor_rect = Rect::new(
-				cursor_x,
-				box_bounds.y() + 8.0,
-				1.5,
-				(box_bounds.height() - 16.0).max(0.0),
-			);
+			let cursor_rect = Rect::new(cursor_x, box_bounds.y() + 8.0, 1.5, (box_bounds.height() - 16.0).max(0.0));
 			canvas.draw(RectShape::new(cursor_rect, monet[MonetRole::Primary]));
 		}
 
@@ -345,11 +322,7 @@ impl Widget for Edit {
 				EventResponse::Handled
 			}
 
-			InputEvent::Key {
-				key_name,
-				text,
-				pressed,
-			} => {
+			InputEvent::Key { key_name, text, pressed } => {
 				if !pressed {
 					return EventResponse::Ignored;
 				}
@@ -440,10 +413,7 @@ impl Widget for Edit {
 				}
 			}
 
-			InputEvent::ImeSetSelection {
-				start_utf16,
-				end_utf16,
-			} => {
+			InputEvent::ImeSetSelection { start_utf16, end_utf16 } => {
 				let start = utf16_to_utf8_offset(&self.text, *start_utf16);
 				let end = utf16_to_utf8_offset(&self.text, *end_utf16);
 				self.cursor_pos = end;
@@ -475,10 +445,7 @@ impl Widget for Edit {
 
 	fn ime_state(&self) -> Option<ImeState> {
 		let end = utf8_to_utf16_offset(&self.text, self.cursor_pos);
-		let start = self
-			.selection_start
-			.map(|s| utf8_to_utf16_offset(&self.text, s))
-			.unwrap_or(end);
+		let start = self.selection_start.map(|s| utf8_to_utf16_offset(&self.text, s)).unwrap_or(end);
 		Some(ImeState {
 			input_type: ImeInputType::Text,
 			text: self.text.clone(),
@@ -487,12 +454,7 @@ impl Widget for Edit {
 		})
 	}
 
-	fn set_property(
-		&mut self,
-		name: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, name: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match name {
 			"text" => {
 				self.text = value.expect_str()?.to_string();
@@ -540,9 +502,7 @@ pub struct EditBuilder {
 
 impl EditBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Edit::default(),
-		}
+		Self { inner: Edit::default() }
 	}
 
 	pub fn text(mut self, text: impl Into<String>) -> Self {

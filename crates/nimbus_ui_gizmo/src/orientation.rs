@@ -15,9 +15,8 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, Cursor, DrawCtx, Easing, EventCtx, EventResponse,
-	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError,
-	PropertyValue, Widget,
+	Animated, BoxConstraints, ButtonState, Cursor, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2, Vec3};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
@@ -171,11 +170,9 @@ impl OrientationGizmo {
 	}
 
 	pub fn animate_camera(&mut self, camera: GizmoCamera) {
-		self.camera_anim.set_target(
-			camera,
-			Duration::from_millis(280),
-			Easing::EmphasizedDecelerate,
-		);
+		self
+			.camera_anim
+			.set_target(camera, Duration::from_millis(280), Easing::EmphasizedDecelerate);
 	}
 
 	pub fn animate_camera_with(&mut self, camera: GizmoCamera, duration: Duration, easing: Easing) {
@@ -187,11 +184,7 @@ impl OrientationGizmo {
 		(bounds.center(), inner * 0.5)
 	}
 
-	fn projected_endpoints(
-		&self,
-		cam: &GizmoCamera,
-		bounds: Rect<f32>,
-	) -> Vec<(f32, AxisEndpoint, Vec2<f32>)> {
+	fn projected_endpoints(&self, cam: &GizmoCamera, bounds: Rect<f32>) -> Vec<(f32, AxisEndpoint, Vec2<f32>)> {
 		let (center, sphere_r) = self.sphere_center_and_radius(bounds);
 		let arm_len = sphere_r * 0.68;
 
@@ -233,17 +226,8 @@ impl Widget for OrientationGizmo {
 		let bounds = ctx.bounds;
 		let (center, sphere_r) = self.sphere_center_and_radius(bounds);
 
-		let bg_alpha = if self.hovered_bg || self.orbit_drag.is_some() {
-			0.38
-		} else {
-			0.18
-		};
-		let sphere_rect = Rect::new(
-			center.x - sphere_r,
-			center.y - sphere_r,
-			sphere_r * 2.0,
-			sphere_r * 2.0,
-		);
+		let bg_alpha = if self.hovered_bg || self.orbit_drag.is_some() { 0.38 } else { 0.18 };
+		let sphere_rect = Rect::new(center.x - sphere_r, center.y - sphere_r, sphere_r * 2.0, sphere_r * 2.0);
 		canvas.draw(
 			RectShape::new(sphere_rect, Color::new(0.10, 0.11, 0.14, bg_alpha))
 				.radius(sphere_r)
@@ -284,8 +268,7 @@ impl Widget for OrientationGizmo {
 				} else {
 					arm_col
 				};
-				canvas
-					.draw(RectShape::new(Rect::new(pos.x - r, pos.y - r, r * 2.0, r * 2.0), col).radius(r));
+				canvas.draw(RectShape::new(Rect::new(pos.x - r, pos.y - r, r * 2.0, r * 2.0), col).radius(r));
 
 				let (tw, th) = canvas.measure_text(ep.label, font_size);
 				canvas.draw(TextShape::new(
@@ -410,19 +393,10 @@ impl Widget for OrientationGizmo {
 	}
 
 	fn cursor(&self) -> Cursor {
-		if self.did_orbit_drag {
-			Cursor::Grabbing
-		} else {
-			Cursor::Default
-		}
+		if self.did_orbit_drag { Cursor::Grabbing } else { Cursor::Default }
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"size" => self.size = value.expect_f32()?.max(48.0),
 			"margin" => self.margin = value.expect_f32()?.max(0.0),

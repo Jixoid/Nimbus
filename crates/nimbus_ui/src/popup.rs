@@ -14,8 +14,8 @@ use std::{any, cell::Cell};
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
+	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
+	PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -110,9 +110,7 @@ impl Popup {
 	pub fn set_open(&mut self, open: bool) {
 		self.open = open;
 		let target = if open { 1.0 } else { 0.0 };
-		self
-			.progress
-			.set_target(target, Duration::from_millis(150), Easing::Emphasized);
+		self.progress.set_target(target, Duration::from_millis(150), Easing::Emphasized);
 	}
 
 	pub fn current_items(&self) -> &[PopupItem] {
@@ -143,11 +141,7 @@ impl Popup {
 		Self::title_at_stack(&self.items, &self.prev_stack, self.title.as_deref())
 	}
 
-	pub fn title_at_stack<'a>(
-		root: &'a [PopupItem],
-		stack: &[usize],
-		root_title: Option<&'a str>,
-	) -> Option<&'a str> {
+	pub fn title_at_stack<'a>(root: &'a [PopupItem], stack: &[usize], root_title: Option<&'a str>) -> Option<&'a str> {
 		if stack.is_empty() {
 			root_title
 		} else {
@@ -174,11 +168,9 @@ impl Popup {
 			self.hovered_header = false;
 			self.slide_dir = 1.0;
 			self.slide_progress.snap_to(0.0);
-			self.slide_progress.set_target(
-				1.0,
-				Duration::from_millis(200),
-				Easing::EmphasizedDecelerate,
-			);
+			self
+				.slide_progress
+				.set_target(1.0, Duration::from_millis(200), Easing::EmphasizedDecelerate);
 			ctx.request_redraw();
 			ctx.request_layout();
 		}
@@ -192,11 +184,9 @@ impl Popup {
 			self.hovered_header = false;
 			self.slide_dir = -1.0;
 			self.slide_progress.snap_to(0.0);
-			self.slide_progress.set_target(
-				1.0,
-				Duration::from_millis(200),
-				Easing::EmphasizedDecelerate,
-			);
+			self
+				.slide_progress
+				.set_target(1.0, Duration::from_millis(200), Easing::EmphasizedDecelerate);
 			ctx.request_redraw();
 			ctx.request_layout();
 		}
@@ -211,12 +201,7 @@ impl Popup {
 		if has_title { 34.0 } else { 0.0 }
 	}
 
-	fn calculate_row_rects(
-		&self,
-		bounds: Rect<f32>,
-		items: &[PopupItem],
-		has_title: bool,
-	) -> Vec<(Rect<f32>, bool)> {
+	fn calculate_row_rects(&self, bounds: Rect<f32>, items: &[PopupItem], has_title: bool) -> Vec<(Rect<f32>, bool)> {
 		let mut rows = Vec::with_capacity(items.len());
 		let item_height = self.item_row_height();
 		let mut curr_y = bounds.y() + self.header_height(has_title) + 4.0;
@@ -269,22 +254,12 @@ impl Popup {
 		hovered_header: bool,
 	) {
 		let monet = &theme.monet;
-		let page_bounds = Rect::new(
-			bounds.x() + offset_x,
-			bounds.y(),
-			bounds.width(),
-			bounds.height(),
-		);
+		let page_bounds = Rect::new(bounds.x() + offset_x, bounds.y(), bounds.width(), bounds.height());
 
 		// Header Bar
 		if let Some(t) = title {
 			let header_h = self.header_height(true);
-			let header_rect = Rect::new(
-				page_bounds.x() + 1.0,
-				page_bounds.y() + 1.0,
-				page_bounds.width() - 2.0,
-				header_h,
-			);
+			let header_rect = Rect::new(page_bounds.x() + 1.0, page_bounds.y() + 1.0, page_bounds.width() - 2.0, header_h);
 
 			let top_r = theme.radius.medium;
 			canvas.draw(if is_sub_level && hovered_header {
@@ -292,8 +267,7 @@ impl Popup {
 					.radius4([top_r, top_r, 0.0, 0.0])
 					.noise(0.10)
 			} else {
-				RectShape::new(header_rect, monet[MonetRole::SurfaceContainer])
-					.radius4([top_r, top_r, 0.0, 0.0])
+				RectShape::new(header_rect, monet[MonetRole::SurfaceContainer]).radius4([top_r, top_r, 0.0, 0.0])
 			});
 
 			if is_sub_level {
@@ -302,14 +276,7 @@ impl Popup {
 				} else {
 					monet[MonetRole::OnSurface]
 				};
-				draw_chevron_left(
-					canvas,
-					header_rect.x() + 14.0,
-					header_rect.center().y,
-					4.0,
-					1.3,
-					back_color,
-				);
+				draw_chevron_left(canvas, header_rect.x() + 14.0, header_rect.center().y, 4.0, 1.3, back_color);
 			}
 
 			// Centered Title
@@ -324,13 +291,7 @@ impl Popup {
 				header_rect.center().x - title_w * 0.5,
 				header_rect.center().y - self.font_size * 0.5,
 			);
-			canvas.draw(TextShape::new(
-				t,
-				font,
-				self.font_size,
-				title_pos,
-				title_color,
-			));
+			canvas.draw(TextShape::new(t, font, self.font_size, title_pos, title_color));
 		}
 
 		// Items
@@ -343,10 +304,7 @@ impl Popup {
 			let (row_rect, is_sep) = rows[i];
 
 			if is_sep {
-				canvas.draw(RectShape::new(
-					row_rect,
-					monet[MonetRole::SurfaceOutlineVariant],
-				));
+				canvas.draw(RectShape::new(row_rect, monet[MonetRole::SurfaceOutlineVariant]));
 				continue;
 			}
 
@@ -384,17 +342,8 @@ impl Popup {
 			};
 
 			// Text
-			let text_pos = Vec2::new(
-				row_rect.x() + 12.0,
-				row_rect.center().y - self.font_size * 0.5,
-			);
-			canvas.draw(TextShape::new(
-				&item.text,
-				font,
-				self.font_size,
-				text_pos,
-				text_color,
-			));
+			let text_pos = Vec2::new(row_rect.x() + 12.0, row_rect.center().y - self.font_size * 0.5);
+			canvas.draw(TextShape::new(&item.text, font, self.font_size, text_pos, text_color));
 
 			// Shortcut
 			if let Some(shortcut) = &item.shortcut {
@@ -402,81 +351,39 @@ impl Popup {
 				let sc_font = Font::new(fface, sc_size);
 				let (sc_w, _) = fface.measure_text(shortcut, sc_size);
 				let right_margin = if item.has_submenu() { 26.0 } else { 12.0 };
-				let sc_pos = Vec2::new(
-					row_rect.max.x - right_margin - sc_w,
-					row_rect.center().y - sc_size * 0.5,
-				);
-				canvas.draw(TextShape::new(
-					shortcut,
-					sc_font,
-					sc_size,
-					sc_pos,
-					secondary_color,
-				));
+				let sc_pos = Vec2::new(row_rect.max.x - right_margin - sc_w, row_rect.center().y - sc_size * 0.5);
+				canvas.draw(TextShape::new(shortcut, sc_font, sc_size, sc_pos, secondary_color));
 			}
 
 			if item.has_submenu() {
-				draw_chevron_right(
-					canvas,
-					row_rect.max.x - 14.0,
-					row_rect.center().y,
-					4.0,
-					1.3,
-					secondary_color,
-				);
+				draw_chevron_right(canvas, row_rect.max.x - 14.0, row_rect.center().y, 4.0, 1.3, secondary_color);
 			}
 		}
 	}
 }
 
 
-fn draw_chevron_right(
-	canvas: &mut Canvas2D,
-	tip_x: f32,
-	cy: f32,
-	size: f32,
-	thickness: f32,
-	color: Color,
-) {
+fn draw_chevron_right(canvas: &mut Canvas2D, tip_x: f32, cy: f32, size: f32, thickness: f32, color: Color) {
 	let steps = (size / 0.5).ceil() as usize;
 	for i in 0..=steps {
 		let d = (i as f32) * (size / steps as f32);
 		let x = tip_x - size + d;
 		let y_top = cy - size + d;
 		let y_bot = cy + size - d;
-		canvas.draw(RectShape::new(
-			Rect::new(x, y_top - thickness * 0.5, thickness, thickness),
-			color,
-		));
-		canvas.draw(RectShape::new(
-			Rect::new(x, y_bot - thickness * 0.5, thickness, thickness),
-			color,
-		));
+		canvas.draw(RectShape::new(Rect::new(x, y_top - thickness * 0.5, thickness, thickness), color));
+		canvas.draw(RectShape::new(Rect::new(x, y_bot - thickness * 0.5, thickness, thickness), color));
 	}
 }
 
-fn draw_chevron_left(
-	canvas: &mut Canvas2D,
-	tip_x: f32,
-	cy: f32,
-	size: f32,
-	thickness: f32,
-	color: Color,
-) {
+fn draw_chevron_left(canvas: &mut Canvas2D, tip_x: f32, cy: f32, size: f32, thickness: f32, color: Color) {
 	let steps = (size / 0.5).ceil() as usize;
 	for i in 0..=steps {
 		let d = (i as f32) * (size / steps as f32);
 		let x = tip_x + size - d;
 		let y_top = cy - size + d;
 		let y_bot = cy + size - d;
-		canvas.draw(RectShape::new(
-			Rect::new(x, y_top - thickness * 0.5, thickness, thickness),
-			color,
-		));
-		canvas.draw(RectShape::new(
-			Rect::new(x, y_bot - thickness * 0.5, thickness, thickness),
-			color,
-		));
+		canvas.draw(RectShape::new(Rect::new(x, y_top - thickness * 0.5, thickness, thickness), color));
+		canvas.draw(RectShape::new(Rect::new(x, y_bot - thickness * 0.5, thickness, thickness), color));
 	}
 }
 
@@ -558,8 +465,7 @@ impl Widget for Popup {
 
 		// Animated Sliding Content
 		let slide_t = self.slide_progress.value();
-		let is_sliding =
-			(self.slide_progress.is_animating() || slide_t < 0.999) && self.prev_stack != self.nav_stack;
+		let is_sliding = (self.slide_progress.is_animating() || slide_t < 0.999) && self.prev_stack != self.nav_stack;
 
 		canvas.push_clip(bounds);
 
@@ -576,8 +482,7 @@ impl Widget for Popup {
 			let prev_sub = !self.prev_stack.is_empty();
 
 			self.draw_menu_page(
-				canvas, ctx.theme, font, fface, bounds, out_offset, prev_title, prev_sub, prev_items, None,
-				false,
+				canvas, ctx.theme, font, fface, bounds, out_offset, prev_title, prev_sub, prev_items, None, false,
 			);
 
 			// Incoming Page
@@ -704,12 +609,7 @@ impl Widget for Popup {
 		EventResponse::Ignored
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"title" => self.title = Some(value.expect_str()?.to_string()),
 			"min_width" => self.min_width = value.expect_f32()?,
@@ -815,9 +715,7 @@ pub struct PopupBuilder {
 
 impl PopupBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Popup::default(),
-		}
+		Self { inner: Popup::default() }
 	}
 
 	pub fn title(mut self, title: impl Into<String>) -> Self {

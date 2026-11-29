@@ -89,9 +89,7 @@ pub fn register_widgets(registry: &mut WidgetRegistry) {
 	registry.register("qstd::switch", || Box::new(Switch::default()));
 	registry.register("qstd::slider", || Box::new(Slider::default()));
 	registry.register("qstd::interval", || Box::new(Interval::default()));
-	registry.register("qstd::multiprogressbar", || {
-		Box::new(MultiProgressBar::default())
-	});
+	registry.register("qstd::multiprogressbar", || Box::new(MultiProgressBar::default()));
 	registry.register("qstd::tabs", || Box::new(Tabs::default()));
 	registry.register("qstd::choice", || Box::new(Choice::default()));
 	registry.register("qstd::scroll", || Box::new(ScrollView::default()));

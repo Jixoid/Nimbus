@@ -15,11 +15,7 @@ use crate::{Allocator, AsAny, SamplerAddressMode, SamplerFilter};
 
 /// Image2 Sampler Object
 pub trait Sampler2: AsAny + Send + Sync {
-	fn builder(
-		address_mode: [SamplerAddressMode; 3],
-		mag_filter: SamplerFilter,
-		min_filter: SamplerFilter,
-	) -> Sampler2Builder
+	fn builder(address_mode: [SamplerAddressMode; 3], mag_filter: SamplerFilter, min_filter: SamplerFilter) -> Sampler2Builder
 	where
 		Self: Sized,
 	{
@@ -36,11 +32,7 @@ pub struct Sampler2Builder {
 }
 
 impl Sampler2Builder {
-	pub fn new(
-		address_mode: [SamplerAddressMode; 3],
-		mag_filter: SamplerFilter,
-		min_filter: SamplerFilter,
-	) -> Self {
+	pub fn new(address_mode: [SamplerAddressMode; 3], mag_filter: SamplerFilter, min_filter: SamplerFilter) -> Self {
 		Self {
 			address_mode,
 			mag_filter,

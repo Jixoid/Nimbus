@@ -14,9 +14,8 @@ use std::sync::Arc;
 
 use nimbus_math::{Color, Vec2};
 use nimbus_rhi::{
-	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayoutBuilder,
-	PipelineManager, PolygonMode, PrimitiveTopology, PushConstantSlot, ShaderBuilder, ShaderStage,
-	VT,
+	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayoutBuilder, PipelineManager, PolygonMode, PrimitiveTopology,
+	PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
 
 
@@ -53,13 +52,7 @@ impl CurveShape {
 	}
 
 	/// Exact quadratic Bezier curve with round caps (1 GPU instance).
-	pub fn quadratic(
-		p0: Vec2<f32>,
-		p1: Vec2<f32>,
-		p2: Vec2<f32>,
-		thickness: f32,
-		color: Color<f32>,
-	) -> Self {
+	pub fn quadratic(p0: Vec2<f32>, p1: Vec2<f32>, p2: Vec2<f32>, thickness: f32, color: Color<f32>) -> Self {
 		let inst = CurveInstance {
 			p0: p0.to_array(),
 			p1: p1.to_array(),
@@ -75,14 +68,7 @@ impl CurveShape {
 	}
 
 	/// Smooth cubic Bezier curve split at t = 0.5 into 2 quadratic Bezier GPU instances.
-	pub fn cubic(
-		p0: Vec2<f32>,
-		p1: Vec2<f32>,
-		p2: Vec2<f32>,
-		p3: Vec2<f32>,
-		thickness: f32,
-		color: Color<f32>,
-	) -> Self {
+	pub fn cubic(p0: Vec2<f32>, p1: Vec2<f32>, p2: Vec2<f32>, p3: Vec2<f32>, thickness: f32, color: Color<f32>) -> Self {
 		let m01 = (p0 + p1) * 0.5;
 		let m12 = (p1 + p2) * 0.5;
 		let m23 = (p2 + p3) * 0.5;
@@ -143,28 +129,20 @@ impl CurvePipeline {
 
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex,
-			types: vec![VT::new(
-				std::mem::size_of::<CurvePushConstants>() as u64,
-				4,
-				Format::Undefined,
-				1,
-			)],
+			types: vec![VT::new(std::mem::size_of::<CurvePushConstants>() as u64, 4, Format::Undefined, 1)],
 		}])
 		.build(pipeline_manager)
 		.expect("Failed to create curve pipeline layout");
 
-		let pipeline = PipelineGraphicsBuilder::new(
-			layout.as_ref(),
-			vec![vert_shader.as_ref(), frag_shader.as_ref()],
-		)
-		.polygon_mode(PolygonMode::Fill)
-		.topology(PrimitiveTopology::TriangleList)
-		.color_format(color_format)
-		.depth(Format::Undefined, false)
-		.blend(true)
-		.samples(MsaaSamples::Off)
-		.build(pipeline_manager)
-		.expect("Failed to create curve graphics pipeline");
+		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert_shader.as_ref(), frag_shader.as_ref()])
+			.polygon_mode(PolygonMode::Fill)
+			.topology(PrimitiveTopology::TriangleList)
+			.color_format(color_format)
+			.depth(Format::Undefined, false)
+			.blend(true)
+			.samples(MsaaSamples::Off)
+			.build(pipeline_manager)
+			.expect("Failed to create curve graphics pipeline");
 
 		Self { pipeline }
 	}

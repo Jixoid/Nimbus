@@ -14,9 +14,8 @@ use std::sync::Arc;
 use ash::vk;
 
 use nimbus_rhi::{
-	PipelineCompute, PipelineComputeBuilder, PipelineGraphics, PipelineGraphicsBuilder,
-	PipelineLayout, PipelineLayoutBuilder, PipelineManager, RhiError, RhiResult, Shader,
-	ShaderBuilder,
+	PipelineCompute, PipelineComputeBuilder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
+	PipelineManager, RhiError, RhiResult, Shader, ShaderBuilder,
 };
 
 use crate::manager::DeviceCompat;
@@ -58,22 +57,15 @@ impl PipelineManager for VkPipelineManager {
 			));
 		}
 
-		let words: Vec<u32> =
-			if (desc.code.as_ptr() as usize).is_multiple_of(std::mem::align_of::<u32>()) {
-				unsafe {
-					std::slice::from_raw_parts(desc.code.as_ptr() as *const u32, desc.code.len() / 4).to_vec()
-				}
-			} else {
-				let mut words = vec![0u32; desc.code.len() / 4];
-				unsafe {
-					std::ptr::copy_nonoverlapping(
-						desc.code.as_ptr(),
-						words.as_mut_ptr() as *mut u8,
-						desc.code.len(),
-					);
-				}
-				words
-			};
+		let words: Vec<u32> = if (desc.code.as_ptr() as usize).is_multiple_of(std::mem::align_of::<u32>()) {
+			unsafe { std::slice::from_raw_parts(desc.code.as_ptr() as *const u32, desc.code.len() / 4).to_vec() }
+		} else {
+			let mut words = vec![0u32; desc.code.len() / 4];
+			unsafe {
+				std::ptr::copy_nonoverlapping(desc.code.as_ptr(), words.as_mut_ptr() as *mut u8, desc.code.len());
+			}
+			words
+		};
 
 		let info = vk::ShaderModuleCreateInfo::default().code(&words);
 		let module = unsafe {
@@ -83,34 +75,20 @@ impl PipelineManager for VkPipelineManager {
 				.map_err(|e| RhiError::ShaderCompilation(format!("Failed to create shader module: {e}")))?
 		};
 
-		Ok(Box::new(VkShader::new(
-			&self.device,
-			module,
-			desc.stage,
-			desc.entry,
-		)))
+		Ok(Box::new(VkShader::new(&self.device, module, desc.stage, desc.entry)))
 	}
 
-	fn create_pipeline_layout(
-		&self,
-		desc: PipelineLayoutBuilder,
-	) -> RhiResult<Arc<dyn PipelineLayout>> {
+	fn create_pipeline_layout(&self, desc: PipelineLayoutBuilder) -> RhiResult<Arc<dyn PipelineLayout>> {
 		let layout = VkPipelineLayout::create(&self.device, self.bindless_layout, &desc.push)?;
 		Ok(Arc::new(layout))
 	}
 
-	fn create_pipeline_graphics(
-		&self,
-		desc: PipelineGraphicsBuilder,
-	) -> RhiResult<Arc<dyn PipelineGraphics>> {
+	fn create_pipeline_graphics(&self, desc: PipelineGraphicsBuilder) -> RhiResult<Arc<dyn PipelineGraphics>> {
 		let pipeline = VkPipelineGraphics::create(&self.device, &self.compat, self.bindless_set, desc)?;
 		Ok(Arc::new(pipeline))
 	}
 
-	fn create_pipeline_compute(
-		&self,
-		desc: PipelineComputeBuilder,
-	) -> RhiResult<Arc<dyn PipelineCompute>> {
+	fn create_pipeline_compute(&self, desc: PipelineComputeBuilder) -> RhiResult<Arc<dyn PipelineCompute>> {
 		let pipeline = VkPipelineCompute::create(&self.device, self.bindless_set, desc)?;
 		Ok(Arc::new(pipeline))
 	}

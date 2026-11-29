@@ -14,9 +14,8 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use nimbus_core::{
-	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent,
-	IntoMethod, LayoutCtx, MethodCallback, ObjectID, PropertyCtx, PropertyError, PropertyValue,
-	UiTree, Widget,
+	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, ObjectID,
+	PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -98,12 +97,7 @@ impl Dialog {
 		DialogBuilder::new()
 	}
 
-	pub fn attach_wait_overlay(
-		tree: &mut UiTree,
-		target: ObjectID,
-		title: impl Into<String>,
-		message: impl Into<String>,
-	) -> ObjectID {
+	pub fn attach_wait_overlay(tree: &mut UiTree, target: ObjectID, title: impl Into<String>, message: impl Into<String>) -> ObjectID {
 		let mut dlg = Dialog::builder()
 			.title(title)
 			.open(true)
@@ -114,13 +108,7 @@ impl Dialog {
 		dlg.set_open(true, true);
 
 		let dlg_id = tree.insert_overlay(target, dlg);
-		let row_id = tree.insert_child(
-			dlg_id,
-			HBox::builder()
-				.spacing(14.0)
-				.color(Color::TRANSPARENT)
-				.build(),
-		);
+		let row_id = tree.insert_child(dlg_id, HBox::builder().spacing(14.0).color(Color::TRANSPARENT).build());
 		tree.insert_child(row_id, Spinner::builder().size(28.0).build());
 		let text_id = tree.insert_child(row_id, Text::builder().text(message).build());
 		tree.set_anchor(text_id, Some(Anchor::Center));
@@ -162,13 +150,7 @@ impl Dialog {
 	}
 }
 
-fn draw_close_icon(
-	canvas: &mut Canvas2D,
-	center: Vec2<f32>,
-	half_extent: f32,
-	thickness: f32,
-	color: Color,
-) {
+fn draw_close_icon(canvas: &mut Canvas2D, center: Vec2<f32>, half_extent: f32, thickness: f32, color: Color) {
 	let steps = 12usize;
 	for i in 0..=steps {
 		let t = (i as f32 / steps as f32) * 2.0 - 1.0; // -1.0 to 1.0
@@ -236,9 +218,7 @@ impl Widget for Dialog {
 			600.0
 		};
 
-		let max_card_w = self
-			.width
-			.unwrap_or_else(|| (max_overlay_w - 32.0).max(self.min_width));
+		let max_card_w = self.width.unwrap_or_else(|| (max_overlay_w - 32.0).max(self.min_width));
 		let child_avail_w = (max_card_w - pad).max(0.0);
 		let tight_card_w = self.width.is_some();
 
@@ -255,10 +235,7 @@ impl Widget for Dialog {
 
 		for child in children {
 			let anchor = ctx.child_anchor(child);
-			let is_fill_x = matches!(
-				anchor,
-				Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill)
-			);
+			let is_fill_x = matches!(anchor, Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill));
 			let child_constraints = if is_fill_x && tight_card_w {
 				BoxConstraints::new(child_avail_w, child_avail_w, 0.0, f32::INFINITY)
 			} else {
@@ -272,11 +249,7 @@ impl Widget for Dialog {
 		}
 
 		let header_and_gap = if has_header {
-			if items.is_empty() {
-				header_h
-			} else {
-				header_h + self.spacing
-			}
+			if items.is_empty() { header_h } else { header_h + self.spacing }
 		} else {
 			0.0
 		};
@@ -323,9 +296,7 @@ impl Widget for Dialog {
 				size = ctx.layout_child(child, c);
 			}
 			let pos_x = match anchor {
-				Some(Anchor::Center | Anchor::TopCenter | Anchor::BottomCenter) => {
-					card_x + self.padding + (inner_w - size.x).max(0.0) * 0.5
-				}
+				Some(Anchor::Center | Anchor::TopCenter | Anchor::BottomCenter) => card_x + self.padding + (inner_w - size.x).max(0.0) * 0.5,
 				Some(Anchor::CenterRight | Anchor::TopRight | Anchor::BottomRight | Anchor::RightFill) => {
 					card_x + self.padding + (inner_w - size.x).max(0.0)
 				}
@@ -424,13 +395,7 @@ impl Widget for Dialog {
 
 				let tx = card_rect.x() + self.padding;
 				let ty = card_rect.y() + self.padding + (header_h - text_h) * 0.5;
-				canvas.draw(TextShape::new(
-					title,
-					font,
-					self.title_font_size,
-					Vec2::new(tx, ty),
-					text_col,
-				));
+				canvas.draw(TextShape::new(title, font, self.title_font_size, Vec2::new(tx, ty), text_col));
 			}
 
 			if self.closable {
@@ -526,20 +491,11 @@ impl Widget for Dialog {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"title" => {
 				let s = value.expect_str()?;
-				self.title = if s.is_empty() {
-					None
-				} else {
-					Some(s.to_string())
-				};
+				self.title = if s.is_empty() { None } else { Some(s.to_string()) };
 			}
 			"open" => self.set_open(value.expect_bool()?, false),
 			"closable" => self.closable = value.expect_bool()?,
@@ -585,9 +541,7 @@ pub struct DialogBuilder {
 
 impl DialogBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Dialog::default(),
-		}
+		Self { inner: Dialog::default() }
 	}
 
 	pub fn title(mut self, title: impl Into<String>) -> Self {

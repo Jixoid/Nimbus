@@ -18,17 +18,14 @@ use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use nimbus_except::*;
 use nimbus_rhi::{
-	Allocator, Buffer, CommandManager, Device, ExternalMemoryHandle, Format, ImportedTexture, Queue,
-	QueueGroup, RenderTarget, RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain,
-	View2,
+	Allocator, Buffer, CommandManager, Device, ExternalMemoryHandle, Format, ImportedTexture, Queue, QueueGroup, RenderTarget,
+	RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain, View2,
 };
 
 #[cfg(any(unix, windows))]
 use crate::external::ImportedExternalTexture;
 
-use crate::manager::{
-	VkAllocator, VkCommandManager, VkPipelineManager, VkSurface, VkSwapchain, VkUploader,
-};
+use crate::manager::{VkAllocator, VkCommandManager, VkPipelineManager, VkSurface, VkSwapchain, VkUploader};
 use crate::object::{VkSampler2, VkView2};
 use crate::render_pass_cache::RenderPassCache;
 use crate::render_target::VkRenderTarget;
@@ -99,31 +96,19 @@ unsafe impl Sync for DeviceInner {}
 
 impl DeviceInner {
 	pub fn device(&self) -> &ash::Device {
-		self
-			.device
-			.as_ref()
-			.expect("VkDevice logical device already destroyed")
+		self.device.as_ref().expect("VkDevice logical device already destroyed")
 	}
 
 	pub fn instance(&self) -> &ash::Instance {
-		self
-			.instance
-			.as_ref()
-			.expect("VkDevice instance already destroyed")
+		self.instance.as_ref().expect("VkDevice instance already destroyed")
 	}
 
 	pub fn surface_loader(&self) -> &ash::khr::surface::Instance {
-		self
-			.surface_loader
-			.as_ref()
-			.expect("VkDevice surface loader already destroyed")
+		self.surface_loader.as_ref().expect("VkDevice surface loader already destroyed")
 	}
 
 	pub fn allocator(&self) -> &Arc<Mutex<GpuAllocator>> {
-		self
-			.allocator
-			.as_ref()
-			.expect("VkDevice allocator already destroyed")
+		self.allocator.as_ref().expect("VkDevice allocator already destroyed")
 	}
 
 	pub fn bindless_layout(&self) -> Option<vk::DescriptorSetLayout> {
@@ -168,8 +153,7 @@ unsafe extern "system" fn vulkan_debug_callback(
 	p_callback_data: *const vk::DebugUtilsMessengerCallbackDataEXT,
 	_p_user_data: *mut std::ffi::c_void,
 ) -> vk::Bool32 {
-	let message = if !p_callback_data.is_null() && unsafe { !(*p_callback_data).p_message.is_null() }
-	{
+	let message = if !p_callback_data.is_null() && unsafe { !(*p_callback_data).p_message.is_null() } {
 		unsafe { std::ffi::CStr::from_ptr((*p_callback_data).p_message) }.to_string_lossy()
 	} else {
 		std::borrow::Cow::Borrowed("unknown")
@@ -207,32 +191,18 @@ impl VkDevice {
 		Self::new_with_options(app_name, major, minor, patch, build, false)
 	}
 
-	pub fn new_with_options(
-		app_name: &str,
-		major: u16,
-		minor: u16,
-		patch: u16,
-		_build: u16,
-		validation: bool,
-	) -> RhiResult<Self> {
-		let entry =
-			unsafe { ash::Entry::load().map_err(|e| RhiError::InitializationFailed(format!("{e}")))? };
+	pub fn new_with_options(app_name: &str, major: u16, minor: u16, patch: u16, _build: u16, validation: bool) -> RhiResult<Self> {
+		let entry = unsafe { ash::Entry::load().map_err(|e| RhiError::InitializationFailed(format!("{e}")))? };
 
 		let instance_api_version = unsafe { entry.try_enumerate_instance_version() }
 			.unwrap_or(None)
 			.unwrap_or(vk::API_VERSION_1_1)
 			.clamp(vk::API_VERSION_1_1, vk::API_VERSION_1_3);
 
-		let app_cname =
-			CString::new(app_name).map_err(|e| RhiError::InitializationFailed(e.to_string()))?;
+		let app_cname = CString::new(app_name).map_err(|e| RhiError::InitializationFailed(e.to_string()))?;
 		let app_info = vk::ApplicationInfo::default()
 			.application_name(&app_cname)
-			.application_version(vk::make_api_version(
-				0,
-				major as u32,
-				minor as u32,
-				patch as u32,
-			))
+			.application_version(vk::make_api_version(0, major as u32, minor as u32, patch as u32))
 			.engine_name(c"Nimbus")
 			.engine_version(vk::make_api_version(0, 0, 1, 0))
 			.api_version(instance_api_version);
@@ -256,11 +226,7 @@ impl VkDevice {
 			extension_names.push(ash::khr::android_surface::NAME.as_ptr());
 		}
 
-		let supported_inst_exts = unsafe {
-			entry
-				.enumerate_instance_extension_properties(None)
-				.unwrap_or_default()
-		};
+		let supported_inst_exts = unsafe { entry.enumerate_instance_extension_properties(None).unwrap_or_default() };
 		let mut enabled_inst_extensions = Vec::new();
 		for req in &extension_names {
 			let req_cstr = unsafe { std::ffi::CStr::from_ptr(*req) };
@@ -272,11 +238,7 @@ impl VkDevice {
 			}
 		}
 
-		let available_layers = unsafe {
-			entry
-				.enumerate_instance_layer_properties()
-				.unwrap_or_default()
-		};
+		let available_layers = unsafe { entry.enumerate_instance_layer_properties().unwrap_or_default() };
 
 		let khronos_validation_layer = c"VK_LAYER_KHRONOS_validation";
 		let has_validation_layer = available_layers.iter().any(|layer| {
@@ -305,17 +267,12 @@ impl VkDevice {
 					debug_enabled = true;
 				}
 			} else {
-				nimbus_warn!(
-					"Vulkan validation layer requested, but 'VK_LAYER_KHRONOS_validation' was not found on this system"
-				);
+				nimbus_warn!("Vulkan validation layer requested, but 'VK_LAYER_KHRONOS_validation' was not found on this system");
 			}
 		}
 
 		let mut debug_info = vk::DebugUtilsMessengerCreateInfoEXT::default()
-			.message_severity(
-				vk::DebugUtilsMessageSeverityFlagsEXT::ERROR
-					| vk::DebugUtilsMessageSeverityFlagsEXT::WARNING,
-			)
+			.message_severity(vk::DebugUtilsMessageSeverityFlagsEXT::ERROR | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING)
 			.message_type(
 				vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
 					| vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
@@ -335,9 +292,7 @@ impl VkDevice {
 		let instance = unsafe {
 			entry
 				.create_instance(&instance_create_info, None)
-				.map_err(|e| {
-					RhiError::InitializationFailed(format!("Failed to create Vulkan instance: {e}"))
-				})?
+				.map_err(|e| RhiError::InitializationFailed(format!("Failed to create Vulkan instance: {e}")))?
 		};
 
 		let (debug_utils_loader, debug_messenger) = if debug_enabled {
@@ -364,10 +319,7 @@ impl VkDevice {
 			if props.device_type == vk::PhysicalDeviceType::DISCRETE_GPU {
 				let q_props = unsafe { instance.get_physical_device_queue_family_properties(*phys) };
 				for (idx, q) in q_props.iter().enumerate() {
-					if q
-						.queue_flags
-						.contains(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE)
-					{
+					if q.queue_flags.contains(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE) {
 						selected_phys = Some(*phys);
 						selected_q_family = Some(idx as u32);
 						break;
@@ -383,10 +335,7 @@ impl VkDevice {
 			for phys in &physical_devices {
 				let q_props = unsafe { instance.get_physical_device_queue_family_properties(*phys) };
 				for (idx, q) in q_props.iter().enumerate() {
-					if q
-						.queue_flags
-						.contains(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE)
-					{
+					if q.queue_flags.contains(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE) {
 						selected_phys = Some(*phys);
 						selected_q_family = Some(idx as u32);
 						break;
@@ -398,9 +347,7 @@ impl VkDevice {
 			}
 		}
 
-		let physical_device = selected_phys.ok_or_else(|| {
-			RhiError::InitializationFailed("No suitable Vulkan physical device found".into())
-		})?;
+		let physical_device = selected_phys.ok_or_else(|| RhiError::InitializationFailed("No suitable Vulkan physical device found".into()))?;
 		let queue_family = selected_q_family.unwrap();
 
 		let queue_priorities = [1.0f32];
@@ -414,11 +361,7 @@ impl VkDevice {
 		let device_api_version = props.api_version.min(instance_api_version);
 		let force_legacy = std::env::var("MOCHI_FORCE_VK11_FALLBACK").ok().as_deref() == Some("1");
 
-		let supported_dev_exts = unsafe {
-			instance
-				.enumerate_device_extension_properties(physical_device)
-				.unwrap_or_default()
-		};
+		let supported_dev_exts = unsafe { instance.enumerate_device_extension_properties(physical_device).unwrap_or_default() };
 		let has_ext = |target: &std::ffi::CStr| {
 			supported_dev_exts.iter().any(|ext| {
 				let name = unsafe { std::ffi::CStr::from_ptr(ext.extension_name.as_ptr()) };
@@ -526,13 +469,9 @@ impl VkDevice {
 			features12 = features12
 				.buffer_device_address(caps.has_buffer_device_address_core)
 				.descriptor_indexing(caps.has_descriptor_indexing)
-				.shader_sampled_image_array_non_uniform_indexing(
-					sup_f12.shader_sampled_image_array_non_uniform_indexing == vk::TRUE,
-				)
+				.shader_sampled_image_array_non_uniform_indexing(sup_f12.shader_sampled_image_array_non_uniform_indexing == vk::TRUE)
 				.descriptor_binding_partially_bound(sup_f12.descriptor_binding_partially_bound == vk::TRUE)
-				.descriptor_binding_sampled_image_update_after_bind(
-					sup_f12.descriptor_binding_sampled_image_update_after_bind == vk::TRUE,
-				)
+				.descriptor_binding_sampled_image_update_after_bind(sup_f12.descriptor_binding_sampled_image_update_after_bind == vk::TRUE)
 				.runtime_descriptor_array(sup_f12.runtime_descriptor_array == vk::TRUE)
 				.scalar_block_layout(caps.has_scalar_block_layout);
 		} else {
@@ -545,15 +484,9 @@ impl VkDevice {
 				caps.has_descriptor_indexing = true;
 				enabled_dev_extensions.push(ash::ext::descriptor_indexing::NAME.as_ptr());
 				features_di_ext = features_di_ext
-					.shader_sampled_image_array_non_uniform_indexing(
-						sup_di_ext.shader_sampled_image_array_non_uniform_indexing == vk::TRUE,
-					)
-					.descriptor_binding_partially_bound(
-						sup_di_ext.descriptor_binding_partially_bound == vk::TRUE,
-					)
-					.descriptor_binding_sampled_image_update_after_bind(
-						sup_di_ext.descriptor_binding_sampled_image_update_after_bind == vk::TRUE,
-					)
+					.shader_sampled_image_array_non_uniform_indexing(sup_di_ext.shader_sampled_image_array_non_uniform_indexing == vk::TRUE)
+					.descriptor_binding_partially_bound(sup_di_ext.descriptor_binding_partially_bound == vk::TRUE)
+					.descriptor_binding_sampled_image_update_after_bind(sup_di_ext.descriptor_binding_sampled_image_update_after_bind == vk::TRUE)
 					.runtime_descriptor_array(sup_di_ext.runtime_descriptor_array == vk::TRUE);
 			}
 			if has_sbl_ext && sup_sbl_ext.scalar_block_layout == vk::TRUE {
@@ -599,9 +532,7 @@ impl VkDevice {
 			.enabled_features(&features);
 
 		if device_api_version >= vk::API_VERSION_1_3 {
-			device_create_info = device_create_info
-				.push_next(&mut features12)
-				.push_next(&mut features13);
+			device_create_info = device_create_info.push_next(&mut features12).push_next(&mut features13);
 		} else if device_api_version >= vk::API_VERSION_1_2 {
 			device_create_info = device_create_info.push_next(&mut features12);
 			if caps.has_dynamic_rendering_khr {
@@ -631,32 +562,26 @@ impl VkDevice {
 		let device = unsafe {
 			instance
 				.create_device(physical_device, &device_create_info, None)
-				.map_err(|e| {
-					RhiError::InitializationFailed(format!("Failed to create Vulkan logical device: {e}"))
-				})?
+				.map_err(|e| RhiError::InitializationFailed(format!("Failed to create Vulkan logical device: {e}")))?
 		};
 
 		let queue = unsafe { device.get_device_queue(queue_family, 0) };
 
-		let dynamic_rendering_khr =
-			if caps.has_dynamic_rendering_khr && !caps.has_dynamic_rendering_core {
-				Some(ash::khr::dynamic_rendering::Device::new(&instance, &device))
-			} else {
-				None
-			};
+		let dynamic_rendering_khr = if caps.has_dynamic_rendering_khr && !caps.has_dynamic_rendering_core {
+			Some(ash::khr::dynamic_rendering::Device::new(&instance, &device))
+		} else {
+			None
+		};
 		let synchronization2_khr = if caps.has_synchronization2_khr && !caps.has_synchronization2_core {
 			Some(ash::khr::synchronization2::Device::new(&instance, &device))
 		} else {
 			None
 		};
-		let buffer_device_address_khr =
-			if caps.has_buffer_device_address_khr && !caps.has_buffer_device_address_core {
-				Some(ash::khr::buffer_device_address::Device::new(
-					&instance, &device,
-				))
-			} else {
-				None
-			};
+		let buffer_device_address_khr = if caps.has_buffer_device_address_khr && !caps.has_buffer_device_address_core {
+			Some(ash::khr::buffer_device_address::Device::new(&instance, &device))
+		} else {
+			None
+		};
 
 		let compat = Arc::new(DeviceCompat {
 			caps,
@@ -671,18 +596,15 @@ impl VkDevice {
 			device: device.clone(),
 			physical_device,
 			debug_settings: Default::default(),
-			buffer_device_address: caps.has_buffer_device_address_core
-				|| caps.has_buffer_device_address_khr,
+			buffer_device_address: caps.has_buffer_device_address_core || caps.has_buffer_device_address_khr,
 			allocation_sizes: Default::default(),
 		};
 
-		let allocator = GpuAllocator::new(&allocator_desc).map_err(|e| {
-			RhiError::InitializationFailed(format!("Failed to create GPU allocator: {e}"))
-		})?;
+		let allocator =
+			GpuAllocator::new(&allocator_desc).map_err(|e| RhiError::InitializationFailed(format!("Failed to create GPU allocator: {e}")))?;
 
 		let props = unsafe { instance.get_physical_device_properties(physical_device) };
-		let dev_name =
-			unsafe { std::ffi::CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy();
+		let dev_name = unsafe { std::ffi::CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy();
 		let pdt = match props.device_type {
 			PhysicalDeviceType::INTEGRATED_GPU => "integrated",
 			PhysicalDeviceType::DISCRETE_GPU => "discrete",
@@ -706,11 +628,9 @@ impl VkDevice {
 			.descriptor_count(MAX_BINDLESS_TEXTURES)
 			.stage_flags(vk::ShaderStageFlags::ALL);
 
-		let binding_flags =
-			[vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND];
+		let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND];
 
-		let mut binding_flags_info =
-			vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
+		let mut binding_flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
 
 		let bindings = [binding];
 		let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
@@ -721,9 +641,7 @@ impl VkDevice {
 		let bindless_layout = unsafe {
 			device
 				.create_descriptor_set_layout(&layout_info, None)
-				.map_err(|e| {
-					RhiError::InitializationFailed(format!("Failed to create bindless set layout: {e}"))
-				})?
+				.map_err(|e| RhiError::InitializationFailed(format!("Failed to create bindless set layout: {e}")))?
 		};
 
 		let pool_size = [vk::DescriptorPoolSize::default()
@@ -738,9 +656,7 @@ impl VkDevice {
 		let bindless_pool = unsafe {
 			device
 				.create_descriptor_pool(&pool_info, None)
-				.map_err(|e| {
-					RhiError::InitializationFailed(format!("Failed to create bindless pool: {e}"))
-				})?
+				.map_err(|e| RhiError::InitializationFailed(format!("Failed to create bindless pool: {e}")))?
 		};
 
 		let set_layouts = [bindless_layout];
@@ -749,9 +665,9 @@ impl VkDevice {
 			.set_layouts(&set_layouts);
 
 		let bindless_sets = unsafe {
-			device.allocate_descriptor_sets(&alloc_info).map_err(|e| {
-				RhiError::InitializationFailed(format!("Failed to allocate bindless descriptor set: {e}"))
-			})?
+			device
+				.allocate_descriptor_sets(&alloc_info)
+				.map_err(|e| RhiError::InitializationFailed(format!("Failed to allocate bindless descriptor set: {e}")))?
 		};
 
 		let bindless_heap = VkBindlessHeap {
@@ -786,9 +702,7 @@ impl VkDevice {
 			compat,
 		};
 
-		Ok(Self {
-			inner: Arc::new(inner),
-		})
+		Ok(Self { inner: Arc::new(inner) })
 	}
 
 	pub fn capabilities(&self) -> DeviceCapabilities {
@@ -840,11 +754,7 @@ impl VkDevice {
 	}
 
 	pub fn create_allocator(&self) -> VkAllocator {
-		VkAllocator::new(
-			self.inner.device(),
-			self.inner.allocator().clone(),
-			self.inner.compat.clone(),
-		)
+		VkAllocator::new(self.inner.device(), self.inner.allocator().clone(), self.inner.compat.clone())
 	}
 
 	pub fn create_pipeline_manager(&self) -> VkPipelineManager {
@@ -865,26 +775,11 @@ impl VkDevice {
 		)
 	}
 
-	pub fn create_uploader(
-		&self,
-		allocator: Arc<dyn Allocator>,
-		command_manager: Arc<dyn CommandManager>,
-	) -> VkUploader {
-		VkUploader::new(
-			self.inner.device(),
-			self.inner.compat.clone(),
-			allocator,
-			command_manager,
-		)
+	pub fn create_uploader(&self, allocator: Arc<dyn Allocator>, command_manager: Arc<dyn CommandManager>) -> VkUploader {
+		VkUploader::new(self.inner.device(), self.inner.compat.clone(), allocator, command_manager)
 	}
 
-	pub fn create_swapchain(
-		&self,
-		surface: &dyn Surface,
-		width: u32,
-		height: u32,
-		vsync: bool,
-	) -> RhiResult<VkSwapchain> {
+	pub fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<VkSwapchain> {
 		let vk_surface = surface
 			.as_any()
 			.downcast_ref::<VkSurface>()
@@ -982,41 +877,22 @@ impl Device for VkDevice {
 		Box::new(VkRenderTarget::new_from_builder(desc))
 	}
 
-	fn create_surface(
-		&self,
-		window: WindowHandle<'_>,
-		display: DisplayHandle<'_>,
-	) -> RhiResult<Box<dyn Surface>> {
+	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>> {
 		let surface = unsafe {
-			ash_window::create_surface(
-				&self.inner.entry,
-				self.inner.instance(),
-				display.as_raw(),
-				window.as_raw(),
-				None,
-			)
-			.map_err(|e| RhiError::SurfaceCreation(format!("Failed to create window surface: {e}")))?
+			ash_window::create_surface(&self.inner.entry, self.inner.instance(), display.as_raw(), window.as_raw(), None)
+				.map_err(|e| RhiError::SurfaceCreation(format!("Failed to create window surface: {e}")))?
 		};
 
 		Ok(Box::new(VkSurface::new(self.inner.clone(), surface)))
 	}
 
-	fn create_swapchain(
-		&self,
-		surface: &dyn Surface,
-		width: u32,
-		height: u32,
-		vsync: bool,
-	) -> RhiResult<Box<dyn Swapchain>> {
+	fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<Box<dyn Swapchain>> {
 		let sc = VkDevice::create_swapchain(self, surface, width, height, vsync)?;
 		Ok(Box::new(sc))
 	}
 
 	fn write_texture_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32 {
-		let vk_view = view
-			.as_any()
-			.downcast_ref::<VkView2>()
-			.expect("Invalid View2 backend type");
+		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
 		let vk_sampler = sampler
 			.as_any()
 			.downcast_ref::<VkSampler2>()
@@ -1025,10 +901,7 @@ impl Device for VkDevice {
 	}
 
 	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2) {
-		let vk_view = view
-			.as_any()
-			.downcast_ref::<VkView2>()
-			.expect("Invalid View2 backend type");
+		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
 		let vk_sampler = sampler
 			.as_any()
 			.downcast_ref::<VkSampler2>()
@@ -1047,27 +920,12 @@ impl Device for VkDevice {
 	) -> RhiResult<Box<dyn ImportedTexture>> {
 		#[cfg(any(unix, windows))]
 		{
-			let imported = ImportedExternalTexture::import(
-				self,
-				handle,
-				allocation_size,
-				width,
-				height,
-				format,
-				existing_texture_id,
-			)?;
+			let imported = ImportedExternalTexture::import(self, handle, allocation_size, width, height, format, existing_texture_id)?;
 			Ok(Box::new(imported))
 		}
 		#[cfg(not(any(unix, windows)))]
 		{
-			let _ = (
-				handle,
-				allocation_size,
-				width,
-				height,
-				format,
-				existing_texture_id,
-			);
+			let _ = (handle, allocation_size, width, height, format, existing_texture_id);
 			Err(RhiError::BackendError(
 				"External memory import is not supported on this platform".into(),
 			))

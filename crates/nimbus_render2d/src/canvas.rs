@@ -11,8 +11,8 @@
 
 use nimbus_math::Rect;
 use nimbus_rhi::{
-	AllocationCreate, AllocationLocation, Allocator, Buffer, BufferBuilder, BufferUsage, Device,
-	Format, PipelineManager, RecordGraphics, Rect2D, ShaderStage, Uploader,
+	AllocationCreate, AllocationLocation, Allocator, Buffer, BufferBuilder, BufferUsage, Device, Format, PipelineManager, RecordGraphics,
+	Rect2D, ShaderStage, Uploader,
 };
 
 use crate::{CurveShape, RectShape, TextShape};
@@ -27,29 +27,15 @@ const FRAME_BUFFER_SLOTS: usize = 3;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum DrawBatch {
-	Rects {
-		start: u32,
-		count: u32,
-		clip: Option<Rect<f32>>,
-	},
-	Text {
-		start: u32,
-		count: u32,
-		clip: Option<Rect<f32>>,
-	},
-	Curves {
-		start: u32,
-		count: u32,
-		clip: Option<Rect<f32>>,
-	},
+	Rects { start: u32, count: u32, clip: Option<Rect<f32>> },
+	Text { start: u32, count: u32, clip: Option<Rect<f32>> },
+	Curves { start: u32, count: u32, clip: Option<Rect<f32>> },
 }
 
 impl DrawBatch {
 	pub fn clip(&self) -> Option<Rect<f32>> {
 		match self {
-			DrawBatch::Rects { clip, .. }
-			| DrawBatch::Text { clip, .. }
-			| DrawBatch::Curves { clip, .. } => *clip,
+			DrawBatch::Rects { clip, .. } | DrawBatch::Text { clip, .. } | DrawBatch::Curves { clip, .. } => *clip,
 		}
 	}
 }
@@ -81,12 +67,7 @@ pub struct Canvas2D {
 }
 
 impl Canvas2D {
-	pub fn new(
-		device: &dyn Device,
-		allocator: &dyn Allocator,
-		pipeline_manager: &dyn PipelineManager,
-		color_format: Format,
-	) -> Self {
+	pub fn new(device: &dyn Device, allocator: &dyn Allocator, pipeline_manager: &dyn PipelineManager, color_format: Format) -> Self {
 		let rect_pipeline = RectPipeline::new(pipeline_manager, color_format);
 		let text_pipeline = TextPipeline::new(pipeline_manager, color_format);
 		let curve_pipeline = CurvePipeline::new(pipeline_manager, color_format);
@@ -192,14 +173,7 @@ impl Canvas2D {
 	}
 
 	#[allow(clippy::too_many_arguments)]
-	pub fn render(
-		&mut self,
-		rec: &mut dyn RecordGraphics,
-		width: u32,
-		height: u32,
-		allocator: &dyn Allocator,
-		uploader: &dyn Uploader,
-	) {
+	pub fn render(&mut self, rec: &mut dyn RecordGraphics, width: u32, height: u32, allocator: &dyn Allocator, uploader: &dyn Uploader) {
 		if self.batches.is_empty() {
 			return;
 		}
@@ -224,9 +198,7 @@ impl Canvas2D {
 			};
 
 			if needs_realloc {
-				let alloc_size = byte_size
-					.max(INITIAL_BUFFER_CAPACITY as u64 * 96)
-					.next_power_of_two();
+				let alloc_size = byte_size.max(INITIAL_BUFFER_CAPACITY as u64 * 96).next_power_of_two();
 				self.rect_buffers[slot] = Some(
 					BufferBuilder::new(alloc_size)
 						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
@@ -237,15 +209,8 @@ impl Canvas2D {
 			}
 
 			if let Some(buf) = &mut self.rect_buffers[slot] {
-				let slice = unsafe {
-					std::slice::from_raw_parts(
-						self.rect_instances.as_ptr() as *const u8,
-						byte_size as usize,
-					)
-				};
-				buf
-					.write_bytes(0, slice)
-					.expect("Failed to write rect instances to GPU buffer");
+				let slice = unsafe { std::slice::from_raw_parts(self.rect_instances.as_ptr() as *const u8, byte_size as usize) };
+				buf.write_bytes(0, slice).expect("Failed to write rect instances to GPU buffer");
 			}
 		}
 
@@ -259,9 +224,7 @@ impl Canvas2D {
 			};
 
 			if needs_realloc {
-				let alloc_size = byte_size
-					.max(INITIAL_BUFFER_CAPACITY as u64 * 48)
-					.next_power_of_two();
+				let alloc_size = byte_size.max(INITIAL_BUFFER_CAPACITY as u64 * 48).next_power_of_two();
 				self.glyph_buffers[slot] = Some(
 					BufferBuilder::new(alloc_size)
 						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
@@ -272,15 +235,8 @@ impl Canvas2D {
 			}
 
 			if let Some(buf) = &mut self.glyph_buffers[slot] {
-				let slice = unsafe {
-					std::slice::from_raw_parts(
-						self.glyph_instances.as_ptr() as *const u8,
-						byte_size as usize,
-					)
-				};
-				buf
-					.write_bytes(0, slice)
-					.expect("Failed to write glyph instances to GPU buffer");
+				let slice = unsafe { std::slice::from_raw_parts(self.glyph_instances.as_ptr() as *const u8, byte_size as usize) };
+				buf.write_bytes(0, slice).expect("Failed to write glyph instances to GPU buffer");
 			}
 		}
 
@@ -307,15 +263,8 @@ impl Canvas2D {
 			}
 
 			if let Some(buf) = &mut self.curve_buffers[slot] {
-				let slice = unsafe {
-					std::slice::from_raw_parts(
-						self.curve_instances.as_ptr() as *const u8,
-						byte_size as usize,
-					)
-				};
-				buf
-					.write_bytes(0, slice)
-					.expect("Failed to write curve instances to GPU buffer");
+				let slice = unsafe { std::slice::from_raw_parts(self.curve_instances.as_ptr() as *const u8, byte_size as usize) };
+				buf.write_bytes(0, slice).expect("Failed to write curve instances to GPU buffer");
 			}
 		}
 
@@ -344,12 +293,7 @@ impl Canvas2D {
 			};
 
 			if current_scissor != Some(desired_scissor) {
-				rec.set_scissor(
-					desired_scissor.x,
-					desired_scissor.y,
-					desired_scissor.width,
-					desired_scissor.height,
-				);
+				rec.set_scissor(desired_scissor.x, desired_scissor.y, desired_scissor.width, desired_scissor.height);
 				current_scissor = Some(desired_scissor);
 			}
 
@@ -424,9 +368,7 @@ impl DrawShape for RectShape {
 		canvas.rect_instances.push(shape.inst);
 
 		if let Some(DrawBatch::Rects {
-			count,
-			clip: batch_clip,
-			..
+			count, clip: batch_clip, ..
 		}) = canvas.batches.last_mut()
 			&& *batch_clip == clip
 		{
@@ -470,9 +412,7 @@ impl DrawShape for CurveShape {
 		}
 
 		if let Some(DrawBatch::Curves {
-			count,
-			clip: batch_clip,
-			..
+			count, clip: batch_clip, ..
 		}) = canvas.batches.last_mut()
 			&& *batch_clip == clip
 		{
@@ -480,11 +420,7 @@ impl DrawShape for CurveShape {
 			return;
 		}
 
-		canvas.batches.push(DrawBatch::Curves {
-			start,
-			count: added,
-			clip,
-		});
+		canvas.batches.push(DrawBatch::Curves { start, count: added, clip });
 	}
 }
 
@@ -512,11 +448,7 @@ impl<'a, 'fface> DrawShape for TextShape<'a, 'fface> {
 				continue;
 			}
 
-			if let Some(glyph) =
-				canvas
-					.atlas
-					.get_or_cache(shape.font.id(), ch, phys_px, &shape.font.face().inner)
-			{
+			if let Some(glyph) = canvas.atlas.get_or_cache(shape.font.id(), ch, phys_px, &shape.font.face().inner) {
 				if glyph.size[0] > 0.0 && glyph.size[1] > 0.0 {
 					let mut gw = glyph.size[0] / scale;
 					let mut gh = glyph.size[1] / scale;
@@ -545,9 +477,7 @@ impl<'a, 'fface> DrawShape for TextShape<'a, 'fface> {
 		}
 
 		if let Some(DrawBatch::Text {
-			count,
-			clip: batch_clip,
-			..
+			count, clip: batch_clip, ..
 		}) = canvas.batches.last_mut()
 			&& *batch_clip == clip
 		{

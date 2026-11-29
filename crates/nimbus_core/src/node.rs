@@ -74,25 +74,13 @@ impl Anchor {
 		let rem_y = (inner_size.y - child_size.y).max(0.0);
 
 		let x = match self {
-			Self::TopLeft
-			| Self::CenterLeft
-			| Self::BottomLeft
-			| Self::Fill
-			| Self::TopFill
-			| Self::BottomFill
-			| Self::LeftFill => 0.0,
+			Self::TopLeft | Self::CenterLeft | Self::BottomLeft | Self::Fill | Self::TopFill | Self::BottomFill | Self::LeftFill => 0.0,
 			Self::TopCenter | Self::Center | Self::BottomCenter => rem_x * 0.5,
 			Self::TopRight | Self::CenterRight | Self::BottomRight | Self::RightFill => rem_x,
 		};
 
 		let y = match self {
-			Self::TopLeft
-			| Self::TopCenter
-			| Self::TopRight
-			| Self::Fill
-			| Self::TopFill
-			| Self::LeftFill
-			| Self::RightFill => 0.0,
+			Self::TopLeft | Self::TopCenter | Self::TopRight | Self::Fill | Self::TopFill | Self::LeftFill | Self::RightFill => 0.0,
 			Self::CenterLeft | Self::Center | Self::CenterRight => rem_y * 0.5,
 			Self::BottomLeft | Self::BottomCenter | Self::BottomRight | Self::BottomFill => rem_y,
 		};

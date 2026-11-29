@@ -17,16 +17,12 @@ pub mod transform;
 pub use camera::GizmoCamera;
 pub use nimbus_math::{Mat4, Plane, Quat, Rad, Ray, Transform, Vec3};
 pub use orientation::{CameraViewPreset, OrientationGizmo, OrientationGizmoBuilder};
-pub use transform::{
-	GizmoHandle, GizmoMode, GizmoSnap, GizmoSpace, TransformGizmo, TransformGizmoBuilder,
-};
+pub use transform::{GizmoHandle, GizmoMode, GizmoSnap, GizmoSpace, TransformGizmo, TransformGizmoBuilder};
 
 use nimbus_core::WidgetRegistry;
 
 
 pub fn register_widgets(registry: &mut WidgetRegistry) {
 	registry.register("gizmo::transform", || Box::new(TransformGizmo::default()));
-	registry.register("gizmo::orientation", || {
-		Box::new(OrientationGizmo::default())
-	});
+	registry.register("gizmo::orientation", || Box::new(OrientationGizmo::default()));
 }

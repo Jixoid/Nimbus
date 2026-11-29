@@ -12,9 +12,7 @@
 
 use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle};
 
-use super::{
-	FileDialog, MessageButtons, MessageDialog, MessageLevel, MessageResult, PickedFile, RawParent,
-};
+use super::{FileDialog, MessageButtons, MessageDialog, MessageLevel, MessageResult, PickedFile, RawParent};
 
 
 impl HasWindowHandle for RawParent {
@@ -52,17 +50,12 @@ fn build_rfd_file_dialog(dlg: &FileDialog) -> rfd::FileDialog {
 
 pub fn pick_file_async(dlg: FileDialog, cb: impl FnOnce(Option<PickedFile>) + Send + 'static) {
 	std::thread::spawn(move || {
-		let res = build_rfd_file_dialog(&dlg)
-			.pick_file()
-			.map(PickedFile::from_path);
+		let res = build_rfd_file_dialog(&dlg).pick_file().map(PickedFile::from_path);
 		cb(res);
 	});
 }
 
-pub fn pick_files_async(
-	dlg: FileDialog,
-	cb: impl FnOnce(Option<Vec<PickedFile>>) + Send + 'static,
-) {
+pub fn pick_files_async(dlg: FileDialog, cb: impl FnOnce(Option<Vec<PickedFile>>) + Send + 'static) {
 	std::thread::spawn(move || {
 		let res = build_rfd_file_dialog(&dlg)
 			.pick_files()
@@ -73,18 +66,14 @@ pub fn pick_files_async(
 
 pub fn pick_folder_async(dlg: FileDialog, cb: impl FnOnce(Option<PickedFile>) + Send + 'static) {
 	std::thread::spawn(move || {
-		let res = build_rfd_file_dialog(&dlg)
-			.pick_folder()
-			.map(PickedFile::from_path);
+		let res = build_rfd_file_dialog(&dlg).pick_folder().map(PickedFile::from_path);
 		cb(res);
 	});
 }
 
 pub fn save_file_async(dlg: FileDialog, cb: impl FnOnce(Option<PickedFile>) + Send + 'static) {
 	std::thread::spawn(move || {
-		let res = build_rfd_file_dialog(&dlg)
-			.save_file()
-			.map(PickedFile::from_path);
+		let res = build_rfd_file_dialog(&dlg).save_file().map(PickedFile::from_path);
 		cb(res);
 	});
 }

@@ -44,12 +44,7 @@ impl Widget for Flow {
 			f32::INFINITY
 		};
 
-		let child_constraints = BoxConstraints::new(
-			0.0,
-			(max_width - self.padding * 2.0).max(0.0),
-			0.0,
-			f32::INFINITY,
-		);
+		let child_constraints = BoxConstraints::new(0.0, (max_width - self.padding * 2.0).max(0.0), 0.0, f32::INFINITY);
 
 		let mut current_x = self.padding;
 		let mut current_y = self.padding;
@@ -116,9 +111,7 @@ pub struct FlowBuilder {
 
 impl FlowBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Flow::default(),
-		}
+		Self { inner: Flow::default() }
 	}
 
 	pub fn spacing(mut self, spacing: f32) -> Self {

@@ -180,12 +180,10 @@ impl Window {
 					text: None,
 					pressed: true,
 				},
-				nimbus_platform::ime::ImeEvent::SetSelection { start, end } => {
-					InputEvent::ImeSetSelection {
-						start_utf16: start,
-						end_utf16: end,
-					}
-				}
+				nimbus_platform::ime::ImeEvent::SetSelection { start, end } => InputEvent::ImeSetSelection {
+					start_utf16: start,
+					end_utf16: end,
+				},
 			};
 			if self.tree.dispatch_key(&input) {
 				self.tree.needs_redraw = true;
@@ -224,40 +222,24 @@ impl Window {
 	pub(crate) fn check_size_changed(&self) -> bool {
 		if let Some(display) = &self.display {
 			let inner_sz = display.window().inner_size();
-			inner_sz.width > 0
-				&& inner_sz.height > 0
-				&& (inner_sz.width != display.width() || inner_sz.height != display.height())
+			inner_sz.width > 0 && inner_sz.height > 0 && (inner_sz.width != display.width() || inner_sz.height != display.height())
 		} else {
 			false
 		}
 	}
 
 	pub fn width(&self) -> u32 {
-		self
-			.display
-			.as_ref()
-			.map(|d| d.width())
-			.unwrap_or(self.width)
+		self.display.as_ref().map(|d| d.width()).unwrap_or(self.width)
 	}
 
 	pub fn height(&self) -> u32 {
-		self
-			.display
-			.as_ref()
-			.map(|d| d.height())
-			.unwrap_or(self.height)
+		self.display.as_ref().map(|d| d.height()).unwrap_or(self.height)
 	}
 
 	fn scale_factor(&self) -> f32 {
 		self
 			.scale_override
-			.unwrap_or_else(|| {
-				self
-					.display
-					.as_ref()
-					.map(|d| d.scale_factor() as f32)
-					.unwrap_or(1.0)
-			})
+			.unwrap_or_else(|| self.display.as_ref().map(|d| d.scale_factor() as f32).unwrap_or(1.0))
 			.max(0.5)
 	}
 
@@ -268,11 +250,9 @@ impl Window {
 			canvas.set_scale_factor(effective);
 		}
 		if let Some(display) = &self.display {
-			self.tree.layout_all(Self::logical_size(
-				display.width(),
-				display.height(),
-				effective,
-			));
+			self
+				.tree
+				.layout_all(Self::logical_size(display.width(), display.height(), effective));
 			self.tree.needs_layout = false;
 			self.tree.needs_redraw = true;
 			display.request_redraw();
@@ -292,26 +272,11 @@ impl Window {
 		pipeline_manager: &dyn PipelineManager,
 		cmd_manager: &dyn CommandManager,
 	) -> Result<WindowId, String> {
-		let display = Display::new(
-			event_loop,
-			device,
-			&self.title,
-			self.width,
-			self.height,
-			self.vsync,
-		)?;
+		let display = Display::new(event_loop, device, &self.title, self.width, self.height, self.vsync)?;
 
 		let winit_id = display.window().id();
-		let scale = self
-			.scale_override
-			.unwrap_or(display.scale_factor() as f32)
-			.max(0.5);
-		let mut canvas = Canvas2D::new(
-			device,
-			allocator,
-			pipeline_manager,
-			display.swapchain().color_format(),
-		);
+		let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
+		let mut canvas = Canvas2D::new(device, allocator, pipeline_manager, display.swapchain().color_format());
 		canvas.set_scale_factor(scale);
 
 		let mut cmd_buffers = Vec::with_capacity(FRAMES_IN_FLIGHT as usize);
@@ -323,9 +288,7 @@ impl Window {
 			);
 		}
 
-		self
-			.tree
-			.layout_all(Self::logical_size(display.width(), display.height(), scale));
+		self.tree.layout_all(Self::logical_size(display.width(), display.height(), scale));
 
 		self.winit_id = Some(winit_id);
 		self.display = Some(display);
@@ -386,16 +349,11 @@ impl Window {
 						display.resize(size.width, size.height);
 						self.width = display.width();
 						self.height = display.height();
-						let scale = self
-							.scale_override
-							.unwrap_or(display.scale_factor() as f32)
-							.max(0.5);
+						let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
 						if let Some(canvas) = &mut self.canvas {
 							canvas.set_scale_factor(scale);
 						}
-						self
-							.tree
-							.layout_all(Self::logical_size(self.width, self.height, scale));
+						self.tree.layout_all(Self::logical_size(self.width, self.height, scale));
 						self.tree.needs_layout = false;
 						self.tree.needs_redraw = true;
 						redraw_needed = true;
@@ -410,9 +368,7 @@ impl Window {
 					if let Some(canvas) = &mut self.canvas {
 						canvas.set_scale_factor(scale);
 					}
-					self
-						.tree
-						.layout_all(Self::logical_size(display.width(), display.height(), scale));
+					self.tree.layout_all(Self::logical_size(display.width(), display.height(), scale));
 					self.tree.needs_layout = false;
 					self.tree.needs_redraw = true;
 					redraw_needed = true;
@@ -446,10 +402,7 @@ impl Window {
 					ElementState::Released => ButtonState::Released,
 				};
 
-				if self
-					.tree
-					.dispatch_pointer_button(btn, btn_state, self.last_cursor)
-				{
+				if self.tree.dispatch_pointer_button(btn, btn_state, self.last_cursor) {
 					redraw_needed = true;
 				}
 				self.sync_cursor();
@@ -462,10 +415,7 @@ impl Window {
 					MouseScrollDelta::PixelDelta(p) => Vec2::new(p.x as f32 / scale, p.y as f32 / scale),
 				};
 
-				if self
-					.tree
-					.dispatch_pointer_scroll(self.last_cursor, scroll_delta)
-				{
+				if self.tree.dispatch_pointer_scroll(self.last_cursor, scroll_delta) {
 					redraw_needed = true;
 				}
 			}
@@ -482,11 +432,7 @@ impl Window {
 				let text = event.text.as_ref().map(|s| s.as_str().to_string());
 				let pressed = event.state == ElementState::Pressed;
 
-				let input_event = InputEvent::Key {
-					key_name,
-					text,
-					pressed,
-				};
+				let input_event = InputEvent::Key { key_name, text, pressed };
 
 				if self.tree.dispatch_key(&input_event) {
 					redraw_needed = true;
@@ -508,20 +454,14 @@ impl Window {
 			}
 
 			WindowEvent::HoveredFile(path) => {
-				if self
-					.tree
-					.dispatch_os_file_hover(path.clone(), self.last_cursor)
-				{
+				if self.tree.dispatch_os_file_hover(path.clone(), self.last_cursor) {
 					redraw_needed = true;
 				}
 				self.sync_cursor();
 			}
 
 			WindowEvent::DroppedFile(path) => {
-				if self
-					.tree
-					.dispatch_os_file_drop(path.clone(), self.last_cursor)
-				{
+				if self.tree.dispatch_os_file_drop(path.clone(), self.last_cursor) {
 					redraw_needed = true;
 				}
 				self.sync_cursor();
@@ -537,10 +477,7 @@ impl Window {
 			WindowEvent::Touch(touch) => {
 				use winit::event::TouchPhase;
 				let scale = self.scale_factor();
-				let pos = Vec2::new(
-					touch.location.x as f32 / scale,
-					touch.location.y as f32 / scale,
-				);
+				let pos = Vec2::new(touch.location.x as f32 / scale, touch.location.y as f32 / scale);
 				let now = std::time::Instant::now();
 				self.last_cursor = pos;
 				match touch.phase {
@@ -557,20 +494,14 @@ impl Window {
 						if self.tree.dispatch_pointer_move(pos) {
 							redraw_needed = true;
 						}
-						if self
-							.tree
-							.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, pos)
-						{
+						if self.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, pos) {
 							redraw_needed = true;
 						}
 					}
 					TouchPhase::Moved => {
 						if self.touch.finger_id == Some(touch.id) {
 							let delta = pos - self.touch.last_pos;
-							let dt = now
-								.duration_since(self.touch.last_time)
-								.as_secs_f32()
-								.max(0.001);
+							let dt = now.duration_since(self.touch.last_time).as_secs_f32().max(0.001);
 							if dt < 0.15 {
 								let inst_vel = Vec2::new(delta.x / dt, delta.y / dt);
 								self.touch.velocity = Vec2::new(
@@ -596,9 +527,7 @@ impl Window {
 									let total = pos - self.touch.start_pos;
 									let dist = (total.x * total.x + total.y * total.y).sqrt();
 									if dist >= 8.0 {
-										if let Some(target) =
-											self.tree.dispatch_touch_scroll(self.touch.start_pos, total)
-										{
+										if let Some(target) = self.tree.dispatch_touch_scroll(self.touch.start_pos, total) {
 											self.touch.gesture = TouchGesture::Scrolling(target);
 											self.tree.cancel_pressed();
 											redraw_needed = true;
@@ -623,9 +552,7 @@ impl Window {
 								if self.tree.dispatch_touch_scroll_end(target) {
 									redraw_needed = true;
 								}
-								let speed = (self.touch.velocity.x * self.touch.velocity.x
-									+ self.touch.velocity.y * self.touch.velocity.y)
-									.sqrt();
+								let speed = (self.touch.velocity.x * self.touch.velocity.x + self.touch.velocity.y * self.touch.velocity.y).sqrt();
 								if touch.phase == TouchPhase::Ended && speed > 80.0 {
 									self.touch.fling_target = Some(target);
 									self.touch.last_fling_time = now;
@@ -636,10 +563,7 @@ impl Window {
 								redraw_needed = true;
 							} else {
 								retrigger_ime = true;
-								if self
-									.tree
-									.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, pos)
-								{
+								if self.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, pos) {
 									redraw_needed = true;
 								}
 							}
@@ -663,30 +587,19 @@ impl Window {
 		redraw_needed
 	}
 
-	pub(crate) fn render_frame(
-		&mut self,
-		device: &dyn Device,
-		allocator: &dyn Allocator,
-		uploader: &dyn Uploader,
-		theme: &Theme,
-	) {
+	pub(crate) fn render_frame(&mut self, device: &dyn Device, allocator: &dyn Allocator, uploader: &dyn Uploader, theme: &Theme) {
 		self.process_tasks();
 
 		if let Some(target) = self.touch.fling_target {
 			let now = std::time::Instant::now();
-			let dt = now
-				.duration_since(self.touch.last_fling_time)
-				.as_secs_f32()
-				.clamp(0.001, 0.05);
+			let dt = now.duration_since(self.touch.last_fling_time).as_secs_f32().clamp(0.001, 0.05);
 			self.touch.last_fling_time = now;
 			let delta = Vec2::new(self.touch.velocity.x * dt, self.touch.velocity.y * dt);
 			let handled = self.tree.dispatch_pointer_scroll_to(target, delta);
 			let decay = (-5.5 * dt).exp();
 			self.touch.velocity.x *= decay;
 			self.touch.velocity.y *= decay;
-			let speed = (self.touch.velocity.x * self.touch.velocity.x
-				+ self.touch.velocity.y * self.touch.velocity.y)
-				.sqrt();
+			let speed = (self.touch.velocity.x * self.touch.velocity.x + self.touch.velocity.y * self.touch.velocity.y).sqrt();
 			if !handled || speed < 20.0 {
 				self.touch.fling_target = None;
 			} else {
@@ -699,24 +612,16 @@ impl Window {
 			_ => return,
 		};
 
-		let scale = self
-			.scale_override
-			.unwrap_or(display.scale_factor() as f32)
-			.max(0.5);
+		let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
 		canvas.set_scale_factor(scale);
 
 		let inner_sz = display.window().inner_size();
-		if inner_sz.width > 0
-			&& inner_sz.height > 0
-			&& (inner_sz.width != display.width() || inner_sz.height != display.height())
-		{
+		if inner_sz.width > 0 && inner_sz.height > 0 && (inner_sz.width != display.width() || inner_sz.height != display.height()) {
 			device.wait_idle();
 			display.resize(inner_sz.width, inner_sz.height);
 			self.width = display.width();
 			self.height = display.height();
-			self
-				.tree
-				.layout_all(Self::logical_size(self.width, self.height, scale));
+			self.tree.layout_all(Self::logical_size(self.width, self.height, scale));
 			self.tree.needs_layout = false;
 		}
 
@@ -751,9 +656,7 @@ impl Window {
 
 		// Layout pass if tree layout was invalidated
 		if self.tree.needs_layout {
-			self
-				.tree
-				.layout_all(Self::logical_size(width, height, scale));
+			self.tree.layout_all(Self::logical_size(width, height, scale));
 			self.tree.needs_layout = false;
 		}
 

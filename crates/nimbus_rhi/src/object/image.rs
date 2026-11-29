@@ -12,10 +12,7 @@
 
 use std::debug_assert_matches;
 
-use crate::{
-	AllocationCreate, AllocationLocation, Allocator, AsAny, Format, ImageTiling, ImageUsage,
-	MsaaSamples,
-};
+use crate::{AllocationCreate, AllocationLocation, Allocator, AsAny, Format, ImageTiling, ImageUsage, MsaaSamples};
 
 
 /// Image2 Object

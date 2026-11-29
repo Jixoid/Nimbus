@@ -12,10 +12,7 @@
 
 use std::{debug_assert_matches, sync::Arc};
 
-use crate::{
-	AsAny, CullMode, Format, MsaaSamples, PipelineLayout, PipelineManager, PolygonMode,
-	PrimitiveTopology, RhiResult, Shader,
-};
+use crate::{AsAny, CullMode, Format, MsaaSamples, PipelineLayout, PipelineManager, PolygonMode, PrimitiveTopology, RhiResult, Shader};
 
 
 /// Graphics Pipeline Object

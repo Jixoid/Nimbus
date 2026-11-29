@@ -46,12 +46,7 @@ unsafe impl Send for VkShader {}
 unsafe impl Sync for VkShader {}
 
 impl VkShader {
-	pub fn new(
-		device: &ash::Device,
-		handle: vk::ShaderModule,
-		stage: ShaderStage,
-		entry: &str,
-	) -> Self {
+	pub fn new(device: &ash::Device, handle: vk::ShaderModule, stage: ShaderStage, entry: &str) -> Self {
 		Self {
 			inner: Arc::new(ShaderInner {
 				device: device.clone(),

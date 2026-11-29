@@ -107,10 +107,7 @@ impl PropertyValue {
 			if s_trim.starts_with("monet(") && s_trim.ends_with(')') {
 				let inner = &s_trim[6..s_trim.len() - 1];
 				let (target, alpha) = if let Some((role_str, alpha_str)) = inner.split_once(',') {
-					(
-						role_str.trim(),
-						alpha_str.trim().parse::<f32>().unwrap_or(1.0),
-					)
+					(role_str.trim(), alpha_str.trim().parse::<f32>().unwrap_or(1.0))
 				} else {
 					(inner.trim(), 1.0)
 				};
@@ -203,57 +200,39 @@ impl PropertyValue {
 	}
 
 	pub fn expect_str(&self) -> Result<&str, PropertyError> {
-		self
-			.as_str()
-			.ok_or(PropertyError::InvalidValue { expected: "string" })
+		self.as_str().ok_or(PropertyError::InvalidValue { expected: "string" })
 	}
 
 	pub fn expect_f32(&self) -> Result<f32, PropertyError> {
-		self
-			.as_f32()
-			.ok_or(PropertyError::InvalidValue { expected: "number" })
+		self.as_f32().ok_or(PropertyError::InvalidValue { expected: "number" })
 	}
 
 	pub fn expect_f64(&self) -> Result<f64, PropertyError> {
-		self
-			.as_f64()
-			.ok_or(PropertyError::InvalidValue { expected: "number" })
+		self.as_f64().ok_or(PropertyError::InvalidValue { expected: "number" })
 	}
 
 	pub fn expect_bool(&self) -> Result<bool, PropertyError> {
-		self
-			.as_bool()
-			.ok_or(PropertyError::InvalidValue { expected: "bool" })
+		self.as_bool().ok_or(PropertyError::InvalidValue { expected: "bool" })
 	}
 
 	pub fn expect_vec2(&self) -> Result<Vec2<f32>, PropertyError> {
-		self
-			.as_vec2()
-			.ok_or(PropertyError::InvalidValue { expected: "vec2" })
+		self.as_vec2().ok_or(PropertyError::InvalidValue { expected: "vec2" })
 	}
 
 	pub fn expect_array(&self) -> Result<&[PropertyValue], PropertyError> {
-		self
-			.as_array()
-			.ok_or(PropertyError::InvalidValue { expected: "array" })
+		self.as_array().ok_or(PropertyError::InvalidValue { expected: "array" })
 	}
 
 	pub fn expect_object(&self) -> Result<&HashMap<String, PropertyValue>, PropertyError> {
-		self
-			.as_object()
-			.ok_or(PropertyError::InvalidValue { expected: "object" })
+		self.as_object().ok_or(PropertyError::InvalidValue { expected: "object" })
 	}
 
 	pub fn expect_dcolor(&self) -> Result<DColor, PropertyError> {
-		self
-			.resolve_dcolor()
-			.ok_or(PropertyError::InvalidValue { expected: "color" })
+		self.resolve_dcolor().ok_or(PropertyError::InvalidValue { expected: "color" })
 	}
 
 	pub fn expect_color(&self, monet: &Monet) -> Result<Color<f32>, PropertyError> {
-		self
-			.resolve_color(monet)
-			.ok_or(PropertyError::InvalidValue { expected: "color" })
+		self.resolve_color(monet).ok_or(PropertyError::InvalidValue { expected: "color" })
 	}
 }
 

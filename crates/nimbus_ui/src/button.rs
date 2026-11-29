@@ -13,8 +13,7 @@
 use std::any;
 
 use nimbus_core::{
-	BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, PropertyCtx, PropertyValue, Widget,
+	BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -84,13 +83,7 @@ impl Widget for Button {
 						0.0,
 					)
 				} else {
-					(
-						monet[MonetRole::Primary],
-						monet[MonetRole::OnPrimary],
-						Color::TRANSPARENT,
-						0.0,
-						0.0,
-					)
+					(monet[MonetRole::Primary], monet[MonetRole::OnPrimary], Color::TRANSPARENT, 0.0, 0.0)
 				}
 			}
 			ButtonVariant::Tonal => {
@@ -122,20 +115,11 @@ impl Widget for Button {
 			}
 			ButtonVariant::Elevated => {
 				let (bg, fg) = if ctx.pressed {
-					(
-						monet[MonetRole::SurfaceContainerHighest],
-						monet[MonetRole::OnSurface],
-					)
+					(monet[MonetRole::SurfaceContainerHighest], monet[MonetRole::OnSurface])
 				} else if ctx.hovered {
-					(
-						monet[MonetRole::SurfaceContainerHigh],
-						monet[MonetRole::OnSurface],
-					)
+					(monet[MonetRole::SurfaceContainerHigh], monet[MonetRole::OnSurface])
 				} else {
-					(
-						monet[MonetRole::SurfaceContainerLow],
-						monet[MonetRole::OnSurface],
-					)
+					(monet[MonetRole::SurfaceContainerLow], monet[MonetRole::OnSurface])
 				};
 				let shadow = if ctx.hovered { 6.0 } else { 3.0 };
 				(bg, fg, Color::TRANSPARENT, 0.0, shadow)
@@ -154,11 +138,7 @@ impl Widget for Button {
 						monet[MonetRole::Secondary],
 					)
 				} else {
-					(
-						Color::TRANSPARENT,
-						monet[MonetRole::OnSurface],
-						monet[MonetRole::SurfaceOutline],
-					)
+					(Color::TRANSPARENT, monet[MonetRole::OnSurface], monet[MonetRole::SurfaceOutline])
 				};
 				(bg, fg, border, ctx.theme.stroke.thick, 0.0)
 			}
@@ -203,12 +183,7 @@ impl Widget for Button {
 		EventResponse::Ignored
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"text" => self.label = value.expect_str()?.to_string(),
 			"variant" => {
@@ -269,9 +244,7 @@ pub struct ButtonBuilder {
 
 impl ButtonBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Button::default(),
-		}
+		Self { inner: Button::default() }
 	}
 
 	pub fn text(mut self, text: impl Into<String>) -> Self {

@@ -14,8 +14,8 @@ use std::cell::Cell;
 
 use nimbus_core::event::{ButtonState, MouseButton};
 use nimbus_core::{
-	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, PropertyCtx, PropertyValue, Widget,
+	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue,
+	Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
@@ -111,46 +111,24 @@ impl Widget for Interval {
 		// Sol Boş Kısım (Start -> Pos1)
 		let left_w = (pos1 - gap - 1.0).max(0.0);
 		if left_w > 0.0 {
-			let left_rect = Rect::new(
-				bounds.x() + 1.0,
-				bounds.y() + track_padding,
-				left_w,
-				track_h,
-			);
-			canvas
-				.draw(RectShape::new(left_rect, empty_color).radius4([outer_r, inner_r, inner_r, outer_r]));
+			let left_rect = Rect::new(bounds.x() + 1.0, bounds.y() + track_padding, left_w, track_h);
+			canvas.draw(RectShape::new(left_rect, empty_color).radius4([outer_r, inner_r, inner_r, outer_r]));
 		}
 
 		// Orta Dolu Kısım (Pos1 -> Pos2)
 		let mid_start = pos1 + gap;
 		let mid_w = (pos2 - gap - mid_start).max(0.0);
 		if mid_w > 0.0 {
-			let mid_rect = Rect::new(
-				bounds.x() + mid_start,
-				bounds.y() + track_padding,
-				mid_w,
-				track_h,
-			);
-			canvas.draw(
-				RectShape::new(mid_rect, monet[MonetRole::Secondary])
-					.radius(inner_r)
-					.noise(0.15),
-			);
+			let mid_rect = Rect::new(bounds.x() + mid_start, bounds.y() + track_padding, mid_w, track_h);
+			canvas.draw(RectShape::new(mid_rect, monet[MonetRole::Secondary]).radius(inner_r).noise(0.15));
 		}
 
 		// Sağ Boş Kısım (Pos2 -> End)
 		let right_start = pos2 + gap;
 		let right_w = (w - 1.0 - right_start).max(0.0);
 		if right_w > 0.0 {
-			let right_rect = Rect::new(
-				bounds.x() + right_start,
-				bounds.y() + track_padding,
-				right_w,
-				track_h,
-			);
-			canvas.draw(
-				RectShape::new(right_rect, empty_color).radius4([inner_r, outer_r, outer_r, inner_r]),
-			);
+			let right_rect = Rect::new(bounds.x() + right_start, bounds.y() + track_padding, right_w, track_h);
+			canvas.draw(RectShape::new(right_rect, empty_color).radius4([inner_r, outer_r, outer_r, inner_r]));
 		}
 
 		// Handles (Pos1 ve Pos2)
@@ -166,20 +144,10 @@ impl Widget for Interval {
 			monet[MonetRole::Primary]
 		};
 
-		let h1_rect = Rect::new(
-			bounds.x() + pos1 - handle_half_w,
-			bounds.y() + 1.0,
-			handle_half_w * 2.0,
-			handle_h,
-		);
+		let h1_rect = Rect::new(bounds.x() + pos1 - handle_half_w, bounds.y() + 1.0, handle_half_w * 2.0, handle_h);
 		canvas.draw(RectShape::new(h1_rect, h1_color).radius(handle_r));
 
-		let h2_rect = Rect::new(
-			bounds.x() + pos2 - handle_half_w,
-			bounds.y() + 1.0,
-			handle_half_w * 2.0,
-			handle_h,
-		);
+		let h2_rect = Rect::new(bounds.x() + pos2 - handle_half_w, bounds.y() + 1.0, handle_half_w * 2.0, handle_h);
 		canvas.draw(RectShape::new(h2_rect, h2_color).radius(handle_r));
 	}
 
@@ -228,9 +196,7 @@ impl Widget for Interval {
 			InputEvent::PointerCancel => {
 				if self.active_handle.is_some() {
 					self.active_handle = None;
-					if (self.pos1 - self.drag_start_pos1).abs() > f32::EPSILON
-						|| (self.pos2 - self.drag_start_pos2).abs() > f32::EPSILON
-					{
+					if (self.pos1 - self.drag_start_pos1).abs() > f32::EPSILON || (self.pos2 - self.drag_start_pos2).abs() > f32::EPSILON {
 						self.pos1 = self.drag_start_pos1;
 						self.pos2 = self.drag_start_pos2;
 						if let Some(cb) = &mut self.on_changed {
@@ -289,12 +255,7 @@ impl Widget for Interval {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"pos1" => self.pos1 = value.expect_f32()?.clamp(self.min, self.pos2),
 			"pos2" => self.pos2 = value.expect_f32()?.clamp(self.pos1, self.max),

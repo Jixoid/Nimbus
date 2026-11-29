@@ -28,10 +28,7 @@ impl Interpolate for f32 {
 impl Interpolate for Vec2<f32> {
 	#[inline]
 	fn interpolate(&self, target: &Self, t: f32) -> Self {
-		Vec2::new(
-			self.x.interpolate(&target.x, t),
-			self.y.interpolate(&target.y, t),
-		)
+		Vec2::new(self.x.interpolate(&target.x, t), self.y.interpolate(&target.y, t))
 	}
 }
 
@@ -64,10 +61,7 @@ impl Interpolate for Rect<f32> {
 
 		// When spring overshoots past 1.0 or under 0.0, apply uniform physical scaling
 		if t < 0.0 || t > 1.0 {
-			return Rect::from_min_max(
-				self.min.interpolate(&target.min, t),
-				self.max.interpolate(&target.max, t),
-			);
+			return Rect::from_min_max(self.min.interpolate(&target.min, t), self.max.interpolate(&target.max, t));
 		}
 
 		let dx = (target.min.x + target.max.x) - (self.min.x + self.max.x);
@@ -185,9 +179,7 @@ fn sample_cubic_bezier(p1x: f32, p1y: f32, p2x: f32, p2y: f32, t: f32) -> f32 {
 	let mut s = t;
 	for _ in 0..8 {
 		let x = 3.0 * (1.0 - s) * (1.0 - s) * s * p1x + 3.0 * (1.0 - s) * s * s * p2x + s * s * s;
-		let dx = 3.0 * (1.0 - s) * (1.0 - s) * p1x
-			+ 6.0 * (1.0 - s) * s * (p2x - p1x)
-			+ 3.0 * s * s * (1.0 - p2x);
+		let dx = 3.0 * (1.0 - s) * (1.0 - s) * p1x + 6.0 * (1.0 - s) * s * (p2x - p1x) + 3.0 * s * s * (1.0 - p2x);
 
 		let err = x - t;
 		if err.abs() < 1e-5 {
@@ -243,11 +235,7 @@ impl Spring {
 	};
 
 	pub fn new(mass: f32, stiffness: f32, damping: f32) -> Self {
-		Self {
-			mass,
-			stiffness,
-			damping,
-		}
+		Self { mass, stiffness, damping }
 	}
 
 	/// Solves the spring position at elapsed time `t`
@@ -301,11 +289,7 @@ impl Spring {
 		let factor = 1.0 + x;
 		let settled = x.abs() < 0.001 && v.abs() < 0.01;
 
-		if settled {
-			(1.0, true)
-		} else {
-			(factor, false)
-		}
+		if settled { (1.0, true) } else { (factor, false) }
 	}
 }
 

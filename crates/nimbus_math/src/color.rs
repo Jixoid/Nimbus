@@ -201,12 +201,7 @@ impl<T: Float> Color<T> {
 			(clamped * T::from_f32(255.0)).to_f32() as u8
 		};
 
-		[
-			clamp_u8(self.r),
-			clamp_u8(self.g),
-			clamp_u8(self.b),
-			clamp_u8(self.a),
-		]
+		[clamp_u8(self.r), clamp_u8(self.g), clamp_u8(self.b), clamp_u8(self.a)]
 	}
 }
 
@@ -385,11 +380,7 @@ pub fn parse_color(s: &str) -> Option<Color<f32>> {
 			let r = parse_rgb_channel(parts[0])?;
 			let g = parse_rgb_channel(parts[1])?;
 			let b = parse_rgb_channel(parts[2])?;
-			let a = if count == 4 {
-				parse_alpha(parts[3])?
-			} else {
-				1.0
-			};
+			let a = if count == 4 { parse_alpha(parts[3])? } else { 1.0 };
 
 			return Some(Color::new(
 				r.clamp(0.0, 1.0),
@@ -431,11 +422,7 @@ pub fn parse_color(s: &str) -> Option<Color<f32>> {
 				h_str.parse::<f32>().ok()?
 			};
 
-			let a = if count == 4 {
-				parse_alpha(parts[3])?
-			} else {
-				1.0
-			};
+			let a = if count == 4 { parse_alpha(parts[3])? } else { 1.0 };
 
 			let mut color = Color::from_oklch(l.clamp(0.0, 1.0), c.max(0.0), h);
 			color.a = a.clamp(0.0, 1.0);
@@ -474,11 +461,7 @@ fn strip_suffix_ignore_ascii_case<'a>(s: &'a str, suffix: &str) -> Option<&'a st
 		return None;
 	}
 	let (head, tail) = s.split_at(split_idx);
-	if tail.eq_ignore_ascii_case(suffix) {
-		Some(head)
-	} else {
-		None
-	}
+	if tail.eq_ignore_ascii_case(suffix) { Some(head) } else { None }
 }
 
 fn split_components(s: &str) -> Option<([&str; 4], usize)> {

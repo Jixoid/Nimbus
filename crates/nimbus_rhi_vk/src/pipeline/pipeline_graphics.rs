@@ -14,15 +14,9 @@ use std::ffi::CString;
 use std::sync::Arc;
 use ash::vk;
 
-use nimbus_rhi::{
-	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PolygonMode, PrimitiveTopology,
-	RhiError, RhiResult,
-};
+use nimbus_rhi::{Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PolygonMode, PrimitiveTopology, RhiError, RhiResult};
 
-use crate::convert::{
-	to_vk_cull_mode, to_vk_format, to_vk_polygon_mode, to_vk_primitive_topology, to_vk_sample_count,
-	to_vk_shader_stage,
-};
+use crate::convert::{to_vk_cull_mode, to_vk_format, to_vk_polygon_mode, to_vk_primitive_topology, to_vk_sample_count, to_vk_shader_stage};
 use crate::manager::DeviceCompat;
 use crate::pipeline::{VkPipelineLayout, VkShader};
 use crate::render_pass_cache::RenderPassKey;
@@ -90,8 +84,7 @@ impl VkPipelineGraphics {
 
 		let mut c_entries = Vec::with_capacity(shaders.len());
 		for sh in &shaders {
-			let c_entry = CString::new(sh.entry())
-				.map_err(|e| RhiError::PipelineCreation(format!("Invalid shader entry name: {e}")))?;
+			let c_entry = CString::new(sh.entry()).map_err(|e| RhiError::PipelineCreation(format!("Invalid shader entry name: {e}")))?;
 			c_entries.push(c_entry);
 		}
 
@@ -105,8 +98,7 @@ impl VkPipelineGraphics {
 		}
 
 		let dynamic_states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
-		let dynamic_state =
-			vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
+		let dynamic_state = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
 
 		let vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
 
@@ -114,9 +106,7 @@ impl VkPipelineGraphics {
 			.topology(to_vk_primitive_topology(topology))
 			.primitive_restart_enable(false);
 
-		let viewport_state = vk::PipelineViewportStateCreateInfo::default()
-			.viewport_count(1)
-			.scissor_count(1);
+		let viewport_state = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
 
 		let cull_mode = match desc.cull_mode {
 			Some(c) => to_vk_cull_mode(c),
@@ -124,9 +114,7 @@ impl VkPipelineGraphics {
 				if depth_format == Format::Undefined
 					|| matches!(
 						topology,
-						PrimitiveTopology::LineList
-							| PrimitiveTopology::LineStrip
-							| PrimitiveTopology::PointList
+						PrimitiveTopology::LineList | PrimitiveTopology::LineStrip | PrimitiveTopology::PointList
 					) {
 					vk::CullModeFlags::NONE
 				} else {
@@ -136,11 +124,7 @@ impl VkPipelineGraphics {
 		};
 
 		let is_depth_only = color_format == Format::Undefined;
-		let (depth_bias_enable, depth_bias_constant, depth_bias_slope) = if is_depth_only {
-			(true, 1.25, 1.75)
-		} else {
-			(false, 0.0, 0.0)
-		};
+		let (depth_bias_enable, depth_bias_constant, depth_bias_slope) = if is_depth_only { (true, 1.25, 1.75) } else { (false, 0.0, 0.0) };
 
 		let rasterizer = vk::PipelineRasterizationStateCreateInfo::default()
 			.depth_clamp_enable(is_depth_only && compat.caps.has_depth_clamp)
@@ -191,11 +175,7 @@ impl VkPipelineGraphics {
 			Vec::new()
 		};
 
-		let color_attachments = if !is_depth_only {
-			vec![color_blend_attachment]
-		} else {
-			Vec::new()
-		};
+		let color_attachments = if !is_depth_only { vec![color_blend_attachment] } else { Vec::new() };
 
 		let color_blending = vk::PipelineColorBlendStateCreateInfo::default()
 			.logic_op_enable(false)
@@ -225,18 +205,14 @@ impl VkPipelineGraphics {
 			pipeline_info = pipeline_info.push_next(&mut rendering_info);
 		} else {
 			let rp_key = RenderPassKey::for_pipeline(vk_color_fmt, vk_depth_fmt, vk_samples);
-			let render_pass = compat
-				.render_pass_cache
-				.get_or_create_render_pass(device, rp_key)?;
+			let render_pass = compat.render_pass_cache.get_or_create_render_pass(device, rp_key)?;
 			pipeline_info = pipeline_info.render_pass(render_pass).subpass(0);
 		}
 
 		let pipelines = unsafe {
 			device
 				.create_graphics_pipelines(vk::PipelineCache::null(), &[pipeline_info], None)
-				.map_err(|(_, e)| {
-					RhiError::PipelineCreation(format!("Failed to create graphics pipeline: {e}"))
-				})?
+				.map_err(|(_, e)| RhiError::PipelineCreation(format!("Failed to create graphics pipeline: {e}")))?
 		};
 
 		Ok(Self {

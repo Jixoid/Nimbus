@@ -13,8 +13,8 @@
 use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use crate::{
-	Allocator, AsAny, ExternalMemoryHandle, Format, ImportedTexture, RenderTarget,
-	RenderTargetBuilder, RhiResult, Sampler2, Surface, Swapchain, View2,
+	Allocator, AsAny, ExternalMemoryHandle, Format, ImportedTexture, RenderTarget, RenderTargetBuilder, RhiResult, Sampler2, Surface,
+	Swapchain, View2,
 };
 use crate::Buffer;
 
@@ -69,11 +69,7 @@ impl QueueGroup {
 	}
 
 	pub fn bests(&self) -> &[Queue] {
-		if !self.primary.is_empty() {
-			&self.primary
-		} else {
-			&self.secondary
-		}
+		if !self.primary.is_empty() { &self.primary } else { &self.secondary }
 	}
 }
 
@@ -93,18 +89,8 @@ pub trait Device: AsAny + Send + Sync {
 
 	fn create_render_target(&self, desc: RenderTargetBuilder) -> Box<dyn RenderTarget>;
 
-	fn create_surface(
-		&self,
-		window: WindowHandle<'_>,
-		display: DisplayHandle<'_>,
-	) -> RhiResult<Box<dyn Surface>>;
-	fn create_swapchain(
-		&self,
-		surface: &dyn Surface,
-		width: u32,
-		height: u32,
-		vsync: bool,
-	) -> RhiResult<Box<dyn Swapchain>>;
+	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>>;
+	fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<Box<dyn Swapchain>>;
 
 	fn write_texture_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32;
 	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2);

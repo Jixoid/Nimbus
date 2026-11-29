@@ -25,9 +25,7 @@ pub struct WidgetRegistry {
 
 impl WidgetRegistry {
 	pub fn new() -> Self {
-		Self {
-			factories: HashMap::new(),
-		}
+		Self { factories: HashMap::new() }
 	}
 
 	pub fn register<F>(&mut self, name: impl Into<String>, factory: F) -> &mut Self

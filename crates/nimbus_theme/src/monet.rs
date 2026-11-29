@@ -58,10 +58,9 @@ impl Monet {
 	}
 
 	pub fn from_system() -> Option<Self> {
-		let c =
-			mundy::Preferences::once_blocking(mundy::Interest::AccentColor, Duration::from_millis(500))?
-				.accent_color
-				.0?;
+		let c = mundy::Preferences::once_blocking(mundy::Interest::AccentColor, Duration::from_millis(500))?
+			.accent_color
+			.0?;
 
 		let p = Color::new(c.red as f32, c.green as f32, c.blue as f32, c.alpha as f32);
 		let lhs = p.to_oklch();

@@ -28,8 +28,7 @@ use crate::task::{IntoTask, Task, TaskQueue};
 use crate::window::Window;
 
 
-pub type PreRenderCallback =
-	Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
+pub type PreRenderCallback = Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
 
 pub struct Application {
 	pub theme: Theme,
@@ -101,10 +100,7 @@ impl Application {
 	}
 
 	#[cfg(target_os = "android")]
-	pub fn run_android(
-		self,
-		android_app: winit::platform::android::activity::AndroidApp,
-	) -> Result<(), String> {
+	pub fn run_android(self, android_app: winit::platform::android::activity::AndroidApp) -> Result<(), String> {
 		use winit::platform::android::EventLoopBuilderExtAndroid;
 		nimbus_platform::dialog::init_android(android_app.vm_as_ptr(), android_app.activity_as_ptr());
 		let event_loop = EventLoop::builder()
@@ -173,18 +169,12 @@ impl ApplicationHandler for AppRunner {
 		if self.device.is_none() {
 			nimbus_log!("Initializing Application shared RHI Device");
 
-			let mut vk_device = VkDevice::new_with_options("Nimbus Application", 0, 1, 0, 0, true)
-				.expect("Failed to initialize RHI device");
+			let mut vk_device = VkDevice::new_with_options("Nimbus Application", 0, 1, 0, 0, true).expect("Failed to initialize RHI device");
 			let allocator: Arc<dyn Allocator> = Arc::new(vk_device.create_allocator());
-			let pipeline_manager: Arc<dyn PipelineManager> =
-				Arc::new(vk_device.create_pipeline_manager());
-			let cmd_manager: Arc<dyn CommandManager> = Arc::new(
-				vk_device
-					.create_command_manager()
-					.expect("Failed to create RHI command manager"),
-			);
-			let uploader: Arc<dyn Uploader> =
-				Arc::new(vk_device.create_uploader(allocator.clone(), cmd_manager.clone()));
+			let pipeline_manager: Arc<dyn PipelineManager> = Arc::new(vk_device.create_pipeline_manager());
+			let cmd_manager: Arc<dyn CommandManager> =
+				Arc::new(vk_device.create_command_manager().expect("Failed to create RHI command manager"));
+			let uploader: Arc<dyn Uploader> = Arc::new(vk_device.create_uploader(allocator.clone(), cmd_manager.clone()));
 			vk_device.init_descriptor_heap(allocator.as_ref());
 			let device: Arc<dyn Device> = Arc::new(vk_device);
 
@@ -225,12 +215,7 @@ impl ApplicationHandler for AppRunner {
 		}
 	}
 
-	fn window_event(
-		&mut self,
-		event_loop: &ActiveEventLoop,
-		window_id: WindowId,
-		event: WindowEvent,
-	) {
+	fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
 		let handle = match self.winit_map.get(&window_id).copied() {
 			Some(h) => h,
 			None => return,
@@ -254,9 +239,7 @@ impl ApplicationHandler for AppRunner {
 				}
 
 				WindowEvent::RedrawRequested => {
-					if let (Some(allocator), Some(cmd_manager), Some(uploader)) =
-						(&self.allocator, &self.cmd_manager, &self.uploader)
-					{
+					if let (Some(allocator), Some(cmd_manager), Some(uploader)) = (&self.allocator, &self.cmd_manager, &self.uploader) {
 						if let Some(cb) = &mut self.on_pre_render {
 							cb(device, cmd_manager.as_ref(), window);
 						}
@@ -321,8 +304,7 @@ impl ApplicationHandler for AppRunner {
 			}
 			if window.should_close {
 				closed_windows.push((handle, window.winit_id));
-			} else if window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed()
-			{
+			} else if window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
 				window.request_redraw();
 			}
 		}

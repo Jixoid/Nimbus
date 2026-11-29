@@ -88,10 +88,7 @@ pub fn log(typ: LogType, module_path: &'static str, args: std::fmt::Arguments) {
 	let ms = total_ms % 1000;
 
 	let tag = resolve_module_tag(module_path);
-	let file_name = Path::new(loc.file())
-		.file_name()
-		.and_then(|s| s.to_str())
-		.unwrap_or(loc.file());
+	let file_name = Path::new(loc.file()).file_name().and_then(|s| s.to_str()).unwrap_or(loc.file());
 
 	let sym = match typ {
 		LogType::Verbose => 'V',

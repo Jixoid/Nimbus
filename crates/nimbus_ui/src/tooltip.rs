@@ -14,8 +14,7 @@ use std::{any, str::FromStr};
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, LayoutCtx,
-	PropertyCtx, PropertyValue, Widget,
+	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, LayoutCtx, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -98,23 +97,13 @@ impl Tooltip {
 		}
 	}
 
-	fn draw_bubble(
-		&self,
-		canvas: &mut Canvas2D,
-		theme: &nimbus_theme::Theme,
-		font: Font,
-		bubble_rect: Rect<f32>,
-		t: f32,
-	) {
+	fn draw_bubble(&self, canvas: &mut Canvas2D, theme: &nimbus_theme::Theme, font: Font, bubble_rect: Rect<f32>, t: f32) {
 		let monet = &theme.monet;
 		let bg = self
 			.background
 			.map(|c| c.get(monet))
 			.unwrap_or_else(|| monet[MonetRole::SurfaceContainerHighest]);
-		let text_color = self
-			.color
-			.map(|c| c.get(monet))
-			.unwrap_or_else(|| monet[MonetRole::OnSurface]);
+		let text_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::OnSurface]);
 		let border_color = monet[MonetRole::SurfaceOutlineVariant];
 		let shadow_color = Color::new(0.0, 0.0, 0.0, 0.3 * t);
 
@@ -130,17 +119,8 @@ impl Tooltip {
 		// Bubble text
 		let fface = FontManager::default_font();
 		let (tw, th) = fface.measure_text(&self.text, self.font_size);
-		let text_pos = Vec2::new(
-			bubble_rect.center().x - tw * 0.5,
-			bubble_rect.center().y - th * 0.5,
-		);
-		canvas.draw(TextShape::new(
-			&self.text,
-			font,
-			self.font_size,
-			text_pos,
-			text_color,
-		));
+		let text_pos = Vec2::new(bubble_rect.center().x - tw * 0.5, bubble_rect.center().y - th * 0.5);
+		canvas.draw(TextShape::new(&self.text, font, self.font_size, text_pos, text_color));
 
 		// Arrow / Beak
 		if self.show_arrow && self.has_children {
@@ -149,44 +129,16 @@ impl Tooltip {
 
 			match self.position {
 				TooltipPosition::Top => {
-					draw_pointer_down(
-						canvas,
-						bubble_rect.center().x,
-						bubble_rect.max.y + arrow_h,
-						arrow_w,
-						arrow_h,
-						bg,
-					);
+					draw_pointer_down(canvas, bubble_rect.center().x, bubble_rect.max.y + arrow_h, arrow_w, arrow_h, bg);
 				}
 				TooltipPosition::Bottom => {
-					draw_pointer_up(
-						canvas,
-						bubble_rect.center().x,
-						bubble_rect.y() - arrow_h,
-						arrow_w,
-						arrow_h,
-						bg,
-					);
+					draw_pointer_up(canvas, bubble_rect.center().x, bubble_rect.y() - arrow_h, arrow_w, arrow_h, bg);
 				}
 				TooltipPosition::Left => {
-					draw_pointer_right(
-						canvas,
-						bubble_rect.max.x + arrow_h,
-						bubble_rect.center().y,
-						arrow_h,
-						arrow_w,
-						bg,
-					);
+					draw_pointer_right(canvas, bubble_rect.max.x + arrow_h, bubble_rect.center().y, arrow_h, arrow_w, bg);
 				}
 				TooltipPosition::Right => {
-					draw_pointer_left(
-						canvas,
-						bubble_rect.x() - arrow_h,
-						bubble_rect.center().y,
-						arrow_h,
-						arrow_w,
-						bg,
-					);
+					draw_pointer_left(canvas, bubble_rect.x() - arrow_h, bubble_rect.center().y, arrow_h, arrow_w, bg);
 				}
 			}
 		}
@@ -194,87 +146,47 @@ impl Tooltip {
 }
 
 
-fn draw_pointer_down(
-	canvas: &mut Canvas2D,
-	tip_x: f32,
-	tip_y: f32,
-	width: f32,
-	height: f32,
-	color: Color,
-) {
+fn draw_pointer_down(canvas: &mut Canvas2D, tip_x: f32, tip_y: f32, width: f32, height: f32, color: Color) {
 	let steps = (height / 0.5).ceil() as usize;
 	for i in 0..steps {
 		let t = i as f32 / steps.max(1) as f32; // 0.0 (top) to 1.0 (tip)
 		let slice_w = (1.0 - t) * width;
 		let slice_x = tip_x - slice_w * 0.5;
 		let slice_y = tip_y - height + (i as f32) * 0.5;
-		canvas.draw(RectShape::new(
-			Rect::new(slice_x, slice_y, slice_w, 0.6),
-			color,
-		));
+		canvas.draw(RectShape::new(Rect::new(slice_x, slice_y, slice_w, 0.6), color));
 	}
 }
 
-fn draw_pointer_up(
-	canvas: &mut Canvas2D,
-	tip_x: f32,
-	tip_y: f32,
-	width: f32,
-	height: f32,
-	color: Color,
-) {
+fn draw_pointer_up(canvas: &mut Canvas2D, tip_x: f32, tip_y: f32, width: f32, height: f32, color: Color) {
 	let steps = (height / 0.5).ceil() as usize;
 	for i in 0..steps {
 		let t = i as f32 / steps.max(1) as f32; // 0.0 (tip) to 1.0 (base)
 		let slice_w = t * width;
 		let slice_x = tip_x - slice_w * 0.5;
 		let slice_y = tip_y + (i as f32) * 0.5;
-		canvas.draw(RectShape::new(
-			Rect::new(slice_x, slice_y, slice_w, 0.6),
-			color,
-		));
+		canvas.draw(RectShape::new(Rect::new(slice_x, slice_y, slice_w, 0.6), color));
 	}
 }
 
-fn draw_pointer_right(
-	canvas: &mut Canvas2D,
-	tip_x: f32,
-	cy: f32,
-	width: f32,
-	height: f32,
-	color: Color,
-) {
+fn draw_pointer_right(canvas: &mut Canvas2D, tip_x: f32, cy: f32, width: f32, height: f32, color: Color) {
 	let steps = (width / 0.5).ceil() as usize;
 	for i in 0..steps {
 		let t = i as f32 / steps.max(1) as f32;
 		let slice_h = (1.0 - t) * height;
 		let slice_y = cy - slice_h * 0.5;
 		let slice_x = tip_x - width + (i as f32) * 0.5;
-		canvas.draw(RectShape::new(
-			Rect::new(slice_x, slice_y, 0.6, slice_h),
-			color,
-		));
+		canvas.draw(RectShape::new(Rect::new(slice_x, slice_y, 0.6, slice_h), color));
 	}
 }
 
-fn draw_pointer_left(
-	canvas: &mut Canvas2D,
-	tip_x: f32,
-	cy: f32,
-	width: f32,
-	height: f32,
-	color: Color,
-) {
+fn draw_pointer_left(canvas: &mut Canvas2D, tip_x: f32, cy: f32, width: f32, height: f32, color: Color) {
 	let steps = (width / 0.5).ceil() as usize;
 	for i in 0..steps {
 		let t = i as f32 / steps.max(1) as f32;
 		let slice_h = t * height;
 		let slice_y = cy - slice_h * 0.5;
 		let slice_x = tip_x + (i as f32) * 0.5;
-		canvas.draw(RectShape::new(
-			Rect::new(slice_x, slice_y, 0.6, slice_h),
-			color,
-		));
+		canvas.draw(RectShape::new(Rect::new(slice_x, slice_y, 0.6, slice_h), color));
 	}
 }
 
@@ -367,18 +279,14 @@ impl Widget for Tooltip {
 			InputEvent::PointerEntered | InputEvent::PointerMoved { .. } => {
 				if !self.hovered {
 					self.hovered = true;
-					self
-						.progress
-						.set_target(1.0, Duration::from_millis(160), Easing::BackOut);
+					self.progress.set_target(1.0, Duration::from_millis(160), Easing::BackOut);
 					ctx.request_redraw();
 				}
 			}
 
 			InputEvent::PointerLeft if self.hovered => {
 				self.hovered = false;
-				self
-					.progress
-					.set_target(0.0, Duration::from_millis(100), Easing::EaseIn);
+				self.progress.set_target(0.0, Duration::from_millis(100), Easing::EaseIn);
 				ctx.request_redraw();
 			}
 
@@ -388,20 +296,14 @@ impl Widget for Tooltip {
 		EventResponse::Ignored
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"text" => self.text = value.expect_str()?.to_string(),
 			"position" => {
 				let s = value.expect_str()?;
-				self.position =
-					TooltipPosition::from_str(s).map_err(|_| nimbus_core::PropertyError::InvalidValue {
-						expected: "top | bottom | left | right",
-					})?;
+				self.position = TooltipPosition::from_str(s).map_err(|_| nimbus_core::PropertyError::InvalidValue {
+					expected: "top | bottom | left | right",
+				})?;
 			}
 			"font_size" => self.font_size = value.expect_f32()?,
 			"corner_radius" => self.corner_radius = Some(value.expect_f32()?),
@@ -435,9 +337,7 @@ pub type ToolTipBuilder = TooltipBuilder;
 
 impl TooltipBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Tooltip::default(),
-		}
+		Self { inner: Tooltip::default() }
 	}
 
 	pub fn text(mut self, text: impl Into<String>) -> Self {

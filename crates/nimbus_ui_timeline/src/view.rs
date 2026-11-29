@@ -14,8 +14,8 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
@@ -136,11 +136,7 @@ impl TimelineView {
 	}
 
 	pub fn current_time(&self) -> f32 {
-		if self.playing {
-			self.playhead_cell.get()
-		} else {
-			self.playhead
-		}
+		if self.playing { self.playhead_cell.get() } else { self.playhead }
 	}
 
 	pub fn set_playhead(&mut self, t: f32) {
@@ -165,8 +161,7 @@ impl TimelineView {
 	}
 
 	fn x_to_time(&self, bounds: Rect<f32>, x: f32) -> f32 {
-		((x - bounds.x() - self.header_width + self.scroll_x) / self.pixels_per_sec.max(1.0))
-			.clamp(0.0, self.duration.max(0.1))
+		((x - bounds.x() - self.header_width + self.scroll_x) / self.pixels_per_sec.max(1.0)).clamp(0.0, self.duration.max(0.1))
 	}
 
 	fn snap_time(&self, t: f32) -> f32 {
@@ -187,11 +182,7 @@ impl TimelineView {
 			return None;
 		}
 		let idx = ((y - bounds.y() - RULER_HEIGHT) / self.row_height).floor() as usize;
-		if idx < self.tracks.len() {
-			Some(idx)
-		} else {
-			None
-		}
+		if idx < self.tracks.len() { Some(idx) } else { None }
 	}
 
 	fn hit_keyframe(&self, bounds: Rect<f32>, pos: Vec2<f32>) -> Option<(usize, usize)> {
@@ -252,12 +243,11 @@ impl Widget for TimelineView {
 		} else {
 			640.0
 		};
-		let h =
-			if constraints.max_height.is_finite() && constraints.min_height >= constraints.max_height {
-				constraints.max_height
-			} else {
-				min_h.min(constraints.max_height)
-			};
+		let h = if constraints.max_height.is_finite() && constraints.min_height >= constraints.max_height {
+			constraints.max_height
+		} else {
+			min_h.min(constraints.max_height)
+		};
 		constraints.constrain(Vec2::new(w, h))
 	}
 
@@ -344,10 +334,7 @@ impl Widget for TimelineView {
 			self.header_width,
 			(bounds.height() - RULER_HEIGHT).max(0.0),
 		);
-		canvas.draw(RectShape::new(
-			header_body,
-			monet[MonetRole::SurfaceContainerLow],
-		));
+		canvas.draw(RectShape::new(header_body, monet[MonetRole::SurfaceContainerLow]));
 
 		// Track rows (left header + alternating lane tint)
 		let mut grid_tint = monet[MonetRole::OnSurface];
@@ -364,18 +351,10 @@ impl Widget for TimelineView {
 			if is_selected {
 				let mut sel = monet[MonetRole::Primary];
 				sel.a = 0.12;
-				canvas.draw(RectShape::new(
-					Rect::new(bounds.x(), y, bounds.width(), self.row_height),
-					sel,
-				));
+				canvas.draw(RectShape::new(Rect::new(bounds.x(), y, bounds.width(), self.row_height), sel));
 			} else if ti % 2 == 1 {
 				canvas.draw(RectShape::new(
-					Rect::new(
-						bounds.x() + self.header_width,
-						y,
-						ruler_rect.width(),
-						self.row_height,
-					),
+					Rect::new(bounds.x() + self.header_width, y, ruler_rect.width(), self.row_height),
 					grid_tint,
 				));
 			}
@@ -388,13 +367,7 @@ impl Widget for TimelineView {
 
 			// Track color dot + name
 			let tcol = track.resolved_color(ti, monet);
-			canvas.draw(
-				RectShape::new(
-					Rect::new(bounds.x() + 10.0, y + self.row_height * 0.5 - 4.0, 8.0, 8.0),
-					tcol,
-				)
-				.radius(4.0),
-			);
+			canvas.draw(RectShape::new(Rect::new(bounds.x() + 10.0, y + self.row_height * 0.5 - 4.0, 8.0, 8.0), tcol).radius(4.0));
 			let name_col = if track.muted {
 				monet[MonetRole::OnSurfaceVariant]
 			} else {
@@ -480,12 +453,7 @@ impl Widget for TimelineView {
 				monet[MonetRole::OnSurfaceVariant],
 			));
 			canvas.draw(RectShape::new(
-				Rect::new(
-					x,
-					bounds.y() + RULER_HEIGHT,
-					1.0,
-					(bounds.height() - RULER_HEIGHT).max(0.0),
-				),
+				Rect::new(x, bounds.y() + RULER_HEIGHT, 1.0, (bounds.height() - RULER_HEIGHT).max(0.0)),
 				if is_major { major_line } else { minor_line },
 			));
 			if is_major {
@@ -525,12 +493,7 @@ impl Widget for TimelineView {
 			for clip in &track.clips {
 				let x0 = self.time_to_x(bounds, clip.start);
 				let x1 = self.time_to_x(bounds, clip.end());
-				let cr = Rect::new(
-					x0,
-					y + 4.0,
-					(x1 - x0).max(6.0),
-					(self.row_height - 8.0).max(8.0),
-				);
+				let cr = Rect::new(x0, y + 4.0, (x1 - x0).max(6.0), (self.row_height - 8.0).max(8.0));
 				let mut cfill = clip.color.map(|c| c.get(monet)).unwrap_or(tcol);
 				cfill.a = if track.muted { 0.22 } else { 0.38 };
 				canvas.draw(
@@ -574,17 +537,9 @@ impl Widget for TimelineView {
 		// Playhead line + top handle
 		let px = self.time_to_x(bounds, cur_time);
 		let ph_col = monet[MonetRole::Error];
-		canvas.draw(
-			RectShape::new(Rect::new(px - 7.0, bounds.y() + 2.0, 14.0, 15.0), ph_col)
-				.radius(theme.radius.xsmall),
-		);
+		canvas.draw(RectShape::new(Rect::new(px - 7.0, bounds.y() + 2.0, 14.0, 15.0), ph_col).radius(theme.radius.xsmall));
 		canvas.draw(RectShape::new(
-			Rect::new(
-				px - 1.0,
-				bounds.y() + 15.0,
-				2.0,
-				(bounds.height() - 15.0).max(0.0),
-			),
+			Rect::new(px - 1.0, bounds.y() + 15.0, 2.0, (bounds.height() - 15.0).max(0.0)),
 			ph_col,
 		));
 
@@ -592,21 +547,11 @@ impl Widget for TimelineView {
 
 		// Vertical separator between header & timeline
 		canvas.draw(RectShape::new(
-			Rect::new(
-				bounds.x() + self.header_width - 1.0,
-				bounds.y(),
-				1.0,
-				bounds.height(),
-			),
+			Rect::new(bounds.x() + self.header_width - 1.0, bounds.y(), 1.0, bounds.height()),
 			monet[MonetRole::SurfaceOutlineVariant],
 		));
 		canvas.draw(RectShape::new(
-			Rect::new(
-				bounds.x(),
-				bounds.y() + RULER_HEIGHT - 1.0,
-				bounds.width(),
-				1.0,
-			),
+			Rect::new(bounds.x(), bounds.y() + RULER_HEIGHT - 1.0, bounds.width(), 1.0),
 			monet[MonetRole::SurfaceOutlineVariant],
 		));
 
@@ -629,10 +574,7 @@ impl Widget for TimelineView {
 							}
 							ctx.request_redraw();
 						}
-						DragAction::Pan {
-							start_x,
-							start_scroll,
-						} => {
+						DragAction::Pan { start_x, start_scroll } => {
 							self.scroll_x = (start_scroll - (position.x - start_x)).max(0.0);
 							ctx.request_redraw();
 						}
@@ -679,10 +621,7 @@ impl Widget for TimelineView {
 								ctx.request_redraw();
 							}
 						}
-						DragAction::ResizeClipRight {
-							track_idx,
-							clip_idx,
-						} => {
+						DragAction::ResizeClipRight { track_idx, clip_idx } => {
 							let t = self.snap_time(self.x_to_time(bounds, position.x));
 							if let Some(track) = self.tracks.get_mut(track_idx)
 								&& !track.locked
@@ -814,10 +753,7 @@ impl Widget for TimelineView {
 					self.selected_track = Some(ti);
 					self.selected_keyframe = Some((ti, ki));
 					if !self.tracks[ti].locked {
-						self.drag = Some(DragAction::MoveKeyframe {
-							track_idx: ti,
-							kf_idx: ki,
-						});
+						self.drag = Some(DragAction::MoveKeyframe { track_idx: ti, kf_idx: ki });
 					}
 					if let Some(cb) = &self.on_track_selected {
 						cb.call1(ti as i32);
@@ -863,9 +799,9 @@ impl Widget for TimelineView {
 
 						// Double-click on empty track lane inserts a keyframe
 						let now = Instant::now();
-						let is_double = self.last_click.is_some_and(|(prev_t, prev_p)| {
-							now.duration_since(prev_t).as_millis() < 350 && (*position - prev_p).length() < 6.0
-						});
+						let is_double = self
+							.last_click
+							.is_some_and(|(prev_t, prev_p)| now.duration_since(prev_t).as_millis() < 350 && (*position - prev_p).length() < 6.0);
 						self.last_click = Some((now, *position));
 
 						if is_double {
@@ -873,11 +809,7 @@ impl Widget for TimelineView {
 							let val = self.tracks[ti].sample(t);
 							self.tracks[ti].keyframes.push(Keyframe::new(t, val));
 							self.tracks[ti].sort_keyframes();
-							if let Some(ki) = self.tracks[ti]
-								.keyframes
-								.iter()
-								.position(|k| (k.time - t).abs() < 1e-4)
-							{
+							if let Some(ki) = self.tracks[ti].keyframes.iter().position(|k| (k.time - t).abs() < 1e-4) {
 								self.selected_keyframe = Some((ti, ki));
 							}
 							if let Some(cb) = &self.on_keyframe_changed {
@@ -914,10 +846,7 @@ impl Widget for TimelineView {
 						let moved_t = track.keyframes.get(kf_idx).map(|k| k.time);
 						track.sort_keyframes();
 						if let Some(t) = moved_t
-							&& let Some(new_idx) = track
-								.keyframes
-								.iter()
-								.position(|k| (k.time - t).abs() < 1e-4)
+							&& let Some(new_idx) = track.keyframes.iter().position(|k| (k.time - t).abs() < 1e-4)
 						{
 							self.selected_keyframe = Some((track_idx, new_idx));
 						}
@@ -934,8 +863,7 @@ impl Widget for TimelineView {
 				}
 				if delta.y.abs() > 0.01 {
 					let lane_left = bounds.x() + self.header_width;
-					let rel_x = (self.last_pointer.x - lane_left)
-						.clamp(0.0, (bounds.width() - self.header_width).max(1.0));
+					let rel_x = (self.last_pointer.x - lane_left).clamp(0.0, (bounds.width() - self.header_width).max(1.0));
 					let t_anchor = (rel_x + self.scroll_x) / self.pixels_per_sec.max(1.0);
 					let factor = if delta.y > 0.0 { 1.12 } else { 1.0 / 1.12 };
 					self.pixels_per_sec = (self.pixels_per_sec * factor).clamp(24.0, 500.0);
@@ -963,12 +891,7 @@ impl Widget for TimelineView {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"duration" => self.duration = value.expect_f32()?.max(0.1),
 			"fps" => self.fps = value.expect_f32()?.clamp(1.0, 240.0),
@@ -996,10 +919,7 @@ impl Widget for TimelineView {
 	}
 
 	fn is_method(&self, name: &str) -> bool {
-		matches!(
-			name,
-			"on_time_changed" | "on_keyframe_changed" | "on_track_selected"
-		)
+		matches!(name, "on_time_changed" | "on_keyframe_changed" | "on_track_selected")
 	}
 
 	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {

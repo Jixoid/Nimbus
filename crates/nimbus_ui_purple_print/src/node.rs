@@ -12,9 +12,7 @@
 
 use std::cell::Cell;
 
-use nimbus_core::{
-	BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget,
-};
+use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget};
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
@@ -88,15 +86,8 @@ impl PurplePrintNode {
 		self.inputs.len() - 1
 	}
 
-	pub fn add_input_typed(
-		&mut self,
-		name: impl Into<String>,
-		kind: NodeBindKind,
-		data_type: impl Into<String>,
-	) -> usize {
-		self
-			.inputs
-			.push(NodePin::new(name, kind).with_data_type(data_type));
+	pub fn add_input_typed(&mut self, name: impl Into<String>, kind: NodeBindKind, data_type: impl Into<String>) -> usize {
+		self.inputs.push(NodePin::new(name, kind).with_data_type(data_type));
 		self.inputs.len() - 1
 	}
 
@@ -105,15 +96,8 @@ impl PurplePrintNode {
 		self.outputs.len() - 1
 	}
 
-	pub fn add_output_typed(
-		&mut self,
-		name: impl Into<String>,
-		kind: NodeBindKind,
-		data_type: impl Into<String>,
-	) -> usize {
-		self
-			.outputs
-			.push(NodePin::new(name, kind).with_data_type(data_type));
+	pub fn add_output_typed(&mut self, name: impl Into<String>, kind: NodeBindKind, data_type: impl Into<String>) -> usize {
+		self.outputs.push(NodePin::new(name, kind).with_data_type(data_type));
 		self.outputs.len() - 1
 	}
 
@@ -202,12 +186,7 @@ impl PurplePrintNode {
 			0.0
 		};
 
-		let w = self
-			.width
-			.max(title_w + 28.0)
-			.max(pins_min_w)
-			.max(120.0)
-			.ceil();
+		let w = self.width.max(title_w + 28.0).max(pins_min_w).max(120.0).ceil();
 
 		let rows = self.inputs.len().max(self.outputs.len());
 		let body_h = if rows > 0 {
@@ -271,10 +250,7 @@ impl Widget for PurplePrintNode {
 		);
 
 		// Colored title bar
-		let header_col = self
-			.color
-			.map(|c| c.get(monet))
-			.unwrap_or_else(|| monet[MonetRole::Primary]);
+		let header_col = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::Primary]);
 		let inset = border_w;
 		let header_r = (corner_radius - inset).max(0.0);
 		let header_rect = Rect::new(
@@ -304,17 +280,8 @@ impl Widget for PurplePrintNode {
 		};
 
 		let (_, title_h) = canvas.measure_text(&self.title, self.font_size);
-		let title_pos = Vec2::new(
-			header_rect.x() + 12.0,
-			header_rect.y() + (header_rect.height() - title_h) * 0.5,
-		);
-		canvas.draw(TextShape::new(
-			&self.title,
-			font,
-			self.font_size,
-			title_pos,
-			title_text_col,
-		));
+		let title_pos = Vec2::new(header_rect.x() + 12.0, header_rect.y() + (header_rect.height() - title_h) * 0.5);
+		canvas.draw(TextShape::new(&self.title, font, self.font_size, title_pos, title_text_col));
 
 		// Input pins (left side)
 		let label_col = monet[MonetRole::OnSurface];
@@ -322,13 +289,7 @@ impl Widget for PurplePrintNode {
 			let local = pin.local_pos.get();
 			let pos = bounds.min + local;
 			let connected = self.connected_inputs.get(i).copied().unwrap_or(false);
-			draw_pin_icon(
-				canvas,
-				pos,
-				pin.kind,
-				pin.effective_color_for(monet),
-				connected,
-			);
+			draw_pin_icon(canvas, pos, pin.kind, pin.effective_color_for(monet), connected);
 
 			if !pin.name.is_empty() {
 				let (_, lh) = canvas.measure_text(&pin.name, self.font_size);
@@ -347,13 +308,7 @@ impl Widget for PurplePrintNode {
 			let local = pin.local_pos.get();
 			let pos = bounds.min + local;
 			let connected = self.connected_outputs.get(i).copied().unwrap_or(false);
-			draw_pin_icon(
-				canvas,
-				pos,
-				pin.kind,
-				pin.effective_color_for(monet),
-				connected,
-			);
+			draw_pin_icon(canvas, pos, pin.kind, pin.effective_color_for(monet), connected);
 
 			if !pin.name.is_empty() {
 				let (lw, lh) = canvas.measure_text(&pin.name, self.font_size);
@@ -368,12 +323,7 @@ impl Widget for PurplePrintNode {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"title" => self.title = value.expect_str()?.to_string(),
 			"color" => self.color = Some(value.expect_dcolor()?),
@@ -382,11 +332,7 @@ impl Widget for PurplePrintNode {
 			"width" => self.width = value.expect_f32()?.max(100.0),
 			"size" => {
 				if let Some(obj) = value.as_object() {
-					if let Some(w) = obj
-						.get("w")
-						.or_else(|| obj.get("width"))
-						.and_then(|v| v.as_f32())
-					{
+					if let Some(w) = obj.get("w").or_else(|| obj.get("width")).and_then(|v| v.as_f32()) {
 						self.width = w.max(100.0);
 					}
 				} else if let Some(v) = value.as_vec2() {
@@ -399,17 +345,11 @@ impl Widget for PurplePrintNode {
 			"font_size" => self.font_size = value.expect_f32()?,
 			"inputs" => {
 				let arr = value.expect_array()?;
-				self.inputs = arr
-					.iter()
-					.filter_map(|v| parse_pin_value(v, &ctx.theme.monet))
-					.collect();
+				self.inputs = arr.iter().filter_map(|v| parse_pin_value(v, &ctx.theme.monet)).collect();
 			}
 			"outputs" => {
 				let arr = value.expect_array()?;
-				self.outputs = arr
-					.iter()
-					.filter_map(|v| parse_pin_value(v, &ctx.theme.monet))
-					.collect();
+				self.outputs = arr.iter().filter_map(|v| parse_pin_value(v, &ctx.theme.monet)).collect();
 			}
 			_ => return Err(PropertyError::NotFound),
 		}
@@ -503,16 +443,8 @@ impl PurplePrintNodeBuilder {
 		self
 	}
 
-	pub fn input_typed(
-		mut self,
-		name: impl Into<String>,
-		kind: NodeBindKind,
-		data_type: impl Into<String>,
-	) -> Self {
-		self
-			.inner
-			.inputs
-			.push(NodePin::new(name, kind).with_data_type(data_type));
+	pub fn input_typed(mut self, name: impl Into<String>, kind: NodeBindKind, data_type: impl Into<String>) -> Self {
+		self.inner.inputs.push(NodePin::new(name, kind).with_data_type(data_type));
 		self
 	}
 
@@ -521,16 +453,8 @@ impl PurplePrintNodeBuilder {
 		self
 	}
 
-	pub fn output_typed(
-		mut self,
-		name: impl Into<String>,
-		kind: NodeBindKind,
-		data_type: impl Into<String>,
-	) -> Self {
-		self
-			.inner
-			.outputs
-			.push(NodePin::new(name, kind).with_data_type(data_type));
+	pub fn output_typed(mut self, name: impl Into<String>, kind: NodeBindKind, data_type: impl Into<String>) -> Self {
+		self.inner.outputs.push(NodePin::new(name, kind).with_data_type(data_type));
 		self
 	}
 

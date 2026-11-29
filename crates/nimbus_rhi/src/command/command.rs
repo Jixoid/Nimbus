@@ -21,11 +21,7 @@ pub trait Command: AsAny + Send {
 	fn begin(&mut self);
 	fn end(&mut self);
 
-	fn begin_graphics(
-		&mut self,
-		target: &dyn RenderTarget,
-		clear_color: Option<Vec4<f32>>,
-	) -> &mut dyn RecordGraphics;
+	fn begin_graphics(&mut self, target: &dyn RenderTarget, clear_color: Option<Vec4<f32>>) -> &mut dyn RecordGraphics;
 	fn end_graphics(&mut self, target: &dyn RenderTarget);
 
 	fn begin_compute(&mut self) -> &mut dyn RecordCompute;

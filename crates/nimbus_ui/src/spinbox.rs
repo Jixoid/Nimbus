@@ -13,9 +13,8 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState,
-	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError,
-	PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -34,9 +33,7 @@ fn scrub_step_delta(rel_x: f32, widget_width: f32, finite_range_steps: Option<f6
 
 	let base_steps = 0.16 * abs_dx.powf(1.55);
 	let range_boost = match finite_range_steps {
-		Some(total_steps) if total_steps > 100.0 && widget_width > 1.0 => {
-			(total_steps / (widget_width as f64 * 1.5)).clamp(1.0, 25.0)
-		}
+		Some(total_steps) if total_steps > 100.0 && widget_width > 1.0 => (total_steps / (widget_width as f64 * 1.5)).clamp(1.0, 25.0),
 		_ => 1.0,
 	};
 
@@ -50,14 +47,7 @@ enum StepperPart {
 	Down,
 }
 
-fn draw_arrow_icon(
-	canvas: &mut Canvas2D,
-	center: Vec2<f32>,
-	size: f32,
-	up: bool,
-	thickness: f32,
-	color: Color,
-) {
+fn draw_arrow_icon(canvas: &mut Canvas2D, center: Vec2<f32>, size: f32, up: bool, thickness: f32, color: Color) {
 	let half_h = size * 0.5;
 	let tip_y = if up { -half_h } else { half_h };
 	let base_y = if up { half_h } else { -half_h };
@@ -70,33 +60,16 @@ fn draw_arrow_icon(
 		let rx = size * (1.0 - t);
 		let y = base_y + (tip_y - base_y) * t;
 
-		canvas.draw(
-			RectShape::new(
-				Rect::new(center.x + lx - r, center.y + y - r, thickness, thickness),
-				color,
-			)
-			.radius(r),
-		);
+		canvas.draw(RectShape::new(Rect::new(center.x + lx - r, center.y + y - r, thickness, thickness), color).radius(r));
 		if i < steps {
-			canvas.draw(
-				RectShape::new(
-					Rect::new(center.x + rx - r, center.y + y - r, thickness, thickness),
-					color,
-				)
-				.radius(r),
-			);
+			canvas.draw(RectShape::new(Rect::new(center.x + rx - r, center.y + y - r, thickness, thickness), color).radius(r));
 		}
 	}
 }
 
 fn box_bounds_for(bounds: Rect<f32>, has_title: bool) -> Rect<f32> {
 	if has_title {
-		Rect::new(
-			bounds.x(),
-			bounds.y() + 5.0,
-			bounds.width(),
-			(bounds.height() - 5.0).max(0.0),
-		)
+		Rect::new(bounds.x(), bounds.y() + 5.0, bounds.width(), (bounds.height() - 5.0).max(0.0))
 	} else {
 		bounds
 	}
@@ -107,12 +80,7 @@ fn stepper_rects(box_bounds: Rect<f32>) -> (Rect<f32>, Rect<f32>) {
 	let x = box_bounds.max.x - w;
 	let half_h = box_bounds.height() * 0.5;
 	let up = Rect::new(x, box_bounds.y(), w, half_h);
-	let down = Rect::new(
-		x,
-		box_bounds.y() + half_h,
-		w,
-		(box_bounds.height() - half_h).max(0.0),
-	);
+	let down = Rect::new(x, box_bounds.y() + half_h, w, (box_bounds.height() - half_h).max(0.0));
 	(up, down)
 }
 
@@ -249,16 +217,8 @@ fn draw_spinbox_chrome(
 	// Optional floating title notch (matches Edit)
 	if has_title {
 		let (title_w, _) = canvas.measure_text(title, 12.0);
-		let notch_rect = Rect::new(
-			box_bounds.x() + 10.0,
-			box_bounds.y() - 1.0,
-			title_w + 8.0,
-			3.0,
-		);
-		canvas.draw(RectShape::new(
-			notch_rect,
-			monet[MonetRole::SurfaceContainer],
-		));
+		let notch_rect = Rect::new(box_bounds.x() + 10.0, box_bounds.y() - 1.0, title_w + 8.0, 3.0);
+		canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
 
 		let title_font = match font {
 			Some(id) => Font::with_id(id, fface, 12.0),
@@ -280,12 +240,7 @@ fn draw_spinbox_chrome(
 
 	// Text viewport (left of stepper buttons)
 	let text_area_w = (divider_x - box_bounds.x() - TEXT_PADDING * 2.0).max(0.0);
-	let view_clip = Rect::new(
-		box_bounds.x() + TEXT_PADDING,
-		box_bounds.y(),
-		text_area_w,
-		box_bounds.height(),
-	);
+	let view_clip = Rect::new(box_bounds.x() + TEXT_PADDING, box_bounds.y(), text_area_w, box_bounds.height());
 
 	let cursor_idx = ensure_char_boundary(display_text, cursor_pos);
 	let (cursor_offset, _) = canvas.measure_text(&display_text[..cursor_idx], font_size);
@@ -342,12 +297,7 @@ fn draw_spinbox_chrome(
 
 	if ctx.focused && editing {
 		let cursor_x = draw_x + cursor_offset;
-		let cursor_rect = Rect::new(
-			cursor_x,
-			box_bounds.y() + 8.0,
-			1.5,
-			(box_bounds.height() - 16.0).max(0.0),
-		);
+		let cursor_rect = Rect::new(cursor_x, box_bounds.y() + 8.0, 1.5, (box_bounds.height() - 16.0).max(0.0));
 		canvas.draw(RectShape::new(cursor_rect, monet[MonetRole::Primary]));
 	}
 
@@ -649,11 +599,7 @@ impl Widget for SpinBox {
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
-				if handled {
-					EventResponse::Handled
-				} else {
-					EventResponse::Ignored
-				}
+				if handled { EventResponse::Handled } else { EventResponse::Ignored }
 			}
 
 			InputEvent::PointerButton {
@@ -755,11 +701,7 @@ impl Widget for SpinBox {
 				EventResponse::Handled
 			}
 
-			InputEvent::Key {
-				key_name,
-				text,
-				pressed,
-			} => {
+			InputEvent::Key { key_name, text, pressed } => {
 				if !pressed {
 					return EventResponse::Ignored;
 				}
@@ -865,10 +807,7 @@ impl Widget for SpinBox {
 				}
 			}
 
-			InputEvent::ImeSetSelection {
-				start_utf16,
-				end_utf16,
-			} if self.editing => {
+			InputEvent::ImeSetSelection { start_utf16, end_utf16 } if self.editing => {
 				let start = utf16_to_utf8_offset(&self.buffer, *start_utf16);
 				let end = utf16_to_utf8_offset(&self.buffer, *end_utf16);
 				self.cursor_pos = end;
@@ -881,12 +820,7 @@ impl Widget for SpinBox {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"value" => self.set_value(value.expect_f64()?.round() as i64),
 			"min" => {
@@ -947,10 +881,7 @@ impl Widget for SpinBox {
 			return None;
 		}
 		let end = utf8_to_utf16_offset(&self.buffer, self.cursor_pos);
-		let start = self
-			.selection_start
-			.map(|s| utf8_to_utf16_offset(&self.buffer, s))
-			.unwrap_or(end);
+		let start = self.selection_start.map(|s| utf8_to_utf16_offset(&self.buffer, s)).unwrap_or(end);
 		Some(ImeState {
 			input_type: ImeInputType::Integer,
 			text: self.buffer.clone(),
@@ -968,9 +899,7 @@ pub struct SpinBoxBuilder {
 
 impl SpinBoxBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: SpinBox::default(),
-		}
+		Self { inner: SpinBox::default() }
 	}
 
 	pub fn value(mut self, value: i64) -> Self {
@@ -1169,12 +1098,7 @@ impl FloatSpinBox {
 		if self.focused && self.editing {
 			self.buffer.clone()
 		} else {
-			format!(
-				"{}{}{}",
-				self.prefix,
-				self.format_value(self.value),
-				self.suffix
-			)
+			format!("{}{}{}", self.prefix, self.format_value(self.value), self.suffix)
 		}
 	}
 
@@ -1196,11 +1120,7 @@ impl FloatSpinBox {
 	}
 
 	fn apply_step(&mut self, delta_steps: f64) -> bool {
-		let step = if self.step > 0.0 && self.step.is_finite() {
-			self.step
-		} else {
-			0.1
-		};
+		let step = if self.step > 0.0 && self.step.is_finite() { self.step } else { 0.1 };
 		let next = self.round_to_decimals((self.value + step * delta_steps).clamp(self.min, self.max));
 		if (next - self.value).abs() > f64::EPSILON {
 			self.value = next;
@@ -1345,11 +1265,7 @@ impl Widget for FloatSpinBox {
 					if self.scrub_active {
 						let rel_x = position.x - self.scrub_last_x;
 						self.scrub_last_x = position.x;
-						let step = if self.step > 0.0 && self.step.is_finite() {
-							self.step
-						} else {
-							0.1
-						};
+						let step = if self.step > 0.0 && self.step.is_finite() { self.step } else { 0.1 };
 						let finite_range = if self.min.is_finite() && self.max.is_finite() {
 							Some((self.max - self.min) / step)
 						} else {
@@ -1359,8 +1275,7 @@ impl Widget for FloatSpinBox {
 						let whole_steps = self.scrub_accum.trunc();
 						if whole_steps.abs() >= 1.0 {
 							self.scrub_accum -= whole_steps;
-							let next =
-								self.round_to_decimals((self.value + step * whole_steps).clamp(self.min, self.max));
+							let next = self.round_to_decimals((self.value + step * whole_steps).clamp(self.min, self.max));
 							if (next - self.value).abs() > f64::EPSILON {
 								self.value = next;
 								self.buffer = self.format_value(next);
@@ -1383,11 +1298,7 @@ impl Widget for FloatSpinBox {
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
-				if handled {
-					EventResponse::Handled
-				} else {
-					EventResponse::Ignored
-				}
+				if handled { EventResponse::Handled } else { EventResponse::Ignored }
 			}
 
 			InputEvent::PointerButton {
@@ -1489,11 +1400,7 @@ impl Widget for FloatSpinBox {
 				EventResponse::Handled
 			}
 
-			InputEvent::Key {
-				key_name,
-				text,
-				pressed,
-			} => {
+			InputEvent::Key { key_name, text, pressed } => {
 				if !pressed {
 					return EventResponse::Ignored;
 				}
@@ -1607,10 +1514,7 @@ impl Widget for FloatSpinBox {
 				}
 			}
 
-			InputEvent::ImeSetSelection {
-				start_utf16,
-				end_utf16,
-			} if self.editing => {
+			InputEvent::ImeSetSelection { start_utf16, end_utf16 } if self.editing => {
 				let start = utf16_to_utf8_offset(&self.buffer, *start_utf16);
 				let end = utf16_to_utf8_offset(&self.buffer, *end_utf16);
 				self.cursor_pos = end;
@@ -1623,12 +1527,7 @@ impl Widget for FloatSpinBox {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"value" => self.set_value(value.expect_f64()?),
 			"min" => {
@@ -1698,10 +1597,7 @@ impl Widget for FloatSpinBox {
 			return None;
 		}
 		let end = utf8_to_utf16_offset(&self.buffer, self.cursor_pos);
-		let start = self
-			.selection_start
-			.map(|s| utf8_to_utf16_offset(&self.buffer, s))
-			.unwrap_or(end);
+		let start = self.selection_start.map(|s| utf8_to_utf16_offset(&self.buffer, s)).unwrap_or(end);
 		Some(ImeState {
 			input_type: ImeInputType::Decimal,
 			text: self.buffer.clone(),

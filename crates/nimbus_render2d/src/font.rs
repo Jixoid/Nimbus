@@ -31,16 +31,12 @@ pub struct FontFace {
 
 impl FontFace {
 	pub fn new(font: fontdue::Font) -> Self {
-		Self {
-			inner: Arc::new(font),
-		}
+		Self { inner: Arc::new(font) }
 	}
 
 	pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
 		let font = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())?;
-		Ok(Self {
-			inner: Arc::new(font),
-		})
+		Ok(Self { inner: Arc::new(font) })
 	}
 
 	pub fn measure_text(&self, text: &str, size_px: f32) -> (f32, f32) {
@@ -87,12 +83,10 @@ impl FontManager {
 
 	pub fn default_font_face() -> &'static FontFace {
 		DEFAULT_FONT.get_or_init(|| {
-			let font = fontdue::Font::from_bytes(DEFAULT_FONT_BYTES, fontdue::FontSettings::default())
-				.expect("Failed to parse embedded default font");
+			let font =
+				fontdue::Font::from_bytes(DEFAULT_FONT_BYTES, fontdue::FontSettings::default()).expect("Failed to parse embedded default font");
 
-			FontFace {
-				inner: Arc::new(font),
-			}
+			FontFace { inner: Arc::new(font) }
 		})
 	}
 
@@ -108,11 +102,7 @@ impl FontManager {
 		id
 	}
 
-	pub fn load_from_bytes(
-		&mut self,
-		name: impl Into<String>,
-		bytes: &[u8],
-	) -> Result<FontId, &'static str> {
+	pub fn load_from_bytes(&mut self, name: impl Into<String>, bytes: &[u8]) -> Result<FontId, &'static str> {
 		let face = FontFace::from_bytes(bytes)?;
 		Ok(self.register(name, face))
 	}
@@ -131,13 +121,7 @@ impl FontManager {
 		{
 			return (id, face);
 		}
-		(
-			FontId::DEFAULT,
-			self
-				.fonts
-				.first()
-				.unwrap_or_else(|| Self::default_font_face()),
-		)
+		(FontId::DEFAULT, self.fonts.first().unwrap_or_else(|| Self::default_font_face()))
 	}
 }
 

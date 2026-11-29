@@ -73,21 +73,11 @@ pub struct Rect2D {
 
 impl Rect2D {
 	pub fn new(x: i32, y: i32, width: u32, height: u32) -> Self {
-		Self {
-			x,
-			y,
-			width,
-			height,
-		}
+		Self { x, y, width, height }
 	}
 
 	pub fn from_size(width: u32, height: u32) -> Self {
-		Self {
-			x: 0,
-			y: 0,
-			width,
-			height,
-		}
+		Self { x: 0, y: 0, width, height }
 	}
 }
 

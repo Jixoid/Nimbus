@@ -13,8 +13,8 @@
 use std::cell::{Cell, RefCell};
 
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyValue, Spring, Widget,
+	Animated, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	PropertyCtx, PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -67,14 +67,9 @@ impl Choice {
 	}
 
 	pub fn tab_rect(&self, bounds: Rect<f32>, index: usize) -> Option<Rect<f32>> {
-		self.local_tab_rect(bounds.height(), index).map(|r| {
-			Rect::new(
-				bounds.x() + r.x(),
-				bounds.y() + r.y(),
-				r.width(),
-				r.height(),
-			)
-		})
+		self
+			.local_tab_rect(bounds.height(), index)
+			.map(|r| Rect::new(bounds.x() + r.x(), bounds.y() + r.y(), r.width(), r.height()))
 	}
 
 	pub fn tab_at_x(&self, bounds: Rect<f32>, x: f32) -> Option<usize> {
@@ -116,8 +111,7 @@ impl Widget for Choice {
 
 		let track_radius = theme.radius.large.min(bounds.height() * 0.5);
 
-		canvas
-			.draw(RectShape::new(bounds, monet[MonetRole::SurfaceContainerHigh]).radius(track_radius));
+		canvas.draw(RectShape::new(bounds, monet[MonetRole::SurfaceContainerHigh]).radius(track_radius));
 
 		// Animate indicator pill sliding/morphing
 		let cur_local_pill = self.indicator.borrow().value();
@@ -161,34 +155,18 @@ impl Widget for Choice {
 			let text_y = bounds.y() + (bounds.height() - tab_h) * 0.5;
 			let pos = Vec2::new(x_off, text_y);
 			label_positions.push((pos, tab_w));
-			canvas.draw(TextShape::new(
-				tab,
-				font,
-				self.font_size,
-				pos,
-				monet[MonetRole::OnSurface],
-			));
+			canvas.draw(TextShape::new(tab, font, self.font_size, pos, monet[MonetRole::OnSurface]));
 			x_off += tab_w;
 		}
 
 		// 2. Draw sliding indicator pill on top, then mask OnPrimary labels inside the pill
 		if let Some(pill) = pill_rect {
-			canvas.draw(
-				RectShape::new(pill, monet[MonetRole::Primary])
-					.radius(pill_radius)
-					.noise(0.15),
-			);
+			canvas.draw(RectShape::new(pill, monet[MonetRole::Primary]).radius(pill_radius).noise(0.15));
 
 			canvas.push_clip(pill);
 			for (tab, &(pos, tab_w)) in self.tabs.iter().zip(&label_positions) {
 				if pos.x + tab_w >= pill.x() && pos.x <= pill.max.x {
-					canvas.draw(TextShape::new(
-						tab,
-						font,
-						self.font_size,
-						pos,
-						monet[MonetRole::OnPrimary],
-					));
+					canvas.draw(TextShape::new(tab, font, self.font_size, pos, monet[MonetRole::OnPrimary]));
 				}
 			}
 			canvas.pop_clip();
@@ -219,16 +197,9 @@ impl Widget for Choice {
 			} => {
 				if let Some(pressed) = self.pressed_tab.take() {
 					let bounds = self.last_bounds.get();
-					if bounds.contains_point(*position)
-						&& self.tab_at_x(bounds, position.x) == Some(pressed)
-						&& self.tab_id != pressed as i32
-					{
+					if bounds.contains_point(*position) && self.tab_at_x(bounds, position.x) == Some(pressed) && self.tab_id != pressed as i32 {
 						self.tab_id = pressed as i32;
-						let h = if bounds != Rect::ZERO {
-							bounds.height()
-						} else {
-							28.0
-						};
+						let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
 						if let Some(target_local) = self.local_tab_rect(h, pressed) {
 							let mut ind = self.indicator.borrow_mut();
 							if *ind.target() == Rect::ZERO {
@@ -271,12 +242,7 @@ impl Widget for Choice {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		name: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, name: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match name {
 			"tabs" => {
 				let arr = value.expect_array()?;
@@ -288,11 +254,7 @@ impl Widget for Choice {
 				}
 				self.tabs = list;
 				let bounds = self.last_bounds.get();
-				let h = if bounds != Rect::ZERO {
-					bounds.height()
-				} else {
-					28.0
-				};
+				let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
 				if let Some(target_local) = self.local_tab_rect(h, self.tab_id as usize) {
 					self.indicator.borrow_mut().snap_to(target_local);
 				}
@@ -302,11 +264,7 @@ impl Widget for Choice {
 				if self.tab_id != new_id {
 					self.tab_id = new_id;
 					let bounds = self.last_bounds.get();
-					let h = if bounds != Rect::ZERO {
-						bounds.height()
-					} else {
-						28.0
-					};
+					let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
 					if let Some(target_local) = self.local_tab_rect(h, new_id as usize) {
 						self.indicator.borrow_mut().snap_to(target_local);
 					}
@@ -346,9 +304,7 @@ pub struct ChoiceBuilder {
 
 impl ChoiceBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Choice::default(),
-		}
+		Self { inner: Choice::default() }
 	}
 
 	pub fn tabs<I, S>(mut self, tabs: I) -> Self

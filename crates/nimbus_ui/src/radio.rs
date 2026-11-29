@@ -14,8 +14,8 @@ use std::any;
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, Interpolate,
-	IntoMethod, LayoutCtx, MessageTarget, MethodCallback, PropertyCtx, PropertyValue, Widget,
+	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, Interpolate, IntoMethod, LayoutCtx, MessageTarget,
+	MethodCallback, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -115,10 +115,7 @@ impl Widget for Radio {
 				None => Font::new(fface, self.font_size),
 			};
 
-			let text_color = self
-				.color
-				.map(|c| c.get(monet))
-				.unwrap_or_else(|| monet[MonetRole::OnSurface]);
+			let text_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::OnSurface]);
 			canvas.draw(TextShape::new(
 				&self.label,
 				font,
@@ -134,9 +131,7 @@ impl Widget for Radio {
 			&& !self.checked
 		{
 			self.checked = true;
-			self
-				.progress
-				.set_target(1.0, Duration::from_millis(160), Easing::BackOut);
+			self.progress.set_target(1.0, Duration::from_millis(160), Easing::BackOut);
 			ctx.dispatch_message(
 				MessageTarget::Siblings,
 				"radio_selected",
@@ -162,9 +157,7 @@ impl Widget for Radio {
 
 			if matches && self.checked {
 				self.checked = false;
-				self
-					.progress
-					.set_target(0.0, Duration::from_millis(120), Easing::EaseIn);
+				self.progress.set_target(0.0, Duration::from_millis(120), Easing::EaseIn);
 				ctx.request_redraw();
 				if let Some(cb) = &mut self.on_changed {
 					cb.call1(self.checked);
@@ -176,12 +169,7 @@ impl Widget for Radio {
 		false
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"checked" => {
 				let b = value.expect_bool()?;
@@ -225,9 +213,7 @@ pub struct RadioBuilder {
 
 impl RadioBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Radio::default(),
-		}
+		Self { inner: Radio::default() }
 	}
 
 	pub fn text(mut self, text: impl Into<String>) -> Self {

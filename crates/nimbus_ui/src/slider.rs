@@ -14,8 +14,8 @@ use std::cell::Cell;
 
 use nimbus_core::event::{ButtonState, MouseButton};
 use nimbus_core::{
-	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, PropertyCtx, PropertyValue, Widget,
+	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue,
+	Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
@@ -130,10 +130,7 @@ impl Widget for Slider {
 		let right_w = (w - 1.0 - right_start).max(0.0);
 		if right_w > 0.0 {
 			let right_rect = Rect::new(bounds.x() + right_start, bounds.y() + 4.0, right_w, track_h);
-			canvas.draw(
-				RectShape::new(right_rect, monet[MonetRole::PrimaryOutline] * 0.5)
-					.radius4([inner_r, outer_r, outer_r, inner_r]),
-			);
+			canvas.draw(RectShape::new(right_rect, monet[MonetRole::PrimaryOutline] * 0.5).radius4([inner_r, outer_r, outer_r, inner_r]));
 		}
 	}
 
@@ -208,19 +205,10 @@ impl Widget for Slider {
 	}
 
 	fn cursor(&self) -> Cursor {
-		if self.is_dragging {
-			Cursor::EwResize
-		} else {
-			Cursor::Default
-		}
+		if self.is_dragging { Cursor::EwResize } else { Cursor::Default }
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"value" => self.value = value.expect_f32()?.clamp(self.min, self.max),
 			"min" => self.min = value.expect_f32()?,
@@ -259,9 +247,7 @@ pub struct SliderBuilder {
 
 impl SliderBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Slider::default(),
-		}
+		Self { inner: Slider::default() }
 	}
 
 	pub fn value(mut self, value: f32) -> Self {

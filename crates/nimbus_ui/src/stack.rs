@@ -10,9 +10,7 @@
 */
 
 
-use nimbus_core::{
-	Anchor, BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget,
-};
+use nimbus_core::{Anchor, BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget};
 use nimbus_math::{Color, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_theme::{DColor, MonetRole};
@@ -81,15 +79,12 @@ impl Widget for Stack {
 		// re-layout Fill-family children if stack size differed from available, then place all
 		for (child, anchor, size) in child_sizes {
 			let final_child_size = match anchor {
-				Anchor::Fill
-				| Anchor::TopFill
-				| Anchor::BottomFill
-				| Anchor::LeftFill
-				| Anchor::RightFill => ctx.layout_child(child, anchor.child_constraints(inner_size)),
+				Anchor::Fill | Anchor::TopFill | Anchor::BottomFill | Anchor::LeftFill | Anchor::RightFill => {
+					ctx.layout_child(child, anchor.child_constraints(inner_size))
+				}
 				_ => size,
 			};
-			let pos =
-				Vec2::new(self.padding, self.padding) + anchor.position(inner_size, final_child_size);
+			let pos = Vec2::new(self.padding, self.padding) + anchor.position(inner_size, final_child_size);
 			ctx.set_child_position(child, pos);
 		}
 
@@ -103,10 +98,7 @@ impl Widget for Stack {
 
 		let monet = &ctx.theme.monet;
 		let radius = self.corner_radius.unwrap_or(ctx.theme.radius.none);
-		let bg = self
-			.background
-			.map(|c| c.get(monet))
-			.unwrap_or(Color::TRANSPARENT);
+		let bg = self.background.map(|c| c.get(monet)).unwrap_or(Color::TRANSPARENT);
 
 		let mut shape = RectShape::new(ctx.bounds, bg).radius(radius);
 
@@ -119,22 +111,13 @@ impl Widget for Stack {
 		}
 
 		if self.shadow_blur > 0.0 {
-			shape = shape.shadow(
-				monet[MonetRole::Shadow],
-				Vec2::new(0.0, 4.0),
-				self.shadow_blur,
-			);
+			shape = shape.shadow(monet[MonetRole::Shadow], Vec2::new(0.0, 4.0), self.shadow_blur);
 		}
 
 		canvas.draw(shape);
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"paddings" => self.padding = value.expect_f32()?,
 			"corner_radius" => self.corner_radius = Some(value.expect_f32()?),
@@ -162,9 +145,7 @@ pub struct StackBuilder {
 
 impl StackBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Stack::default(),
-		}
+		Self { inner: Stack::default() }
 	}
 
 	pub fn padding(mut self, padding: f32) -> Self {

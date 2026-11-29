@@ -55,11 +55,7 @@ impl VkPipelineLayout {
 		}
 	}
 
-	pub fn create(
-		device: &ash::Device,
-		set_layout: Option<vk::DescriptorSetLayout>,
-		slots: &[PushConstantSlot],
-	) -> RhiResult<Self> {
+	pub fn create(device: &ash::Device, set_layout: Option<vk::DescriptorSetLayout>, slots: &[PushConstantSlot]) -> RhiResult<Self> {
 		let mut ranges = Vec::with_capacity(slots.len());
 		let mut offset: u32 = 0;
 

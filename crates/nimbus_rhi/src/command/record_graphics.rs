@@ -15,15 +15,7 @@ use crate::{Buffer, IndexType, PipelineGraphics, ShaderStage};
 
 pub trait RecordGraphics {
 	// Viewport & Scissor
-	fn set_viewport(
-		&mut self,
-		x: f32,
-		y: f32,
-		width: f32,
-		height: f32,
-		min_depth: f32,
-		max_depth: f32,
-	);
+	fn set_viewport(&mut self, x: f32, y: f32, width: f32, height: f32, min_depth: f32, max_depth: f32);
 	fn set_scissor(&mut self, x: i32, y: i32, width: u32, height: u32);
 
 	fn set_viewport_and_scissor(&mut self, width: u32, height: u32) {
@@ -50,21 +42,8 @@ pub trait RecordGraphics {
 	fn bind_index_buffer(&mut self, buffer: &dyn Buffer, offset: u64, index_type: IndexType);
 
 	// Draw
-	fn draw(
-		&mut self,
-		vertex_count: u32,
-		instance_count: u32,
-		first_vertex: u32,
-		first_instance: u32,
-	);
-	fn draw_indexed(
-		&mut self,
-		index_count: u32,
-		instance_count: u32,
-		first_index: u32,
-		vertex_offset: i32,
-		first_instance: u32,
-	);
+	fn draw(&mut self, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32);
+	fn draw_indexed(&mut self, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32);
 }
 
 impl dyn RecordGraphics + '_ {

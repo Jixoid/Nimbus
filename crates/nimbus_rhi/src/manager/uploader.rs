@@ -30,11 +30,7 @@ pub struct UploadBufferBuilder<'a> {
 
 impl<'a> UploadBufferBuilder<'a> {
 	pub fn new(dest: &'a mut dyn Buffer, src: &'a [u8]) -> Self {
-		Self {
-			dest,
-			time: None,
-			src,
-		}
+		Self { dest, time: None, src }
 	}
 
 	pub fn upload(self, uploader: &dyn Uploader) {
@@ -59,11 +55,7 @@ pub struct UploadImage2Builder<'a> {
 
 impl<'a> UploadImage2Builder<'a> {
 	pub fn new(dest: &'a mut dyn Image2, src: &'a [u8]) -> Self {
-		Self {
-			dest,
-			time: None,
-			src,
-		}
+		Self { dest, time: None, src }
 	}
 
 	pub fn upload(self, uploader: &dyn Uploader) {

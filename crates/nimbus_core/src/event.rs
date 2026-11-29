@@ -160,11 +160,7 @@ pub struct EventCtx<'a> {
 }
 
 impl<'a> EventCtx<'a> {
-	pub fn new(
-		node_id: ObjectID,
-		redraw_requested: &'a mut bool,
-		layout_requested: &'a mut bool,
-	) -> Self {
+	pub fn new(node_id: ObjectID, redraw_requested: &'a mut bool, layout_requested: &'a mut bool) -> Self {
 		Self {
 			node_id,
 			redraw_requested,
@@ -208,12 +204,7 @@ impl<'a> EventCtx<'a> {
 		self.task_queue.push(task);
 	}
 
-	pub fn dispatch_message(
-		&mut self,
-		target: MessageTarget,
-		name: impl Into<String>,
-		payload: PropertyValue,
-	) {
+	pub fn dispatch_message(&mut self, target: MessageTarget, name: impl Into<String>, payload: PropertyValue) {
 		self.messages.push(Message {
 			sender: self.node_id,
 			target,

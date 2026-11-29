@@ -13,10 +13,7 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use nimbus_core::{
-	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent,
-	LayoutCtx, ObjectID, UiTree, Widget,
-};
+use nimbus_core::{Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, LayoutCtx, ObjectID, UiTree, Widget};
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
 use nimbus_theme::MonetRole;
@@ -121,11 +118,11 @@ impl Toast {
 
 	pub fn push(tree: &mut UiTree, toast: Toast) -> ObjectID {
 		let position = toast.position;
-		let existing_host = tree.roots.iter().copied().find(|&root_id| {
-			tree
-				.get_widget::<ToastHost>(root_id)
-				.is_some_and(|h| h.position == position)
-		});
+		let existing_host = tree
+			.roots
+			.iter()
+			.copied()
+			.find(|&root_id| tree.get_widget::<ToastHost>(root_id).is_some_and(|h| h.position == position));
 
 		let host_id = if let Some(id) = existing_host {
 			id
@@ -153,9 +150,7 @@ pub struct ToastBuilder {
 
 impl ToastBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Toast::default(),
-		}
+		Self { inner: Toast::default() }
 	}
 
 	pub fn title(mut self, title: impl Into<String>) -> Self {
@@ -232,11 +227,7 @@ struct ToastEntry {
 impl ToastEntry {
 	fn new(toast: Toast) -> Self {
 		let mut progress = Animated::new(0.0);
-		progress.set_target(
-			1.0,
-			Duration::from_millis(200),
-			Easing::EmphasizedDecelerate,
-		);
+		progress.set_target(1.0, Duration::from_millis(200), Easing::EmphasizedDecelerate);
 		Self {
 			toast,
 			progress,
@@ -254,43 +245,15 @@ impl ToastEntry {
 	}
 }
 
-fn draw_close_x(
-	canvas: &mut Canvas2D,
-	center: Vec2<f32>,
-	half_extent: f32,
-	thickness: f32,
-	color: Color,
-) {
+fn draw_close_x(canvas: &mut Canvas2D, center: Vec2<f32>, half_extent: f32, thickness: f32, color: Color) {
 	let steps = 10usize;
 	let r = thickness * 0.5;
 	for i in 0..=steps {
 		let t = (i as f32 / steps as f32) * 2.0 - 1.0;
 		let offset = t * half_extent;
 
-		canvas.draw(
-			RectShape::new(
-				Rect::new(
-					center.x + offset - r,
-					center.y + offset - r,
-					thickness,
-					thickness,
-				),
-				color,
-			)
-			.radius(r),
-		);
-		canvas.draw(
-			RectShape::new(
-				Rect::new(
-					center.x + offset - r,
-					center.y - offset - r,
-					thickness,
-					thickness,
-				),
-				color,
-			)
-			.radius(r),
-		);
+		canvas.draw(RectShape::new(Rect::new(center.x + offset - r, center.y + offset - r, thickness, thickness), color).radius(r));
+		canvas.draw(RectShape::new(Rect::new(center.x + offset - r, center.y - offset - r, thickness, thickness), color).radius(r));
 	}
 }
 
@@ -323,9 +286,7 @@ impl ToastHost {
 			for entry in self.entries.iter_mut().take(excess) {
 				if !entry.dismissing.get() {
 					entry.dismissing.set(true);
-					entry
-						.progress
-						.set_target(0.0, Duration::from_millis(160), Easing::Accelerate);
+					entry.progress.set_target(0.0, Duration::from_millis(160), Easing::Accelerate);
 				}
 			}
 		}
@@ -387,15 +348,13 @@ impl Widget for ToastHost {
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		for entry in &mut self.entries {
 			if entry.dismissing.get() && *entry.progress.target() > 0.01 {
-				entry
-					.progress
-					.set_target(0.0, Duration::from_millis(180), Easing::Accelerate);
+				entry.progress.set_target(0.0, Duration::from_millis(180), Easing::Accelerate);
 			}
 		}
 
-		self.entries.retain(|e| {
-			!(e.dismissing.get() && !e.progress.is_animating() && e.progress.value() <= 0.001)
-		});
+		self
+			.entries
+			.retain(|e| !(e.dismissing.get() && !e.progress.is_animating() && e.progress.value() <= 0.001));
 
 		if self.entries.is_empty() {
 			self.hovered_index = None;
@@ -407,22 +366,15 @@ impl Widget for ToastHost {
 		let mut total_h = 0.0f32;
 
 		for (i, entry) in self.entries.iter_mut().enumerate() {
-			let (_, msg_h) = ctx.measure_text_with_font(
-				&entry.toast.message,
-				entry.toast.font,
-				entry.toast.font_size,
-			);
+			let (_, msg_h) = ctx.measure_text_with_font(&entry.toast.message, entry.toast.font, entry.toast.font_size);
 			let title_h = if let Some(title) = &entry.toast.title {
-				let (_, th) =
-					ctx.measure_text_with_font(title, entry.toast.font, entry.toast.font_size + 1.0);
+				let (_, th) = ctx.measure_text_with_font(title, entry.toast.font, entry.toast.font_size + 1.0);
 				th + 4.0
 			} else {
 				0.0
 			};
 
-			let h = (TOAST_PADDING_Y * 2.0 + title_h + msg_h + 4.0)
-				.max(48.0)
-				.ceil();
+			let h = (TOAST_PADDING_Y * 2.0 + title_h + msg_h + 4.0).max(48.0).ceil();
 			entry.card_height = h;
 			max_w = max_w.max(entry.toast.width);
 			if i > 0 {
@@ -450,10 +402,7 @@ impl Widget for ToastHost {
 		let mut needs_layout = false;
 
 		for (i, (entry, base_card)) in self.entries.iter().zip(rects.iter()).enumerate() {
-			let dt = now
-				.duration_since(entry.last_tick.get())
-				.as_secs_f32()
-				.min(0.1);
+			let dt = now.duration_since(entry.last_tick.get()).as_secs_f32().min(0.1);
 			entry.last_tick.set(now);
 
 			let is_hovered = self.hovered_index == Some(i);
@@ -521,12 +470,7 @@ impl Widget for ToastHost {
 			// Left severity accent bar
 			let mut bar_col = accent;
 			bar_col.a *= t;
-			let bar_rect = Rect::new(
-				card.x() + 6.0,
-				card.y() + 8.0,
-				3.5,
-				(card.height() - 16.0).max(0.0),
-			);
+			let bar_rect = Rect::new(card.x() + 6.0, card.y() + 8.0, 3.5, (card.height() - 16.0).max(0.0));
 			canvas.draw(RectShape::new(bar_rect, bar_col).radius(2.0));
 
 			// Countdown progress line along bottom edge
@@ -536,23 +480,13 @@ impl Widget for ToastHost {
 					let prog_w = (card.width() - 24.0).max(0.0) * remaining;
 					let mut prog_col = accent;
 					prog_col.a *= 0.65 * t;
-					canvas.draw(
-						RectShape::new(
-							Rect::new(card.x() + 12.0, card.max.y - 3.0, prog_w, 2.0),
-							prog_col,
-						)
-						.radius(1.0),
-					);
+					canvas.draw(RectShape::new(Rect::new(card.x() + 12.0, card.max.y - 3.0, prog_w, 2.0), prog_col).radius(1.0));
 				}
 			}
 
 			// Text area
 			let text_x = card.x() + 18.0;
-			let right_pad = if entry.toast.closable {
-				34.0
-			} else {
-				TOAST_PADDING_X
-			};
+			let right_pad = if entry.toast.closable { 34.0 } else { TOAST_PADDING_X };
 			let text_w = (card.width() - 18.0 - right_pad).max(0.0);
 			let text_clip = Rect::new(text_x, card.y(), text_w, card.height());
 
@@ -568,13 +502,7 @@ impl Widget for ToastHost {
 				let mut title_col = monet[MonetRole::OnSurface];
 				title_col.a *= t;
 				let (_, th) = canvas.measure_text(title, title_size);
-				canvas.draw(TextShape::new(
-					title,
-					title_font,
-					title_size,
-					Vec2::new(text_x, text_y),
-					title_col,
-				));
+				canvas.draw(TextShape::new(title, title_font, title_size, Vec2::new(text_x, text_y), title_col));
 				text_y += th + 4.0;
 			}
 
@@ -668,11 +596,9 @@ impl Widget for ToastHost {
 					if card.contains_point(*position) {
 						if self.entries[i].toast.closable {
 							self.entries[i].dismissing.set(true);
-							self.entries[i].progress.set_target(
-								0.0,
-								Duration::from_millis(160),
-								Easing::Accelerate,
-							);
+							self.entries[i]
+								.progress
+								.set_target(0.0, Duration::from_millis(160), Easing::Accelerate);
 							ctx.request_layout();
 							ctx.request_redraw();
 						}

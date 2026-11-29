@@ -15,9 +15,8 @@ use std::f32::consts::TAU;
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, Cursor, DrawCtx, Easing, EventCtx, EventResponse,
-	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError,
-	PropertyValue, Widget,
+	Animated, BoxConstraints, ButtonState, Cursor, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Plane, Quat, Rad, Rect, Transform, Vec2, Vec3};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
@@ -168,11 +167,9 @@ impl TransformGizmo {
 	}
 
 	pub fn animate_camera(&mut self, camera: GizmoCamera) {
-		self.camera_anim.set_target(
-			camera,
-			Duration::from_millis(280),
-			Easing::EmphasizedDecelerate,
-		);
+		self
+			.camera_anim
+			.set_target(camera, Duration::from_millis(280), Easing::EmphasizedDecelerate);
 	}
 
 	pub fn animate_camera_with(&mut self, camera: GizmoCamera, duration: Duration, easing: Easing) {
@@ -200,23 +197,14 @@ impl TransformGizmo {
 	}
 
 	fn snap_val(val: f32, step: f32, enabled: bool) -> f32 {
-		if enabled && step > 1e-5 {
-			(val / step).round() * step
-		} else {
-			val
-		}
+		if enabled && step > 1e-5 { (val / step).round() * step } else { val }
 	}
 
 	fn handle_color(&self, handle: GizmoHandle, base: Color) -> Color {
 		if self.drag.is_some_and(|d| d.handle == handle) {
 			COLOR_ACTIVE
 		} else if self.hovered == Some(handle) {
-			Color::new(
-				(base.r + 0.25).min(1.0),
-				(base.g + 0.25).min(1.0),
-				(base.b + 0.25).min(1.0),
-				1.0,
-			)
+			Color::new((base.r + 0.25).min(1.0), (base.g + 0.25).min(1.0), (base.b + 0.25).min(1.0), 1.0)
 		} else {
 			base
 		}
@@ -336,13 +324,7 @@ impl TransformGizmo {
 		}
 	}
 
-	fn draw_translate(
-		&self,
-		canvas: &mut Canvas2D,
-		bounds: Rect<f32>,
-		origin: Vec3<f32>,
-		world_len: f32,
-	) {
+	fn draw_translate(&self, canvas: &mut Canvas2D, bounds: Rect<f32>, origin: Vec3<f32>, world_len: f32) {
 		let Some((origin_2d, _)) = self.camera().project(origin, bounds) else {
 			return;
 		};
@@ -395,36 +377,18 @@ impl TransformGizmo {
 				let py = ux;
 				let head_len = 11.0;
 				let head_w = 5.0;
-				let left = Vec2::new(
-					tip_2d.x - ux * head_len + px * head_w,
-					tip_2d.y - uy * head_len + py * head_w,
-				);
-				let right = Vec2::new(
-					tip_2d.x - ux * head_len - px * head_w,
-					tip_2d.y - uy * head_len - py * head_w,
-				);
+				let left = Vec2::new(tip_2d.x - ux * head_len + px * head_w, tip_2d.y - uy * head_len + py * head_w);
+				let right = Vec2::new(tip_2d.x - ux * head_len - px * head_w, tip_2d.y - uy * head_len - py * head_w);
 				canvas.draw(CurveShape::line(left, tip_2d, thickness, col));
 				canvas.draw(CurveShape::line(right, tip_2d, thickness, col));
 				canvas.draw(CurveShape::line(left, right, thickness * 0.85, col));
 			}
 		}
 
-		canvas.draw(
-			RectShape::new(
-				Rect::new(origin_2d.x - 4.0, origin_2d.y - 4.0, 8.0, 8.0),
-				COLOR_UNIFORM,
-			)
-			.radius(4.0),
-		);
+		canvas.draw(RectShape::new(Rect::new(origin_2d.x - 4.0, origin_2d.y - 4.0, 8.0, 8.0), COLOR_UNIFORM).radius(4.0));
 	}
 
-	fn draw_rotate(
-		&self,
-		canvas: &mut Canvas2D,
-		bounds: Rect<f32>,
-		origin: Vec3<f32>,
-		world_len: f32,
-	) {
+	fn draw_rotate(&self, canvas: &mut Canvas2D, bounds: Rect<f32>, origin: Vec3<f32>, world_len: f32) {
 		let Some((origin_2d, _)) = self.camera().project(origin, bounds) else {
 			return;
 		};
@@ -472,12 +436,7 @@ impl TransformGizmo {
 				None => Font::new(fface, 13.0),
 			};
 			let (tw, th) = canvas.measure_text(&label, 13.0);
-			let pill = Rect::new(
-				origin_2d.x - tw * 0.5 - 8.0,
-				origin_2d.y - th * 0.5 - 4.0,
-				tw + 16.0,
-				th + 8.0,
-			);
+			let pill = Rect::new(origin_2d.x - tw * 0.5 - 8.0, origin_2d.y - th * 0.5 - 4.0, tw + 16.0, th + 8.0);
 			canvas.draw(
 				RectShape::new(pill, Color::new(0.10, 0.10, 0.14, 0.88))
 					.radius(6.0)
@@ -493,13 +452,7 @@ impl TransformGizmo {
 		}
 	}
 
-	fn draw_scale(
-		&self,
-		canvas: &mut Canvas2D,
-		bounds: Rect<f32>,
-		origin: Vec3<f32>,
-		world_len: f32,
-	) {
+	fn draw_scale(&self, canvas: &mut Canvas2D, bounds: Rect<f32>, origin: Vec3<f32>, world_len: f32) {
 		let Some((origin_2d, _)) = self.camera().project(origin, bounds) else {
 			return;
 		};
@@ -525,13 +478,7 @@ impl TransformGizmo {
 			let box_s = if is_lit { 11.0 } else { 9.0 };
 
 			canvas.draw(CurveShape::line(origin_2d, tip_2d, thickness, col));
-			canvas.draw(
-				RectShape::new(
-					Rect::new(tip_2d.x - box_s * 0.5, tip_2d.y - box_s * 0.5, box_s, box_s),
-					col,
-				)
-				.radius(2.0),
-			);
+			canvas.draw(RectShape::new(Rect::new(tip_2d.x - box_s * 0.5, tip_2d.y - box_s * 0.5, box_s, box_s), col).radius(2.0));
 		}
 
 		let uni_col = self.handle_color(GizmoHandle::Uniform, COLOR_UNIFORM);
@@ -609,16 +556,9 @@ impl Widget for TransformGizmo {
 					match self.mode {
 						GizmoMode::Translate => match drag.handle {
 							GizmoHandle::AxisX | GizmoHandle::AxisY | GizmoHandle::AxisZ => {
-								if let Some(t) =
-									closest_axis_param(&ray, drag.start_transform.translation, drag.axis_dir)
-								{
-									let delta = Self::snap_val(
-										t - drag.start_axis_param,
-										self.snap.translate,
-										self.snap.enabled,
-									);
-									self.transform.translation =
-										drag.start_transform.translation + drag.axis_dir * delta;
+								if let Some(t) = closest_axis_param(&ray, drag.start_transform.translation, drag.axis_dir) {
+									let delta = Self::snap_val(t - drag.start_axis_param, self.snap.translate, self.snap.enabled);
+									self.transform.translation = drag.start_transform.translation + drag.axis_dir * delta;
 									self.emit_changed();
 								}
 							}
@@ -628,11 +568,7 @@ impl Widget for TransformGizmo {
 									let mut diff = hit - drag.start_plane_hit;
 									if self.snap.enabled && self.snap.translate > 1e-5 {
 										let s = self.snap.translate;
-										diff = Vec3::new(
-											(diff.x / s).round() * s,
-											(diff.y / s).round() * s,
-											(diff.z / s).round() * s,
-										);
+										diff = Vec3::new((diff.x / s).round() * s, (diff.y / s).round() * s, (diff.z / s).round() * s);
 									}
 									self.transform.translation = drag.start_transform.translation + diff;
 									self.emit_changed();
@@ -642,10 +578,7 @@ impl Widget for TransformGizmo {
 						},
 
 						GizmoMode::Rotate => {
-							if let Some((origin_2d, _)) = self
-								.camera()
-								.project(drag.start_transform.translation, bounds)
-							{
+							if let Some((origin_2d, _)) = self.camera().project(drag.start_transform.translation, bounds) {
 								let cur_ang = (position.y - origin_2d.y).atan2(position.x - origin_2d.x);
 								let mut delta = cur_ang - drag.start_angle;
 								if delta > std::f32::consts::PI {
@@ -681,11 +614,7 @@ impl Widget for TransformGizmo {
 								GizmoHandle::AxisY => s.y = (s.y * factor).max(0.01),
 								GizmoHandle::AxisZ => s.z = (s.z * factor).max(0.01),
 								GizmoHandle::Uniform => {
-									s = Vec3::new(
-										(s.x * factor).max(0.01),
-										(s.y * factor).max(0.01),
-										(s.z * factor).max(0.01),
-									);
+									s = Vec3::new((s.x * factor).max(0.01), (s.y * factor).max(0.01), (s.z * factor).max(0.01));
 								}
 								_ => {}
 							}
@@ -741,8 +670,7 @@ impl Widget for TransformGizmo {
 				};
 				let plane = Plane::from_point_normal(self.transform.translation, plane_normal);
 				let ray = self.camera().screen_ray(*position, bounds);
-				let start_axis_param =
-					closest_axis_param(&ray, self.transform.translation, axis_dir).unwrap_or(0.0);
+				let start_axis_param = closest_axis_param(&ray, self.transform.translation, axis_dir).unwrap_or(0.0);
 				let start_plane_hit = ray
 					.intersects_plane(&plane)
 					.map(|t| ray.point_at(t))
@@ -798,12 +726,7 @@ impl Widget for TransformGizmo {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"mode" => {
 				let s = value.expect_str()?;

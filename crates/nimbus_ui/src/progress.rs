@@ -13,9 +13,7 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, LayoutCtx, PropertyCtx, PropertyValue, Widget,
-};
+use nimbus_core::{Animated, BoxConstraints, DrawCtx, Easing, LayoutCtx, PropertyCtx, PropertyValue, Widget};
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
@@ -77,11 +75,10 @@ impl ProgressBar {
 	fn update_animation(&mut self) {
 		let target = self.ratio();
 		if self.has_drawn.get() {
-			self.anim_progress.borrow_mut().set_target(
-				target,
-				Duration::from_millis(200),
-				Easing::EmphasizedDecelerate,
-			);
+			self
+				.anim_progress
+				.borrow_mut()
+				.set_target(target, Duration::from_millis(200), Easing::EmphasizedDecelerate);
 		} else {
 			self.anim_progress.borrow_mut().snap_to(target);
 		}
@@ -127,10 +124,7 @@ impl Widget for ProgressBar {
 
 		// Fill
 		let fill_width = (bounds.width() * cur_ratio).clamp(0.0, bounds.width());
-		let fill_color = self
-			.color
-			.map(|c| c.get(monet))
-			.unwrap_or_else(|| monet[MonetRole::Primary]);
+		let fill_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::Primary]);
 
 		if fill_width > 0.5 {
 			let is_full = fill_width >= bounds.width() - 0.5;
@@ -138,9 +132,7 @@ impl Widget for ProgressBar {
 			let inner_rad = ctx.theme.radius.xsmall.min(radius);
 
 			let shape = if is_full {
-				RectShape::new(fill_rect, fill_color)
-					.radius(radius)
-					.noise(0.15)
+				RectShape::new(fill_rect, fill_color).radius(radius).noise(0.15)
 			} else {
 				let left_rad = radius.min(fill_width * 0.5);
 				let right_rad = inner_rad.min(fill_width * 0.5);
@@ -171,22 +163,11 @@ impl Widget for ProgressBar {
 			let ty = bounds.center().y - th * 0.5;
 
 			let text_color = monet[MonetRole::OnSurface];
-			canvas.draw(TextShape::new(
-				&t,
-				font,
-				self.font_size,
-				Vec2::new(tx, ty),
-				text_color,
-			));
+			canvas.draw(TextShape::new(&t, font, self.font_size, Vec2::new(tx, ty), text_color));
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"value" => {
 				self.value = value.expect_f32()?;

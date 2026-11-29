@@ -31,17 +31,12 @@ pub struct RenderPassKey {
 }
 
 impl RenderPassKey {
-	pub fn for_pipeline(
-		color_format: vk::Format,
-		depth_format: vk::Format,
-		samples: vk::SampleCountFlags,
-	) -> Self {
+	pub fn for_pipeline(color_format: vk::Format, depth_format: vk::Format, samples: vk::SampleCountFlags) -> Self {
 		Self {
 			color_format,
 			depth_format,
 			samples,
-			has_color_resolve: samples != vk::SampleCountFlags::TYPE_1
-				&& color_format != vk::Format::UNDEFINED,
+			has_color_resolve: samples != vk::SampleCountFlags::TYPE_1 && color_format != vk::Format::UNDEFINED,
 			depth_store: color_format == vk::Format::UNDEFINED,
 			clear: true,
 		}
@@ -60,8 +55,7 @@ impl RenderPassKey {
 			to_vk_format(target.depth_format)
 		};
 		let has_depth_resolve = target.resolve_depth_view != vk::ImageView::null();
-		let depth_store = is_depth_only
-			|| (!has_depth_resolve && target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+		let depth_store = is_depth_only || (!has_depth_resolve && target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
 
 		Self {
 			color_format,
@@ -102,11 +96,7 @@ impl RenderPassCache {
 		Self::default()
 	}
 
-	pub fn get_or_create_render_pass(
-		&self,
-		device: &ash::Device,
-		key: RenderPassKey,
-	) -> RhiResult<vk::RenderPass> {
+	pub fn get_or_create_render_pass(&self, device: &ash::Device, key: RenderPassKey) -> RhiResult<vk::RenderPass> {
 		let mut guard = self.inner.lock().unwrap();
 		if let Some(&rp) = guard.render_passes.get(&key) {
 			return Ok(rp);
@@ -210,9 +200,7 @@ impl RenderPassCache {
 		}
 
 		let subpasses = [subpass];
-		let rp_info = vk::RenderPassCreateInfo::default()
-			.attachments(&attachments)
-			.subpasses(&subpasses);
+		let rp_info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses);
 
 		let rp = unsafe {
 			device
@@ -224,11 +212,7 @@ impl RenderPassCache {
 		Ok(rp)
 	}
 
-	pub fn get_or_create_framebuffer(
-		&self,
-		device: &ash::Device,
-		key: FramebufferKey,
-	) -> RhiResult<vk::Framebuffer> {
+	pub fn get_or_create_framebuffer(&self, device: &ash::Device, key: FramebufferKey) -> RhiResult<vk::Framebuffer> {
 		let mut guard = self.inner.lock().unwrap();
 		if let Some(&fb) = guard.framebuffers.get(&key) {
 			return Ok(fb);

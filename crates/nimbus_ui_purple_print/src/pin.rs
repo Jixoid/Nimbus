@@ -161,23 +161,11 @@ pub enum WireState {
 }
 
 
-pub(crate) fn draw_line_segment(
-	canvas: &mut Canvas2D,
-	p0: Vec2<f32>,
-	p1: Vec2<f32>,
-	thickness: f32,
-	color: Color,
-) {
+pub(crate) fn draw_line_segment(canvas: &mut Canvas2D, p0: Vec2<f32>, p1: Vec2<f32>, thickness: f32, color: Color) {
 	canvas.draw(CurveShape::line(p0, p1, thickness, color));
 }
 
-pub(crate) fn draw_pin_icon(
-	canvas: &mut Canvas2D,
-	center: Vec2<f32>,
-	kind: NodeBindKind,
-	color: Color,
-	connected: bool,
-) {
+pub(crate) fn draw_pin_icon(canvas: &mut Canvas2D, center: Vec2<f32>, kind: NodeBindKind, color: Color, connected: bool) {
 	let stroke = 1.8;
 	match kind {
 		NodeBindKind::Flow => {
@@ -196,12 +184,7 @@ pub(crate) fn draw_pin_icon(
 					let right_x = center.x + 1.0 + (1.0 - dy.abs() / 6.0) * 4.8;
 					let left_x = center.x - 5.0;
 					canvas.draw(RectShape::new(
-						Rect::new(
-							left_x,
-							center.y + dy - 0.6,
-							(right_x - left_x).max(0.0),
-							1.3,
-						),
+						Rect::new(left_x, center.y + dy - 0.6, (right_x - left_x).max(0.0), 1.3),
 						color,
 					));
 				}
@@ -219,11 +202,7 @@ pub(crate) fn draw_pin_icon(
 			if connected {
 				canvas.draw(RectShape::new(rect, color).radius(d * 0.5));
 			} else {
-				canvas.draw(
-					RectShape::new(rect, Color::TRANSPARENT)
-						.radius(d * 0.5)
-						.border(color, stroke),
-				);
+				canvas.draw(RectShape::new(rect, Color::TRANSPARENT).radius(d * 0.5).border(color, stroke));
 			}
 		}
 
@@ -233,11 +212,7 @@ pub(crate) fn draw_pin_icon(
 			if connected {
 				canvas.draw(RectShape::new(rect, color).radius(2.5));
 			} else {
-				canvas.draw(
-					RectShape::new(rect, Color::TRANSPARENT)
-						.radius(2.5)
-						.border(color, stroke),
-				);
+				canvas.draw(RectShape::new(rect, Color::TRANSPARENT).radius(2.5).border(color, stroke));
 			}
 		}
 
@@ -269,26 +244,14 @@ pub(crate) fn draw_pin_icon(
 			let r = dot * 0.5;
 			for gy in [-4.5f32, 0.0, 4.5] {
 				for gx in [-4.5f32, 0.0, 4.5] {
-					canvas.draw(
-						RectShape::new(
-							Rect::new(center.x + gx - r, center.y + gy - r, dot, dot),
-							color,
-						)
-						.radius(r),
-					);
+					canvas.draw(RectShape::new(Rect::new(center.x + gx - r, center.y + gy - r, dot, dot), color).radius(r));
 				}
 			}
 		}
 	}
 }
 
-pub(crate) fn draw_bezier_wire(
-	canvas: &mut Canvas2D,
-	start: Vec2<f32>,
-	end: Vec2<f32>,
-	thickness: f32,
-	color: Color,
-) {
+pub(crate) fn draw_bezier_wire(canvas: &mut Canvas2D, start: Vec2<f32>, end: Vec2<f32>, thickness: f32, color: Color) {
 	let dx = (end.x - start.x).abs();
 	let tangent = (dx * 0.5).clamp(40.0, 240.0);
 

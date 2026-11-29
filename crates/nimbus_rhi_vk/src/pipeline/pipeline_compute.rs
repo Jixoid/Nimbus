@@ -49,11 +49,7 @@ unsafe impl Send for VkPipelineCompute {}
 unsafe impl Sync for VkPipelineCompute {}
 
 impl VkPipelineCompute {
-	pub fn create(
-		device: &ash::Device,
-		descriptor_set: Option<vk::DescriptorSet>,
-		desc: PipelineComputeBuilder<'_>,
-	) -> RhiResult<Self> {
+	pub fn create(device: &ash::Device, descriptor_set: Option<vk::DescriptorSet>, desc: PipelineComputeBuilder<'_>) -> RhiResult<Self> {
 		let layout = desc
 			.layout
 			.as_any()
@@ -67,23 +63,18 @@ impl VkPipelineCompute {
 			.downcast_ref::<VkShader>()
 			.ok_or_else(|| RhiError::PipelineCreation("Invalid Shader backend type".into()))?;
 
-		let entry_point =
-			CString::new(shader.entry()).unwrap_or_else(|_| CString::new("main").unwrap());
+		let entry_point = CString::new(shader.entry()).unwrap_or_else(|_| CString::new("main").unwrap());
 		let stage_info = vk::PipelineShaderStageCreateInfo::default()
 			.stage(vk::ShaderStageFlags::COMPUTE)
 			.module(shader.handle())
 			.name(&entry_point);
 
-		let pipeline_info = vk::ComputePipelineCreateInfo::default()
-			.stage(stage_info)
-			.layout(layout.handle());
+		let pipeline_info = vk::ComputePipelineCreateInfo::default().stage(stage_info).layout(layout.handle());
 
 		let pipelines = unsafe {
 			device
 				.create_compute_pipelines(vk::PipelineCache::null(), &[pipeline_info], None)
-				.map_err(|(_, e)| {
-					RhiError::PipelineCreation(format!("Failed to create compute pipeline: {e}"))
-				})?
+				.map_err(|(_, e)| RhiError::PipelineCreation(format!("Failed to create compute pipeline: {e}")))?
 		};
 
 		Ok(Self {

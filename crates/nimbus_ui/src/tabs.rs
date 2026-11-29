@@ -13,8 +13,8 @@
 use std::cell::{Cell, RefCell};
 
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyValue, Spring, Widget,
+	Animated, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	PropertyCtx, PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -71,14 +71,9 @@ impl Tabs {
 	}
 
 	pub fn tab_rect(&self, bounds: Rect<f32>, index: usize) -> Option<Rect<f32>> {
-		self.local_tab_rect(bounds.height(), index).map(|r| {
-			Rect::new(
-				bounds.x() + r.x(),
-				bounds.y() + r.y(),
-				r.width(),
-				r.height(),
-			)
-		})
+		self
+			.local_tab_rect(bounds.height(), index)
+			.map(|r| Rect::new(bounds.x() + r.x(), bounds.y() + r.y(), r.width(), r.height()))
 	}
 
 	pub fn set_tab(&mut self, index: usize, event: bool, animate: bool) {
@@ -88,11 +83,7 @@ impl Tabs {
 		if self.tab_id != index as i32 {
 			self.tab_id = index as i32;
 			let bounds = self.last_bounds.get();
-			let h = if bounds != Rect::ZERO {
-				bounds.height()
-			} else {
-				32.0
-			};
+			let h = if bounds != Rect::ZERO { bounds.height() } else { 32.0 };
 
 			if let Some(target_local) = self.local_tab_rect(h, index) {
 				let mut ind = self.indicator.borrow_mut();
@@ -188,35 +179,19 @@ impl Widget for Tabs {
 			let text_y = bounds.y() + (bounds.height() - tab_h) * 0.5;
 			let pos = Vec2::new(x_off, text_y);
 			label_positions.push((pos, tab_w));
-			canvas.draw(TextShape::new(
-				tab,
-				font,
-				self.font_size,
-				pos,
-				monet[MonetRole::OnSurface],
-			));
+			canvas.draw(TextShape::new(tab, font, self.font_size, pos, monet[MonetRole::OnSurface]));
 			x_off += tab_w + 16.0;
 		}
 
 		// 2. Draw sliding indicator pill on top, then mask OnPrimary labels inside the pill
 		if let Some(pill) = pill_rect {
 			let pill_radius = theme.radius.large.min(pill.height() * 0.5);
-			canvas.draw(
-				RectShape::new(pill, monet[MonetRole::Primary])
-					.radius(pill_radius)
-					.noise(0.15),
-			);
+			canvas.draw(RectShape::new(pill, monet[MonetRole::Primary]).radius(pill_radius).noise(0.15));
 
 			canvas.push_clip(pill);
 			for (tab, &(pos, tab_w)) in self.tabs.iter().zip(&label_positions) {
 				if pos.x + tab_w >= pill.x() && pos.x <= pill.max.x {
-					canvas.draw(TextShape::new(
-						tab,
-						font,
-						self.font_size,
-						pos,
-						monet[MonetRole::OnPrimary],
-					));
+					canvas.draw(TextShape::new(tab, font, self.font_size, pos, monet[MonetRole::OnPrimary]));
 				}
 			}
 			canvas.pop_clip();
@@ -245,16 +220,9 @@ impl Widget for Tabs {
 			} => {
 				if let Some(pressed) = self.pressed_tab.take() {
 					let bounds = self.last_bounds.get();
-					if bounds.contains_point(*position)
-						&& self.tab_at_x(bounds, position.x) == Some(pressed)
-						&& self.tab_id != pressed as i32
-					{
+					if bounds.contains_point(*position) && self.tab_at_x(bounds, position.x) == Some(pressed) && self.tab_id != pressed as i32 {
 						self.tab_id = pressed as i32;
-						let h = if bounds != Rect::ZERO {
-							bounds.height()
-						} else {
-							32.0
-						};
+						let h = if bounds != Rect::ZERO { bounds.height() } else { 32.0 };
 						if let Some(target_local) = self.local_tab_rect(h, pressed) {
 							let mut ind = self.indicator.borrow_mut();
 							if *ind.target() == Rect::ZERO {
@@ -300,23 +268,14 @@ impl Widget for Tabs {
 		EventResponse::Ignored
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"tab_id" => {
 				let new_id = value.expect_f32()? as i32;
 				if self.tab_id != new_id {
 					self.tab_id = new_id;
 					let bounds = self.last_bounds.get();
-					let h = if bounds != Rect::ZERO {
-						bounds.height()
-					} else {
-						32.0
-					};
+					let h = if bounds != Rect::ZERO { bounds.height() } else { 32.0 };
 					if let Some(target_local) = self.local_tab_rect(h, new_id as usize) {
 						self.indicator.borrow_mut().snap_to(target_local);
 					}
@@ -332,11 +291,7 @@ impl Widget for Tabs {
 				}
 				self.tabs = list;
 				let bounds = self.last_bounds.get();
-				let h = if bounds != Rect::ZERO {
-					bounds.height()
-				} else {
-					32.0
-				};
+				let h = if bounds != Rect::ZERO { bounds.height() } else { 32.0 };
 				if let Some(target_local) = self.local_tab_rect(h, self.tab_id as usize) {
 					self.indicator.borrow_mut().snap_to(target_local);
 				}
@@ -375,9 +330,7 @@ pub struct TabsBuilder {
 
 impl TabsBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Tabs::default(),
-		}
+		Self { inner: Tabs::default() }
 	}
 
 	pub fn tabs<I, S>(mut self, tabs: I) -> Self
@@ -435,11 +388,7 @@ mod tests {
 	#[test]
 	fn test_tabs_local_tab_rect_and_scroll() {
 		let tabs = Tabs::builder()
-			.tabs(vec![
-				"Home".to_string(),
-				"Settings".to_string(),
-				"Profile".to_string(),
-			])
+			.tabs(vec!["Home".to_string(), "Settings".to_string(), "Profile".to_string()])
 			.build();
 
 		let local_0 = tabs.local_tab_rect(32.0, 0).expect("Tab 0 exists");

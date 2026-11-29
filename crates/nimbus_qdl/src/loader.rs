@@ -12,10 +12,7 @@
 
 use std::collections::HashMap;
 
-use nimbus_core::{
-	Anchor, MethodTable, ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
-	WidgetRegistry,
-};
+use nimbus_core::{Anchor, MethodTable, ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget, WidgetRegistry};
 use nimbus_except::{nimbus_log, nimbus_warn};
 use nimbus_theme::Theme;
 
@@ -41,23 +38,14 @@ impl QdlScene {
 	}
 }
 
-pub fn load_into_tree(
-	qdl_source: &str,
-	tree: &mut UiTree,
-	theme: &Theme,
-	methods: &MethodTable,
-) -> Result<QdlScene, String> {
+pub fn load_into_tree(qdl_source: &str, tree: &mut UiTree, theme: &Theme, methods: &MethodTable) -> Result<QdlScene, String> {
 	let registry_guard = WidgetRegistry::global()
 		.read()
 		.map_err(|e| format!("Failed to read global WidgetRegistry: {e}"))?;
 	load_into_tree_with_registry(qdl_source, tree, theme, methods, &registry_guard)
 }
 
-pub fn load_into_tree_simple(
-	qdl_source: &str,
-	tree: &mut UiTree,
-	theme: &Theme,
-) -> Result<QdlScene, String> {
+pub fn load_into_tree_simple(qdl_source: &str, tree: &mut UiTree, theme: &Theme) -> Result<QdlScene, String> {
 	let empty_methods = MethodTable::new();
 	load_into_tree(qdl_source, tree, theme, &empty_methods)
 }
@@ -70,10 +58,7 @@ pub fn load_into_tree_with_registry(
 	registry: &WidgetRegistry,
 ) -> Result<QdlScene, String> {
 	let doc = parse(qdl_source)?;
-	let root_node = doc
-		.root
-		.as_ref()
-		.ok_or_else(|| "No root node found in QDL document".to_string())?;
+	let root_node = doc.root.as_ref().ok_or_else(|| "No root node found in QDL document".to_string())?;
 
 	let mut named_nodes = HashMap::new();
 	let (root_widget, root_attrs) = instantiate_node(root_node, &doc, theme, methods, registry)?;
@@ -85,22 +70,10 @@ pub fn load_into_tree_with_registry(
 	}
 
 	for child in &root_node.children {
-		load_child_recursive(
-			child,
-			root_id,
-			tree,
-			&doc,
-			theme,
-			methods,
-			registry,
-			&mut named_nodes,
-		)?;
+		load_child_recursive(child, root_id, tree, &doc, theme, methods, registry, &mut named_nodes)?;
 	}
 
-	Ok(QdlScene {
-		root_id,
-		named_nodes,
-	})
+	Ok(QdlScene { root_id, named_nodes })
 }
 
 fn apply_node_attributes(tree: &mut UiTree, id: ObjectID, attrs: NodeAttributes) {
@@ -148,12 +121,9 @@ fn instantiate_node(
 	methods: &MethodTable,
 	registry: &WidgetRegistry,
 ) -> Result<(Box<dyn Widget>, NodeAttributes), String> {
-	let mut widget = registry.create(&node.kind).ok_or_else(|| {
-		format!(
-			"Unknown widget kind '{}' in QDL. Did you register it in WidgetRegistry?",
-			node.kind
-		)
-	})?;
+	let mut widget = registry
+		.create(&node.kind)
+		.ok_or_else(|| format!("Unknown widget kind '{}' in QDL. Did you register it in WidgetRegistry?", node.kind))?;
 
 	let ctx = PropertyCtx { theme };
 	let mut attrs = NodeAttributes::default();
@@ -289,12 +259,7 @@ mod tests {
 
 		fn draw(&self, _ctx: &DrawCtx, _canvas: &mut Canvas2D) {}
 
-		fn set_property(
-			&mut self,
-			key: &str,
-			value: &PropertyValue,
-			_ctx: &PropertyCtx,
-		) -> Result<(), PropertyError> {
+		fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 			match key {
 				"spacing" => self.spacing = value.expect_f32()?,
 				"height" => self.height = value.expect_f32()?,
@@ -356,10 +321,7 @@ mod tests {
 		assert!(!tree.is_enabled(hidden));
 		assert!(tree.is_visible(last));
 
-		tree.layout_node(
-			scene.root_id,
-			BoxConstraints::loose(Vec2::new(400.0, 400.0)),
-		);
+		tree.layout_node(scene.root_id, BoxConstraints::loose(Vec2::new(400.0, 400.0)));
 		// Only first (20) + spacing (10) + last (30) = 60, hidden contributes 0 height and no extra spacing
 		assert_eq!(tree.bounds(scene.root_id).height(), 60.0);
 		assert_eq!(tree.bounds(hidden).size(), Vec2::ZERO);

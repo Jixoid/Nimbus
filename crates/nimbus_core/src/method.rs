@@ -158,10 +158,8 @@ impl FromMethodArg for String {
 impl FromMethodArg for Vec2<f32> {
 	fn from_method_args(args: &[PropertyValue]) -> Option<Self> {
 		if args.len() >= 2
-			&& let (Some(x), Some(y)) = (
-				f32::from_single_value(&args[0]),
-				f32::from_single_value(&args[1]),
-			) {
+			&& let (Some(x), Some(y)) = (f32::from_single_value(&args[0]), f32::from_single_value(&args[1]))
+		{
 			return Some(Vec2::new(x, y));
 		}
 		args.first().and_then(Self::from_single_value)
@@ -175,10 +173,8 @@ impl FromMethodArg for Vec2<f32> {
 impl FromMethodArg for (f32, f32) {
 	fn from_method_args(args: &[PropertyValue]) -> Option<Self> {
 		if args.len() >= 2
-			&& let (Some(a), Some(b)) = (
-				f32::from_single_value(&args[0]),
-				f32::from_single_value(&args[1]),
-			) {
+			&& let (Some(a), Some(b)) = (f32::from_single_value(&args[0]), f32::from_single_value(&args[1]))
+		{
 			return Some((a, b));
 		}
 		args.first().and_then(Self::from_single_value)
@@ -354,12 +350,7 @@ impl MethodCallback {
 		self.call(&[arg1.into(), arg2.into()]);
 	}
 
-	pub fn call3(
-		&self,
-		arg1: impl Into<PropertyValue>,
-		arg2: impl Into<PropertyValue>,
-		arg3: impl Into<PropertyValue>,
-	) {
+	pub fn call3(&self, arg1: impl Into<PropertyValue>, arg2: impl Into<PropertyValue>, arg3: impl Into<PropertyValue>) {
 		self.call(&[arg1.into(), arg2.into(), arg3.into()]);
 	}
 }
@@ -373,18 +364,14 @@ pub struct MethodTable {
 
 impl MethodTable {
 	pub fn new() -> Self {
-		Self {
-			methods: HashMap::new(),
-		}
+		Self { methods: HashMap::new() }
 	}
 
 	pub fn register<M, F>(&mut self, name: impl Into<String>, callback: F) -> &mut Self
 	where
 		F: IntoMethod<M>,
 	{
-		self
-			.methods
-			.insert(name.into(), MethodCallback::new(callback));
+		self.methods.insert(name.into(), MethodCallback::new(callback));
 		self
 	}
 

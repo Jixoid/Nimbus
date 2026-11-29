@@ -13,8 +13,8 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
@@ -127,10 +127,7 @@ impl CurveEditor {
 	fn to_screen(&self, plot: Rect<f32>, time: f32, value: f32) -> Vec2<f32> {
 		let tx = (time - self.time_min) / (self.time_max - self.time_min).max(1e-4);
 		let ty = (value - self.value_min) / (self.value_max - self.value_min).max(1e-4);
-		Vec2::new(
-			plot.x() + tx * plot.width(),
-			plot.max.y - ty * plot.height(),
-		)
+		Vec2::new(plot.x() + tx * plot.width(), plot.max.y - ty * plot.height())
 	}
 
 	fn from_screen(&self, plot: Rect<f32>, pos: Vec2<f32>) -> (f32, f32) {
@@ -223,10 +220,7 @@ impl Widget for CurveEditor {
 		let mut t = first_t;
 		while t <= self.time_max + 1e-3 {
 			let p = self.to_screen(plot, t, 0.0);
-			canvas.draw(RectShape::new(
-				Rect::new(p.x, plot.y(), 1.0, plot.height()),
-				grid_col,
-			));
+			canvas.draw(RectShape::new(Rect::new(p.x, plot.y(), 1.0, plot.height()), grid_col));
 			t += t_step;
 		}
 
@@ -253,16 +247,8 @@ impl Widget for CurveEditor {
 						canvas.draw(CurveShape::line(p0, p3, 2.2, tcol));
 					}
 					KeyframeInterp::Bezier => {
-						let p1 = self.to_screen(
-							plot,
-							k0.time + k0.out_tangent.x.max(0.0),
-							k0.value + k0.out_tangent.y,
-						);
-						let p2 = self.to_screen(
-							plot,
-							k1.time + k1.in_tangent.x.min(0.0),
-							k1.value + k1.in_tangent.y,
-						);
+						let p1 = self.to_screen(plot, k0.time + k0.out_tangent.x.max(0.0), k0.value + k0.out_tangent.y);
+						let p2 = self.to_screen(plot, k1.time + k1.in_tangent.x.min(0.0), k1.value + k1.in_tangent.y);
 						canvas.draw(CurveShape::cubic(p0, p1, p2, p3, 2.4, tcol));
 					}
 				}
@@ -275,16 +261,8 @@ impl Widget for CurveEditor {
 				let is_hov = self.hovered == Some(CurveHover::Keyframe(ti, ki));
 
 				if is_sel && kf.interp == KeyframeInterp::Bezier {
-					let h_in = self.to_screen(
-						plot,
-						kf.time + kf.in_tangent.x.min(0.0),
-						kf.value + kf.in_tangent.y,
-					);
-					let h_out = self.to_screen(
-						plot,
-						kf.time + kf.out_tangent.x.max(0.0),
-						kf.value + kf.out_tangent.y,
-					);
+					let h_in = self.to_screen(plot, kf.time + kf.in_tangent.x.min(0.0), kf.value + kf.in_tangent.y);
+					let h_out = self.to_screen(plot, kf.time + kf.out_tangent.x.max(0.0), kf.value + kf.out_tangent.y);
 					let hcol = monet[MonetRole::OnSurfaceVariant];
 					canvas.draw(CurveShape::line(p, h_in, 1.5, hcol));
 					canvas.draw(CurveShape::line(p, h_out, 1.5, hcol));
@@ -293,12 +271,9 @@ impl Widget for CurveEditor {
 					for (h, hov) in [(h_in, in_hov), (h_out, out_hov)] {
 						let hr = if hov { 6.5 } else { 5.0 };
 						canvas.draw(
-							RectShape::new(
-								Rect::new(h.x - hr, h.y - hr, hr * 2.0, hr * 2.0),
-								monet[MonetRole::Primary],
-							)
-							.radius(hr)
-							.border(monet[MonetRole::OnPrimary], 1.5),
+							RectShape::new(Rect::new(h.x - hr, h.y - hr, hr * 2.0, hr * 2.0), monet[MonetRole::Primary])
+								.radius(hr)
+								.border(monet[MonetRole::OnPrimary], 1.5),
 						);
 					}
 				}
@@ -327,13 +302,7 @@ impl Widget for CurveEditor {
 			// Sampled live value dot on playhead
 			let sampled = track.sample(self.playhead);
 			let sp = self.to_screen(plot, self.playhead, sampled);
-			canvas.draw(
-				RectShape::new(
-					Rect::new(sp.x - 4.5, sp.y - 4.5, 9.0, 9.0),
-					monet[MonetRole::Error],
-				)
-				.radius(4.5),
-			);
+			canvas.draw(RectShape::new(Rect::new(sp.x - 4.5, sp.y - 4.5, 9.0, 9.0), monet[MonetRole::Error]).radius(4.5));
 		}
 
 		// Playhead vertical line
@@ -431,16 +400,8 @@ impl Widget for CurveEditor {
 					&& let Some(kf) = track.keyframes.get(ki)
 					&& kf.interp == KeyframeInterp::Bezier
 				{
-					let h_in = self.to_screen(
-						plot,
-						kf.time + kf.in_tangent.x.min(0.0),
-						kf.value + kf.in_tangent.y,
-					);
-					let h_out = self.to_screen(
-						plot,
-						kf.time + kf.out_tangent.x.max(0.0),
-						kf.value + kf.out_tangent.y,
-					);
+					let h_in = self.to_screen(plot, kf.time + kf.in_tangent.x.min(0.0), kf.value + kf.in_tangent.y);
+					let h_out = self.to_screen(plot, kf.time + kf.out_tangent.x.max(0.0), kf.value + kf.out_tangent.y);
 					if (*position - h_in).length() <= HANDLE_HIT_RADIUS {
 						new_hov = Some(CurveHover::InTangent(ti, ki));
 					} else if (*position - h_out).length() <= HANDLE_HIT_RADIUS {
@@ -508,28 +469,14 @@ impl Widget for CurveEditor {
 					&& let Some(kf) = track.keyframes.get(ki)
 					&& kf.interp == KeyframeInterp::Bezier
 				{
-					let h_in = self.to_screen(
-						plot,
-						kf.time + kf.in_tangent.x.min(0.0),
-						kf.value + kf.in_tangent.y,
-					);
+					let h_in = self.to_screen(plot, kf.time + kf.in_tangent.x.min(0.0), kf.value + kf.in_tangent.y);
 					if (*position - h_in).length() <= HANDLE_HIT_RADIUS {
-						self.drag = Some(CurveDrag::InTangent {
-							track_idx: ti,
-							kf_idx: ki,
-						});
+						self.drag = Some(CurveDrag::InTangent { track_idx: ti, kf_idx: ki });
 						return EventResponse::Handled;
 					}
-					let h_out = self.to_screen(
-						plot,
-						kf.time + kf.out_tangent.x.max(0.0),
-						kf.value + kf.out_tangent.y,
-					);
+					let h_out = self.to_screen(plot, kf.time + kf.out_tangent.x.max(0.0), kf.value + kf.out_tangent.y);
 					if (*position - h_out).length() <= HANDLE_HIT_RADIUS {
-						self.drag = Some(CurveDrag::OutTangent {
-							track_idx: ti,
-							kf_idx: ki,
-						});
+						self.drag = Some(CurveDrag::OutTangent { track_idx: ti, kf_idx: ki });
 						return EventResponse::Handled;
 					}
 				}
@@ -544,10 +491,7 @@ impl Widget for CurveEditor {
 						if (*position - p).length() <= NODE_HIT_RADIUS {
 							self.selected = Some((ti, ki));
 							if !track.locked {
-								self.drag = Some(CurveDrag::Keyframe {
-									track_idx: ti,
-									kf_idx: ki,
-								});
+								self.drag = Some(CurveDrag::Keyframe { track_idx: ti, kf_idx: ki });
 							}
 							ctx.request_redraw();
 							return EventResponse::Handled;
@@ -572,10 +516,7 @@ impl Widget for CurveEditor {
 						let moved_t = track.keyframes.get(kf_idx).map(|k| k.time);
 						track.sort_keyframes();
 						if let Some(t) = moved_t
-							&& let Some(new_idx) = track
-								.keyframes
-								.iter()
-								.position(|k| (k.time - t).abs() < 1e-4)
+							&& let Some(new_idx) = track.keyframes.iter().position(|k| (k.time - t).abs() < 1e-4)
 						{
 							self.selected = Some((track_idx, new_idx));
 						}
@@ -614,19 +555,12 @@ impl Widget for CurveEditor {
 	fn cursor(&self) -> Cursor {
 		match self.drag {
 			Some(CurveDrag::Pan { .. }) => Cursor::Grabbing,
-			Some(
-				CurveDrag::Keyframe { .. } | CurveDrag::InTangent { .. } | CurveDrag::OutTangent { .. },
-			) => Cursor::Move,
+			Some(CurveDrag::Keyframe { .. } | CurveDrag::InTangent { .. } | CurveDrag::OutTangent { .. }) => Cursor::Move,
 			None => Cursor::Default,
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"playhead" => self.playhead = value.expect_f32()?.max(0.0),
 			"time_min" => self.time_min = value.expect_f32()?,

@@ -14,9 +14,8 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, DrawCtx, Easing, EventCtx, EventResponse, InputEvent,
-	IntoMethod, LayoutCtx, MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError,
-	PropertyValue, UiTree, Widget,
+	Animated, BoxConstraints, ButtonState, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback,
+	MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -31,25 +30,13 @@ const DROPDOWN_PADDING: f32 = 4.0;
 
 fn box_bounds_for(bounds: Rect<f32>, has_title: bool) -> Rect<f32> {
 	if has_title {
-		Rect::new(
-			bounds.x(),
-			bounds.y() + 5.0,
-			bounds.width(),
-			(bounds.height() - 5.0).max(0.0),
-		)
+		Rect::new(bounds.x(), bounds.y() + 5.0, bounds.width(), (bounds.height() - 5.0).max(0.0))
 	} else {
 		bounds
 	}
 }
 
-fn draw_chevron_vertical(
-	canvas: &mut Canvas2D,
-	center: Vec2<f32>,
-	size: f32,
-	open_t: f32,
-	thickness: f32,
-	color: Color,
-) {
+fn draw_chevron_vertical(canvas: &mut Canvas2D, center: Vec2<f32>, size: f32, open_t: f32, thickness: f32, color: Color) {
 	let angle = open_t * std::f32::consts::PI;
 	let cos_a = angle.cos();
 	let sin_a = angle.sin();
@@ -64,21 +51,11 @@ fn draw_chevron_vertical(
 		let rx = size * (1.0 - t);
 		let y = -half_h + size * t;
 
-		let pts: &[(f32, f32)] = if i == steps {
-			&[(lx, y)]
-		} else {
-			&[(lx, y), (rx, y)]
-		};
+		let pts: &[(f32, f32)] = if i == steps { &[(lx, y)] } else { &[(lx, y), (rx, y)] };
 		for &(px, py) in pts {
 			let rxp = px * cos_a - py * sin_a;
 			let ryp = px * sin_a + py * cos_a;
-			canvas.draw(
-				RectShape::new(
-					Rect::new(center.x + rxp - r, center.y + ryp - r, thickness, thickness),
-					color,
-				)
-				.radius(r),
-			);
+			canvas.draw(RectShape::new(Rect::new(center.x + rxp - r, center.y + ryp - r, thickness, thickness), color).radius(r));
 		}
 	}
 }
@@ -136,9 +113,7 @@ impl ComboBox {
 	}
 
 	pub fn selected_text(&self) -> Option<&str> {
-		self
-			.selected
-			.and_then(|i| self.items.get(i).map(|s| s.as_str()))
+		self.selected.and_then(|i| self.items.get(i).map(|s| s.as_str()))
 	}
 
 	pub fn set_selected(&mut self, index: Option<usize>) {
@@ -184,22 +159,12 @@ impl ComboBox {
 		self.set_open_visual(true);
 
 		ctx.push_task(move |tree: &mut UiTree| {
-			let prev_dropdown = tree
-				.get_widget::<ComboBox>(combo_id)
-				.and_then(|c| c.dropdown_id);
+			let prev_dropdown = tree.get_widget::<ComboBox>(combo_id).and_then(|c| c.dropdown_id);
 			if let Some(old_id) = prev_dropdown {
 				tree.remove(old_id);
 			}
 
-			let dropdown = ComboDropdown::new(
-				combo_id,
-				anchor_bounds,
-				items,
-				selected,
-				font,
-				font_size,
-				max_height,
-			);
+			let dropdown = ComboDropdown::new(combo_id, anchor_bounds, items, selected, font, font_size, max_height);
 			let dd_id = tree.insert_root(dropdown);
 			if let Some(combo) = tree.get_widget_mut::<ComboBox>(combo_id) {
 				combo.dropdown_id = Some(dd_id);
@@ -267,10 +232,7 @@ impl Widget for ComboBox {
 				title_w + 8.0,
 				stroke_w + 1.0,
 			);
-			canvas.draw(RectShape::new(
-				notch_rect,
-				monet[MonetRole::SurfaceContainer],
-			));
+			canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
 
 			let title_font = match self.font {
 				Some(id) => Font::with_id(id, fface, 12.0),
@@ -301,12 +263,7 @@ impl Widget for ComboBox {
 		};
 
 		let text_w = (box_bounds.width() - TEXT_PADDING - CHEVRON_AREA_WIDTH).max(0.0);
-		let clip_rect = Rect::new(
-			box_bounds.x() + TEXT_PADDING,
-			box_bounds.y(),
-			text_w,
-			box_bounds.height(),
-		);
+		let clip_rect = Rect::new(box_bounds.x() + TEXT_PADDING, box_bounds.y(), text_w, box_bounds.height());
 		let (_, text_h) = canvas.measure_text(label, self.font_size);
 		let text_y = box_bounds.y() + (box_bounds.height() - text_h) * 0.5;
 		let text_font = match self.font {
@@ -332,10 +289,7 @@ impl Widget for ComboBox {
 		} else {
 			monet[MonetRole::OnSurfaceVariant]
 		};
-		let chevron_center = Vec2::new(
-			box_bounds.max.x - CHEVRON_AREA_WIDTH * 0.5,
-			box_bounds.center().y,
-		);
+		let chevron_center = Vec2::new(box_bounds.max.x - CHEVRON_AREA_WIDTH * 0.5, box_bounds.center().y);
 		draw_chevron_vertical(
 			canvas,
 			chevron_center,
@@ -358,9 +312,7 @@ impl Widget for ComboBox {
 				EventResponse::Handled
 			}
 
-			InputEvent::Key {
-				key_name, pressed, ..
-			} => {
+			InputEvent::Key { key_name, pressed, .. } => {
 				if !pressed || self.items.is_empty() {
 					return EventResponse::Ignored;
 				}
@@ -400,19 +352,11 @@ impl Widget for ComboBox {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"items" => {
 				let arr = value.expect_array()?;
-				self.items = arr
-					.iter()
-					.filter_map(|v| v.as_str().map(|s| s.to_string()))
-					.collect();
+				self.items = arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
 				if let Some(sel) = self.selected {
 					if sel >= self.items.len() {
 						self.selected = if self.items.is_empty() { None } else { Some(0) };
@@ -579,11 +523,7 @@ impl ComboDropdown {
 		max_height: f32,
 	) -> Self {
 		let mut progress = Animated::new(0.0);
-		progress.set_target(
-			1.0,
-			Duration::from_millis(150),
-			Easing::EmphasizedDecelerate,
-		);
+		progress.set_target(1.0, Duration::from_millis(150), Easing::EmphasizedDecelerate);
 
 		Self {
 			owner_id,
@@ -610,17 +550,14 @@ impl ComboDropdown {
 			return DROPDOWN_PADDING * 2.0;
 		}
 		let row_h = self.row_height();
-		DROPDOWN_PADDING * 2.0
-			+ self.items.len() as f32 * row_h
-			+ (self.items.len().saturating_sub(1)) as f32 * 2.0
+		DROPDOWN_PADDING * 2.0 + self.items.len() as f32 * row_h + (self.items.len().saturating_sub(1)) as f32 * 2.0
 	}
 
 	fn menu_rect(&self, window_bounds: Rect<f32>) -> Rect<f32> {
 		let w = self.anchor_bounds.width().max(120.0);
 		let full_h = self.content_height().min(self.max_height);
 
-		let space_below =
-			(window_bounds.max.y - self.anchor_bounds.max.y - DROPDOWN_GAP - 6.0).max(0.0);
+		let space_below = (window_bounds.max.y - self.anchor_bounds.max.y - DROPDOWN_GAP - 6.0).max(0.0);
 		let space_above = (self.anchor_bounds.y() - window_bounds.y() - DROPDOWN_GAP - 6.0).max(0.0);
 
 		let (y, h) = if space_below >= full_h || space_below >= space_above {
@@ -628,10 +565,7 @@ impl ComboDropdown {
 			(self.anchor_bounds.max.y + DROPDOWN_GAP, h)
 		} else {
 			let h = full_h.min(space_above.max(self.row_height() + DROPDOWN_PADDING * 2.0));
-			(
-				(self.anchor_bounds.y() - DROPDOWN_GAP - h).max(window_bounds.y() + 4.0),
-				h,
-			)
+			((self.anchor_bounds.y() - DROPDOWN_GAP - h).max(window_bounds.y() + 4.0), h)
 		};
 
 		let x = self
@@ -658,11 +592,7 @@ impl ComboDropdown {
 		}
 		let stride = row_h + 2.0;
 		let idx = (rel_y / stride).floor() as usize;
-		if idx < self.items.len() {
-			Some(idx)
-		} else {
-			None
-		}
+		if idx < self.items.len() { Some(idx) } else { None }
 	}
 
 	fn dismiss(&self, ctx: &mut EventCtx, chosen: Option<usize>) {
@@ -764,11 +694,7 @@ impl Widget for ComboDropdown {
 			if is_hovered {
 				let mut hl = monet[MonetRole::Primary];
 				hl.a *= t;
-				canvas.draw(
-					RectShape::new(row_rect, hl)
-						.radius(ctx.theme.radius.small)
-						.noise(0.10),
-				);
+				canvas.draw(RectShape::new(row_rect, hl).radius(ctx.theme.radius.small).noise(0.10));
 			} else if is_selected {
 				canvas.draw(
 					RectShape::new(row_rect, monet[MonetRole::SurfaceContainerHigh])
@@ -785,17 +711,8 @@ impl Widget for ComboDropdown {
 			text_col.a *= t;
 
 			let (_, text_h) = canvas.measure_text(item, self.font_size);
-			let text_pos = Vec2::new(
-				row_rect.x() + 10.0,
-				row_rect.y() + (row_rect.height() - text_h) * 0.5,
-			);
-			canvas.draw(TextShape::new(
-				item,
-				font,
-				self.font_size,
-				text_pos,
-				text_col,
-			));
+			let text_pos = Vec2::new(row_rect.x() + 10.0, row_rect.y() + (row_rect.height() - text_h) * 0.5);
+			canvas.draw(TextShape::new(item, font, self.font_size, text_pos, text_col));
 		}
 
 		canvas.pop_clip();
@@ -880,9 +797,7 @@ impl Widget for ComboDropdown {
 				EventResponse::Handled
 			}
 
-			InputEvent::Key {
-				key_name, pressed, ..
-			} => {
+			InputEvent::Key { key_name, pressed, .. } => {
 				if !pressed {
 					return EventResponse::Ignored;
 				}

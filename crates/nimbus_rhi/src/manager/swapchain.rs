@@ -32,9 +32,7 @@ pub trait Swapchain: Send + Sync {
 
 	#[track_caller]
 	fn acquire_next_image(&mut self) -> u32 {
-		self
-			.try_acquire_next_image()
-			.expect("RHI: failed to acquire next image")
+		self.try_acquire_next_image().expect("RHI: failed to acquire next image")
 	}
 
 
@@ -44,9 +42,7 @@ pub trait Swapchain: Send + Sync {
 
 	#[track_caller]
 	fn present(&mut self, cmd: &dyn Command, image_index: u32) {
-		self
-			.try_present(cmd, image_index)
-			.expect("RHI: failed to present image")
+		self.try_present(cmd, image_index).expect("RHI: failed to present image")
 	}
 
 	fn image_count(&self) -> u32;

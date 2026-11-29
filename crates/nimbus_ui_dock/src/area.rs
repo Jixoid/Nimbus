@@ -13,9 +13,8 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue,
-	Widget,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	ObjectID, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -165,11 +164,7 @@ impl DockArea {
 		}
 	}
 
-	fn compute_drop_target(
-		&self,
-		local_pos: Vec2<f32>,
-		dragged_pane: ObjectID,
-	) -> Option<DropTarget> {
+	fn compute_drop_target(&self, local_pos: Vec2<f32>, dragged_pane: ObjectID) -> Option<DropTarget> {
 		for leaf in &self.leaves {
 			if !leaf.full_rect.contains_point(local_pos) {
 				continue;
@@ -245,12 +240,7 @@ impl DockArea {
 				let active_idx = (*active).min(panes.len() - 1);
 				let bar_h = tab_bar_h.min(rect.height()).max(0.0);
 				let tab_bar_rect = Rect::new(rect.x(), rect.y(), rect.width(), bar_h);
-				let content_rect = Rect::new(
-					rect.x(),
-					rect.y() + bar_h,
-					rect.width(),
-					(rect.height() - bar_h).max(0.0),
-				);
+				let content_rect = Rect::new(rect.x(), rect.y() + bar_h, rect.width(), (rect.height() - bar_h).max(0.0));
 
 				let mut tabs = Vec::with_capacity(panes.len());
 				let mut cursor_x = tab_bar_rect.x() + 4.0;
@@ -282,10 +272,7 @@ impl DockArea {
 					let is_active = i == active_idx;
 					ctx.tree.set_visible(pane_id, is_active);
 					if is_active {
-						let c = BoxConstraints::tight(Vec2::new(
-							content_rect.width().max(0.0),
-							content_rect.height().max(0.0),
-						));
+						let c = BoxConstraints::tight(Vec2::new(content_rect.width().max(0.0), content_rect.height().max(0.0)));
 						ctx.layout_child(pane_id, c);
 						ctx.set_child_position(pane_id, content_rect.min);
 					}
@@ -347,33 +334,11 @@ impl DockArea {
 				});
 
 				path.push(0);
-				Self::collect_layout_recursive(
-					first,
-					r1,
-					path,
-					splitter_size,
-					tab_bar_h,
-					font,
-					font_size,
-					ctx,
-					leaves,
-					splitters,
-				);
+				Self::collect_layout_recursive(first, r1, path, splitter_size, tab_bar_h, font, font_size, ctx, leaves, splitters);
 				path.pop();
 
 				path.push(1);
-				Self::collect_layout_recursive(
-					second,
-					r2,
-					path,
-					splitter_size,
-					tab_bar_h,
-					font,
-					font_size,
-					ctx,
-					leaves,
-					splitters,
-				);
+				Self::collect_layout_recursive(second, r2, path, splitter_size, tab_bar_h, font, font_size, ctx, leaves, splitters);
 				path.pop();
 			}
 		}
@@ -386,21 +351,11 @@ fn draw_close_x(canvas: &mut Canvas2D, center: Vec2<f32>, half: f32, thickness: 
 		let t = (i as f32 / steps as f32) * 2.0 - 1.0;
 		let o = t * half;
 		canvas.draw(RectShape::new(
-			Rect::new(
-				center.x + o - thickness * 0.5,
-				center.y + o - thickness * 0.5,
-				thickness,
-				thickness,
-			),
+			Rect::new(center.x + o - thickness * 0.5, center.y + o - thickness * 0.5, thickness, thickness),
 			color,
 		));
 		canvas.draw(RectShape::new(
-			Rect::new(
-				center.x + o - thickness * 0.5,
-				center.y - o - thickness * 0.5,
-				thickness,
-				thickness,
-			),
+			Rect::new(center.x + o - thickness * 0.5, center.y - o - thickness * 0.5, thickness, thickness),
 			color,
 		));
 	}
@@ -507,10 +462,7 @@ impl Widget for DockArea {
 					.radius(pane_r)
 					.border(monet[MonetRole::SurfaceOutlineVariant], theme.stroke.thin),
 			);
-			canvas.draw(
-				RectShape::new(bar_abs, monet[MonetRole::SurfaceContainerHigh])
-					.radius4([pane_r, pane_r, 0.0, 0.0]),
-			);
+			canvas.draw(RectShape::new(bar_abs, monet[MonetRole::SurfaceContainerHigh]).radius4([pane_r, pane_r, 0.0, 0.0]));
 
 			canvas.push_clip(bar_abs);
 			for (i, tab) in leaf.tabs.iter().enumerate() {
@@ -536,12 +488,7 @@ impl Widget for DockArea {
 				if tab.active {
 					let accent_h = theme.stroke.thick.clamp(1.5, 3.0);
 					canvas.draw(RectShape::new(
-						Rect::new(
-							tab_abs.x() + 6.0,
-							tab_abs.y(),
-							(tab_abs.width() - 12.0).max(0.0),
-							accent_h,
-						),
+						Rect::new(tab_abs.x() + 6.0, tab_abs.y(), (tab_abs.width() - 12.0).max(0.0), accent_h),
 						monet[MonetRole::Primary],
 					));
 				}
@@ -561,18 +508,10 @@ impl Widget for DockArea {
 				));
 
 				if let Some(cr) = tab.close_rect {
-					let cr_abs = Rect::new(
-						bounds.x() + cr.x(),
-						bounds.y() + cr.y(),
-						cr.width(),
-						cr.height(),
-					);
+					let cr_abs = Rect::new(bounds.x() + cr.x(), bounds.y() + cr.y(), cr.width(), cr.height());
 					let close_hov = self.hovered_close.as_ref() == Some(&(leaf.path.clone(), i));
 					if close_hov {
-						canvas.draw(
-							RectShape::new(cr_abs, monet[MonetRole::SurfaceContainerHighest])
-								.radius(cr_abs.height() * 0.5),
-						);
+						canvas.draw(RectShape::new(cr_abs, monet[MonetRole::SurfaceContainerHighest]).radius(cr_abs.height() * 0.5));
 					}
 					let x_col = if close_hov {
 						monet[MonetRole::Error]
@@ -593,26 +532,12 @@ impl Widget for DockArea {
 				sp.rect.width(),
 				sp.rect.height(),
 			);
-			let active = self
-				.splitter_drag
-				.as_ref()
-				.is_some_and(|d| d.path == sp.path)
-				|| self.hovered_splitter.as_ref() == Some(&sp.path);
+			let active = self.splitter_drag.as_ref().is_some_and(|d| d.path == sp.path) || self.hovered_splitter.as_ref() == Some(&sp.path);
 
 			if active {
 				let pill = match sp.axis {
-					DockSplitAxis::Horizontal => Rect::new(
-						sp_abs.center().x - 1.5,
-						sp_abs.y() + 6.0,
-						3.0,
-						(sp_abs.height() - 12.0).max(0.0),
-					),
-					DockSplitAxis::Vertical => Rect::new(
-						sp_abs.x() + 6.0,
-						sp_abs.center().y - 1.5,
-						(sp_abs.width() - 12.0).max(0.0),
-						3.0,
-					),
+					DockSplitAxis::Horizontal => Rect::new(sp_abs.center().x - 1.5, sp_abs.y() + 6.0, 3.0, (sp_abs.height() - 12.0).max(0.0)),
+					DockSplitAxis::Vertical => Rect::new(sp_abs.x() + 6.0, sp_abs.center().y - 1.5, (sp_abs.width() - 12.0).max(0.0), 3.0),
 				};
 				canvas.draw(RectShape::new(pill, monet[MonetRole::Primary]).radius(1.5));
 			}
@@ -657,12 +582,7 @@ impl Widget for DockArea {
 		let (tw, th) = canvas.measure_text(&drag.title, self.font_size);
 		let ghost_w = tw + TAB_PADDING_X * 2.0;
 		let ghost_h = 26.0;
-		let ghost_rect = Rect::new(
-			drag.pointer.x - ghost_w * 0.5,
-			drag.pointer.y - ghost_h * 0.5,
-			ghost_w,
-			ghost_h,
-		);
+		let ghost_rect = Rect::new(drag.pointer.x - ghost_w * 0.5, drag.pointer.y - ghost_h * 0.5, ghost_w, ghost_h);
 		let mut ghost_bg = monet[MonetRole::SurfaceContainerHigh];
 		ghost_bg.a = 0.94;
 		canvas.draw(
@@ -675,10 +595,7 @@ impl Widget for DockArea {
 			&drag.title,
 			font,
 			self.font_size,
-			Vec2::new(
-				ghost_rect.x() + TAB_PADDING_X,
-				ghost_rect.center().y - th * 0.5,
-			),
+			Vec2::new(ghost_rect.x() + TAB_PADDING_X, ghost_rect.center().y - th * 0.5),
 			monet[MonetRole::OnSurface],
 		));
 	}
@@ -692,12 +609,8 @@ impl Widget for DockArea {
 
 				if let Some(drag) = &self.splitter_drag {
 					let new_ratio = match drag.axis {
-						DockSplitAxis::Horizontal => {
-							(local.x - drag.parent_rect.x()) / drag.parent_rect.width().max(1.0)
-						}
-						DockSplitAxis::Vertical => {
-							(local.y - drag.parent_rect.y()) / drag.parent_rect.height().max(1.0)
-						}
+						DockSplitAxis::Horizontal => (local.x - drag.parent_rect.x()) / drag.parent_rect.width().max(1.0),
+						DockSplitAxis::Vertical => (local.y - drag.parent_rect.y()) / drag.parent_rect.height().max(1.0),
 					};
 					if self.root.set_ratio_at(&drag.path, new_ratio) {
 						ctx.request_layout();
@@ -724,11 +637,7 @@ impl Widget for DockArea {
 				}
 
 				// Hover detection for splitters, tabs, and close buttons
-				let new_sp = self
-					.splitters
-					.iter()
-					.find(|s| s.rect.contains_point(local))
-					.map(|s| s.path.clone());
+				let new_sp = self.splitters.iter().find(|s| s.rect.contains_point(local)).map(|s| s.path.clone());
 
 				let mut new_tab = None;
 				let mut new_close = None;
@@ -749,10 +658,7 @@ impl Widget for DockArea {
 					}
 				}
 
-				if new_sp != self.hovered_splitter
-					|| new_tab != self.hovered_tab
-					|| new_close != self.hovered_close
-				{
+				if new_sp != self.hovered_splitter || new_tab != self.hovered_tab || new_close != self.hovered_close {
 					self.hovered_splitter = new_sp;
 					self.hovered_tab = new_tab;
 					self.hovered_close = new_close;
@@ -762,10 +668,7 @@ impl Widget for DockArea {
 			}
 
 			InputEvent::PointerLeft => {
-				if self.hovered_splitter.is_some()
-					|| self.hovered_tab.is_some()
-					|| self.hovered_close.is_some()
-				{
+				if self.hovered_splitter.is_some() || self.hovered_tab.is_some() || self.hovered_close.is_some() {
 					self.hovered_splitter = None;
 					self.hovered_tab = None;
 					self.hovered_close = None;
@@ -856,9 +759,7 @@ impl Widget for DockArea {
 				if let Some(drag) = self.tab_drag.take() {
 					if drag.active
 						&& let Some(target) = drag.drop_target
-						&& self
-							.root
-							.move_pane_to(drag.pane_id, target.anchor_pane, target.zone)
+						&& self.root.move_pane_to(drag.pane_id, target.anchor_pane, target.zone)
 					{
 						if let Some(cb) = &self.on_layout_changed {
 							cb.call0();
@@ -897,12 +798,7 @@ impl Widget for DockArea {
 		Cursor::Default
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"splitter_size" => self.splitter_size = value.expect_f32()?.clamp(4.0, 16.0),
 			"tab_bar_height" => self.tab_bar_height = value.expect_f32()?.clamp(22.0, 48.0),

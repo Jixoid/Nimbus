@@ -20,9 +20,7 @@ use nimbus_render2d::Canvas2D;
 
 use crate::dnd::{DRAG_THRESHOLD_PX, DragPayload, DragSession, DropEffect};
 use crate::draw::DrawCtx;
-use crate::event::{
-	ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Message, MessageTarget, MouseButton,
-};
+use crate::event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Message, MessageTarget, MouseButton};
 use crate::id::ObjectID;
 use crate::layout::{BoxConstraints, LayoutCtx};
 use crate::node::NodeData;
@@ -212,11 +210,7 @@ impl UiTree {
 
 
 	pub fn children(&self, id: ObjectID) -> &[ObjectID] {
-		self
-			.nodes
-			.get(id)
-			.map(|n| n.children.as_slice())
-			.unwrap_or(&[])
+		self.nodes.get(id).map(|n| n.children.as_slice()).unwrap_or(&[])
 	}
 
 	pub fn parent(&self, id: ObjectID) -> Option<ObjectID> {
@@ -380,11 +374,7 @@ impl UiTree {
 				let constraints = anchor.child_constraints(window_size);
 				let size = self.layout_node(root_id, constraints);
 				let pos = anchor.position(window_size, size);
-				let old_origin = self
-					.nodes
-					.get(root_id)
-					.map(|n| n.bounds.min)
-					.unwrap_or(Vec2::ZERO);
+				let old_origin = self.nodes.get(root_id).map(|n| n.bounds.min).unwrap_or(Vec2::ZERO);
 				let delta = pos - old_origin;
 				if delta.x.abs() > f32::EPSILON || delta.y.abs() > f32::EPSILON {
 					self.offset_subtree(root_id, delta);
@@ -417,10 +407,7 @@ impl UiTree {
 			None => return Vec2::ZERO,
 		};
 
-		let mut ctx = LayoutCtx {
-			tree: self,
-			node_id: id,
-		};
+		let mut ctx = LayoutCtx { tree: self, node_id: id };
 
 		let desired_size = widget.layout(&mut ctx, constraints);
 		let final_size = constraints.constrain(desired_size);
@@ -451,24 +438,11 @@ impl UiTree {
 		final_size
 	}
 
-	pub fn set_child_position(
-		&mut self,
-		parent_id: ObjectID,
-		child_id: ObjectID,
-		local_pos: Vec2<f32>,
-	) {
-		let parent_origin = self
-			.nodes
-			.get(parent_id)
-			.map(|p| p.bounds.min)
-			.unwrap_or(Vec2::ZERO);
+	pub fn set_child_position(&mut self, parent_id: ObjectID, child_id: ObjectID, local_pos: Vec2<f32>) {
+		let parent_origin = self.nodes.get(parent_id).map(|p| p.bounds.min).unwrap_or(Vec2::ZERO);
 
 		let new_origin = parent_origin + local_pos;
-		let old_origin = self
-			.nodes
-			.get(child_id)
-			.map(|c| c.bounds.min)
-			.unwrap_or(Vec2::ZERO);
+		let old_origin = self.nodes.get(child_id).map(|c| c.bounds.min).unwrap_or(Vec2::ZERO);
 
 		let delta = new_origin - old_origin;
 		self.offset_subtree(child_id, delta);
@@ -554,11 +528,7 @@ impl UiTree {
 			if node.clip_children {
 				canvas.push_clip(node.bounds);
 			}
-			let stretch = self
-				.widgets
-				.get(id)
-				.and_then(|w| w.as_ref())
-				.and_then(|w| w.children_stretch());
+			let stretch = self.widgets.get(id).and_then(|w| w.as_ref()).and_then(|w| w.children_stretch());
 			if let Some((origin, scale)) = stretch {
 				canvas.push_stretch(origin, scale);
 			}
@@ -591,13 +561,7 @@ impl UiTree {
 
 		if let Some(overlay_id) = node.overlay {
 			canvas.push_clip(node.bounds);
-			self.draw_node(
-				overlay_id,
-				canvas,
-				theme,
-				redraw_requested,
-				layout_requested,
-			);
+			self.draw_node(overlay_id, canvas, theme, redraw_requested, layout_requested);
 			canvas.pop_clip();
 		}
 	}
@@ -718,24 +682,14 @@ impl UiTree {
 				if let Some(node) = self.nodes.get_mut(old_id) {
 					node.hovered = false;
 				}
-				self.send_event(
-					old_id,
-					&InputEvent::PointerLeft,
-					&mut redraw_requested,
-					&mut layout_requested,
-				);
+				self.send_event(old_id, &InputEvent::PointerLeft, &mut redraw_requested, &mut layout_requested);
 			}
 
 			if let Some(new_id) = hit_target {
 				if let Some(node) = self.nodes.get_mut(new_id) {
 					node.hovered = true;
 				}
-				self.send_event(
-					new_id,
-					&InputEvent::PointerEntered,
-					&mut redraw_requested,
-					&mut layout_requested,
-				);
+				self.send_event(new_id, &InputEvent::PointerEntered, &mut redraw_requested, &mut layout_requested);
 			}
 
 			self.hovered_node = hit_target;
@@ -777,12 +731,7 @@ impl UiTree {
 	}
 
 
-	pub fn dispatch_pointer_button(
-		&mut self,
-		button: MouseButton,
-		state: ButtonState,
-		pos: Vec2<f32>,
-	) -> bool {
+	pub fn dispatch_pointer_button(&mut self, button: MouseButton, state: ButtonState, pos: Vec2<f32>) -> bool {
 		let mut redraw_requested = false;
 		let mut layout_requested = false;
 
@@ -818,12 +767,7 @@ impl UiTree {
 						node.focused = false;
 					}
 					self.focused_node = None;
-					self.send_event(
-						prev,
-						&InputEvent::FocusLost,
-						&mut redraw_requested,
-						&mut layout_requested,
-					);
+					self.send_event(prev, &InputEvent::FocusLost, &mut redraw_requested, &mut layout_requested);
 					redraw_requested = true;
 				}
 				if let Some(target) = target_opt {
@@ -835,12 +779,7 @@ impl UiTree {
 					self.focused_node = Some(target);
 
 					if prev_focused != Some(target) {
-						self.send_event(
-							target,
-							&InputEvent::FocusGained,
-							&mut redraw_requested,
-							&mut layout_requested,
-						);
+						self.send_event(target, &InputEvent::FocusGained, &mut redraw_requested, &mut layout_requested);
 					}
 					redraw_requested = true;
 				}
@@ -865,12 +804,7 @@ impl UiTree {
 							);
 							accepted = true;
 						} else {
-							self.send_event(
-								target,
-								&InputEvent::DragLeave,
-								&mut redraw_requested,
-								&mut layout_requested,
-							);
+							self.send_event(target, &InputEvent::DragLeave, &mut redraw_requested, &mut layout_requested);
 						}
 					}
 					if let Some(source) = session.source {
@@ -878,11 +812,7 @@ impl UiTree {
 							source,
 							&InputEvent::DragEnded {
 								accepted,
-								effect: if accepted {
-									session.effect
-								} else {
-									DropEffect::None
-								},
+								effect: if accepted { session.effect } else { DropEffect::None },
 							},
 							&mut redraw_requested,
 							&mut layout_requested,
@@ -1035,12 +965,7 @@ impl UiTree {
 			}
 			let mut redraw = false;
 			let mut layout = false;
-			self.send_event(
-				pressed,
-				&InputEvent::PointerCancel,
-				&mut redraw,
-				&mut layout,
-			);
+			self.send_event(pressed, &InputEvent::PointerCancel, &mut redraw, &mut layout);
 			if !self.task_queue.is_empty() {
 				let _ = self.process_tasks();
 			}
@@ -1117,12 +1042,7 @@ impl UiTree {
 	pub fn dispatch_touch_scroll_end(&mut self, target: ObjectID) -> bool {
 		let mut redraw_requested = false;
 		let mut layout_requested = false;
-		let resp = self.send_event(
-			target,
-			&InputEvent::TouchScrollEnd,
-			&mut redraw_requested,
-			&mut layout_requested,
-		);
+		let resp = self.send_event(target, &InputEvent::TouchScrollEnd, &mut redraw_requested, &mut layout_requested);
 		if !self.task_queue.is_empty() && self.process_tasks() {
 			redraw_requested = true;
 		}
@@ -1157,12 +1077,7 @@ impl UiTree {
 	}
 
 
-	fn update_drag_hover(
-		&mut self,
-		pos: Vec2<f32>,
-		redraw_requested: &mut bool,
-		layout_requested: &mut bool,
-	) {
+	fn update_drag_hover(&mut self, pos: Vec2<f32>, redraw_requested: &mut bool, layout_requested: &mut bool) {
 		let (payload, prev_target) = match &self.drag_session {
 			Some(s) => (s.payload.clone(), s.current_target),
 			None => return,
@@ -1199,20 +1114,12 @@ impl UiTree {
 
 		if new_target != prev_target {
 			if let Some(old) = prev_target {
-				self.send_event(
-					old,
-					&InputEvent::DragLeave,
-					redraw_requested,
-					layout_requested,
-				);
+				self.send_event(old, &InputEvent::DragLeave, redraw_requested, layout_requested);
 			}
 			if let Some(new_id) = new_target {
 				self.send_event(
 					new_id,
-					&InputEvent::DragEnter {
-						position: pos,
-						payload,
-					},
+					&InputEvent::DragEnter { position: pos, payload },
 					redraw_requested,
 					layout_requested,
 				);
@@ -1229,12 +1136,7 @@ impl UiTree {
 	fn cancel_drag(&mut self, redraw_requested: &mut bool, layout_requested: &mut bool) {
 		if let Some(session) = self.drag_session.take() {
 			if let Some(target) = session.current_target {
-				self.send_event(
-					target,
-					&InputEvent::DragLeave,
-					redraw_requested,
-					layout_requested,
-				);
+				self.send_event(target, &InputEvent::DragLeave, redraw_requested, layout_requested);
 			}
 			if let Some(source) = session.source {
 				self.send_event(
@@ -1282,12 +1184,7 @@ impl UiTree {
 			{
 				return Some((id, eff));
 			}
-			self.send_event(
-				id,
-				&InputEvent::DragLeave,
-				redraw_requested,
-				layout_requested,
-			);
+			self.send_event(id, &InputEvent::DragLeave, redraw_requested, layout_requested);
 		}
 		None
 	}
@@ -1325,12 +1222,8 @@ impl UiTree {
 		});
 		self.update_drag_hover(pos, &mut redraw_requested, &mut layout_requested);
 
-		if self
-			.drag_session
-			.as_ref()
-			.is_some_and(|s| s.effect == DropEffect::None)
-			&& let Some((fallback_id, eff)) =
-				self.find_fallback_drop_target(pos, &payload, &mut redraw_requested, &mut layout_requested)
+		if self.drag_session.as_ref().is_some_and(|s| s.effect == DropEffect::None)
+			&& let Some((fallback_id, eff)) = self.find_fallback_drop_target(pos, &payload, &mut redraw_requested, &mut layout_requested)
 		{
 			if let Some(session) = &mut self.drag_session {
 				session.current_target = Some(fallback_id);
@@ -1338,10 +1231,7 @@ impl UiTree {
 			}
 			self.send_event(
 				fallback_id,
-				&InputEvent::DragEnter {
-					position: pos,
-					payload,
-				},
+				&InputEvent::DragEnter { position: pos, payload },
 				&mut redraw_requested,
 				&mut layout_requested,
 			);
@@ -1377,12 +1267,8 @@ impl UiTree {
 		});
 		self.update_drag_hover(pos, &mut redraw_requested, &mut layout_requested);
 
-		if self
-			.drag_session
-			.as_ref()
-			.is_some_and(|s| s.effect == DropEffect::None)
-			&& let Some((fallback_id, eff)) =
-				self.find_fallback_drop_target(pos, &payload, &mut redraw_requested, &mut layout_requested)
+		if self.drag_session.as_ref().is_some_and(|s| s.effect == DropEffect::None)
+			&& let Some((fallback_id, eff)) = self.find_fallback_drop_target(pos, &payload, &mut redraw_requested, &mut layout_requested)
 			&& let Some(session) = &mut self.drag_session
 		{
 			session.current_target = Some(fallback_id);
@@ -1395,20 +1281,12 @@ impl UiTree {
 			if session.effect != DropEffect::None {
 				self.send_event(
 					target,
-					&InputEvent::Drop {
-						position: pos,
-						payload,
-					},
+					&InputEvent::Drop { position: pos, payload },
 					&mut redraw_requested,
 					&mut layout_requested,
 				);
 			} else {
-				self.send_event(
-					target,
-					&InputEvent::DragLeave,
-					&mut redraw_requested,
-					&mut layout_requested,
-				);
+				self.send_event(target, &InputEvent::DragLeave, &mut redraw_requested, &mut layout_requested);
 			}
 		}
 		redraw_requested = true;
@@ -1446,11 +1324,7 @@ impl UiTree {
 	pub fn dispatch_os_file_cancel(&mut self) -> bool {
 		let mut redraw_requested = false;
 		let mut layout_requested = false;
-		if self
-			.drag_session
-			.as_ref()
-			.is_some_and(|s| s.source.is_none())
-		{
+		if self.drag_session.as_ref().is_some_and(|s| s.source.is_none()) {
 			self.cancel_drag(&mut redraw_requested, &mut layout_requested);
 		}
 		if layout_requested {
@@ -1462,16 +1336,8 @@ impl UiTree {
 		redraw_requested || layout_requested
 	}
 
-	fn send_event(
-		&mut self,
-		id: ObjectID,
-		event: &InputEvent,
-		redraw_requested: &mut bool,
-		layout_requested: &mut bool,
-	) -> EventResponse {
-		self
-			.send_event_ex(id, event, redraw_requested, layout_requested)
-			.0
+	fn send_event(&mut self, id: ObjectID, event: &InputEvent, redraw_requested: &mut bool, layout_requested: &mut bool) -> EventResponse {
+		self.send_event_ex(id, event, redraw_requested, layout_requested).0
 	}
 
 	fn send_event_ex(
@@ -1540,12 +1406,7 @@ impl UiTree {
 				MessageTarget::Siblings => {
 					if let Some(parent_id) = self.nodes.get(msg.sender).and_then(|n| n.parent) {
 						if let Some(parent_node) = self.nodes.get(parent_id) {
-							parent_node
-								.children
-								.iter()
-								.copied()
-								.filter(|&id| id != msg.sender)
-								.collect()
+							parent_node.children.iter().copied().filter(|&id| id != msg.sender).collect()
 						} else {
 							Vec::new()
 						}
@@ -1553,17 +1414,8 @@ impl UiTree {
 						Vec::new()
 					}
 				}
-				MessageTarget::Parent => self
-					.nodes
-					.get(msg.sender)
-					.and_then(|n| n.parent)
-					.into_iter()
-					.collect(),
-				MessageTarget::Children => self
-					.nodes
-					.get(msg.sender)
-					.map(|n| n.children.clone())
-					.unwrap_or_default(),
+				MessageTarget::Parent => self.nodes.get(msg.sender).and_then(|n| n.parent).into_iter().collect(),
+				MessageTarget::Children => self.nodes.get(msg.sender).map(|n| n.children.clone()).unwrap_or_default(),
 				MessageTarget::Root => self.roots.clone(),
 			};
 
@@ -1733,22 +1585,13 @@ mod tests {
 					&& !self.active
 				{
 					self.active = true;
-					ctx.dispatch_message(
-						MessageTarget::Siblings,
-						"deactivate",
-						PropertyValue::Bool(false),
-					);
+					ctx.dispatch_message(MessageTarget::Siblings, "deactivate", PropertyValue::Bool(false));
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
 				EventResponse::Ignored
 			}
-			fn handle_message(
-				&mut self,
-				ctx: &mut EventCtx,
-				name: &str,
-				_payload: &PropertyValue,
-			) -> bool {
+			fn handle_message(&mut self, ctx: &mut EventCtx, name: &str, _payload: &PropertyValue) -> bool {
 				if name == "deactivate" && self.active {
 					self.active = false;
 					ctx.request_redraw();
@@ -1922,11 +1765,7 @@ mod tests {
 		tree.layout_all(Vec2::new(200.0, 200.0));
 
 		// Press on source (y: 0..40)
-		tree.dispatch_pointer_button(
-			MouseButton::Left,
-			ButtonState::Pressed,
-			Vec2::new(10.0, 10.0),
-		);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, Vec2::new(10.0, 10.0));
 		assert!(tree.drag_session.is_some());
 		assert!(!tree.drag_session.as_ref().unwrap().active);
 
@@ -1940,35 +1779,14 @@ mod tests {
 		assert_eq!(tree.active_cursor(), Cursor::Grabbing);
 
 		// Release -> drops on dst_ok, notifies src
-		tree.dispatch_pointer_button(
-			MouseButton::Left,
-			ButtonState::Released,
-			Vec2::new(10.0, 50.0),
-		);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, Vec2::new(10.0, 50.0));
 		assert!(tree.drag_session.is_none());
-		assert_eq!(
-			tree
-				.get_widget::<MockDropTarget>(dst_ok)
-				.unwrap()
-				.dropped
-				.as_deref(),
-			Some("hello")
-		);
-		assert_eq!(
-			tree.get_widget::<MockDropTarget>(dst_no).unwrap().dropped,
-			None
-		);
-		assert_eq!(
-			tree.get_widget::<MockDragSource>(src).unwrap().ended,
-			Some(true)
-		);
+		assert_eq!(tree.get_widget::<MockDropTarget>(dst_ok).unwrap().dropped.as_deref(), Some("hello"));
+		assert_eq!(tree.get_widget::<MockDropTarget>(dst_no).unwrap().dropped, None);
+		assert_eq!(tree.get_widget::<MockDragSource>(src).unwrap().ended, Some(true));
 
 		// Start another drag and cancel with Escape
-		tree.dispatch_pointer_button(
-			MouseButton::Left,
-			ButtonState::Pressed,
-			Vec2::new(10.0, 10.0),
-		);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, Vec2::new(10.0, 10.0));
 		tree.dispatch_pointer_move(Vec2::new(10.0, 50.0));
 		tree.dispatch_key(&InputEvent::Key {
 			key_name: "Escape".to_string(),
@@ -1976,9 +1794,6 @@ mod tests {
 			pressed: true,
 		});
 		assert!(tree.drag_session.is_none());
-		assert_eq!(
-			tree.get_widget::<MockDragSource>(src).unwrap().ended,
-			Some(false)
-		);
+		assert_eq!(tree.get_widget::<MockDragSource>(src).unwrap().ended, Some(false));
 	}
 }

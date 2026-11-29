@@ -15,14 +15,13 @@ use ash::vk;
 use gpu_allocator::vulkan::{AllocationCreateDesc, AllocationScheme, Allocator as GpuAllocator};
 
 use nimbus_rhi::{
-	AllocationCreate, AllocationLocation, Allocator, AllocatorStatisticsHelper, Buffer,
-	BufferBuilder, BufferUsage, Format, Image2, Image2Builder, ImageTiling, ImageUsage, MsaaSamples,
-	RhiError, RhiResult, Sampler2, Sampler2Builder, SamplerAddressMode, View2, View2Builder,
+	AllocationCreate, AllocationLocation, Allocator, AllocatorStatisticsHelper, Buffer, BufferBuilder, BufferUsage, Format, Image2,
+	Image2Builder, ImageTiling, ImageUsage, MsaaSamples, RhiError, RhiResult, Sampler2, Sampler2Builder, SamplerAddressMode, View2,
+	View2Builder,
 };
 
 use crate::convert::{
-	to_vk_address_mode, to_vk_buffer_usage, to_vk_filter, to_vk_format, to_vk_image_tiling,
-	to_vk_image_usage, to_vk_sample_count,
+	to_vk_address_mode, to_vk_buffer_usage, to_vk_filter, to_vk_format, to_vk_image_tiling, to_vk_image_usage, to_vk_sample_count,
 };
 use crate::manager::DeviceCompat;
 use crate::object::{VkBuffer, VkImage2, VkSampler2, VkView2};
@@ -39,11 +38,7 @@ unsafe impl Send for VkAllocator {}
 unsafe impl Sync for VkAllocator {}
 
 impl VkAllocator {
-	pub fn new(
-		device: &ash::Device,
-		allocator: Arc<Mutex<GpuAllocator>>,
-		compat: Arc<DeviceCompat>,
-	) -> Self {
+	pub fn new(device: &ash::Device, allocator: Arc<Mutex<GpuAllocator>>, compat: Arc<DeviceCompat>) -> Self {
 		Self {
 			device: device.clone(),
 			allocator,

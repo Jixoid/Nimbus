@@ -56,13 +56,7 @@ impl Widget for Text {
 			Some(id) => Font::with_id(id, fface, self.font_size),
 			None => Font::new(fface, self.font_size),
 		};
-		canvas.draw(TextShape::new(
-			&self.text,
-			font,
-			self.font_size,
-			ctx.bounds.min,
-			color,
-		));
+		canvas.draw(TextShape::new(&self.text, font, self.font_size, ctx.bounds.min, color));
 	}
 
 	fn set_property(
@@ -95,9 +89,7 @@ pub struct TextBuilder {
 
 impl TextBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Text::default(),
-		}
+		Self { inner: Text::default() }
 	}
 
 	pub fn text(mut self, text: impl Into<String>) -> Self {

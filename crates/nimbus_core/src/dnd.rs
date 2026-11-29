@@ -178,9 +178,7 @@ impl DragSession {
 					DropEffect::Link => Some("->"),
 					_ => None,
 				};
-				let extra_w = badge_text
-					.map(|b| canvas.measure_text(b, 11.0).0 + 10.0)
-					.unwrap_or(0.0);
+				let extra_w = badge_text.map(|b| canvas.measure_text(b, 11.0).0 + 10.0).unwrap_or(0.0);
 
 				let pad_x = 12.0;
 				let pad_y = 6.0;
@@ -204,11 +202,7 @@ impl DragSession {
 				};
 
 				let radius = theme.radius.small;
-				canvas.draw(
-					RectShape::new(rect, bg)
-						.radius(radius)
-						.border(border, theme.stroke.thin),
-				);
+				canvas.draw(RectShape::new(rect, bg).radius(radius).border(border, theme.stroke.thin));
 				canvas.draw(TextShape::new(
 					label,
 					Font::new(fface, font_size),

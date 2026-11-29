@@ -10,9 +10,7 @@
 */
 
 
-use nimbus_core::{
-	BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget,
-};
+use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget};
 use nimbus_math::Vec2;
 use nimbus_render2d::Canvas2D;
 
@@ -36,12 +34,7 @@ impl Widget for Spacer {
 
 	fn draw(&self, _ctx: &DrawCtx, _canvas: &mut Canvas2D) {}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"size" => {
 				let s = value.expect_f32()?.max(0.0);
@@ -70,9 +63,7 @@ pub struct SpacerBuilder {
 
 impl SpacerBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Spacer::default(),
-		}
+		Self { inner: Spacer::default() }
 	}
 
 	pub fn width(mut self, width: f32) -> Self {

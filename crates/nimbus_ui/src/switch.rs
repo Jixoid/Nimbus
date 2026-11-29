@@ -13,8 +13,8 @@
 use std::any;
 
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, Interpolate, IntoMethod,
-	LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Spring, Widget,
+	Animated, BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, Interpolate, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
+	PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -54,12 +54,11 @@ impl Widget for Switch {
 			constraints.constrain(Vec2::new(switch_w, switch_h))
 		} else {
 			let (text_w, text_h) = ctx.measure_text_with_font(&self.label, self.font, self.font_size);
-			let total_w =
-				if constraints.max_width.is_finite() && constraints.max_width > (text_w + 8.0 + switch_w) {
-					constraints.max_width
-				} else {
-					text_w + 8.0 + switch_w
-				};
+			let total_w = if constraints.max_width.is_finite() && constraints.max_width > (text_w + 8.0 + switch_w) {
+				constraints.max_width
+			} else {
+				text_w + 8.0 + switch_w
+			};
 			let total_h = (text_h + 8.0).max(switch_h);
 			constraints.constrain(Vec2::new(total_w.ceil(), total_h.ceil()))
 		}
@@ -118,12 +117,9 @@ impl Widget for Switch {
 		let thumb_color = thumb_inactive_color.interpolate(&thumb_active_color, t_clamped);
 
 		canvas.draw(
-			RectShape::new(
-				Rect::new(thumb_x, thumb_y, thumb_size, thumb_size),
-				thumb_color,
-			)
-			.radius(thumb_radius)
-			.noise(0.15 * (1.0 - t_clamped)),
+			RectShape::new(Rect::new(thumb_x, thumb_y, thumb_size, thumb_size), thumb_color)
+				.radius(thumb_radius)
+				.noise(0.15 * (1.0 - t_clamped)),
 		);
 
 		if !self.label.is_empty() {
@@ -137,10 +133,7 @@ impl Widget for Switch {
 				None => Font::new(fface, self.font_size),
 			};
 
-			let text_color = self
-				.color
-				.map(|c| c.get(monet))
-				.unwrap_or_else(|| monet[MonetRole::OnSurface]);
+			let text_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::OnSurface]);
 			canvas.draw(TextShape::new(
 				&self.label,
 				font,
@@ -165,12 +158,7 @@ impl Widget for Switch {
 		EventResponse::Ignored
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"checked" => {
 				let b = value.expect_bool()?;
@@ -213,9 +201,7 @@ pub struct SwitchBuilder {
 
 impl SwitchBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Switch::default(),
-		}
+		Self { inner: Switch::default() }
 	}
 
 	pub fn text(mut self, text: impl Into<String>) -> Self {

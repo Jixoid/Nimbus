@@ -135,9 +135,7 @@ impl<'a> LayoutCtx<'a> {
 	}
 
 	pub fn set_child_position(&mut self, child_id: ObjectID, local_pos: Vec2<f32>) {
-		self
-			.tree
-			.set_child_position(self.node_id, child_id, local_pos);
+		self.tree.set_child_position(self.node_id, child_id, local_pos);
 	}
 
 	pub fn set_clip_children(&mut self, clip: bool) {
@@ -152,21 +150,11 @@ impl<'a> LayoutCtx<'a> {
 		FontManager::default_font().measure_text(text, font_size)
 	}
 
-	pub fn measure_text_with_font(
-		&self,
-		text: &str,
-		_font_id: Option<FontId>,
-		font_size: f32,
-	) -> (f32, f32) {
+	pub fn measure_text_with_font(&self, text: &str, _font_id: Option<FontId>, font_size: f32) -> (f32, f32) {
 		FontManager::default_font().measure_text(text, font_size)
 	}
 
-	pub fn measure_text_with_face(
-		&self,
-		face: &nimbus_render2d::FontFace,
-		text: &str,
-		font_size: f32,
-	) -> (f32, f32) {
+	pub fn measure_text_with_face(&self, face: &nimbus_render2d::FontFace, text: &str, font_size: f32) -> (f32, f32) {
 		face.measure_text(text, font_size)
 	}
 }

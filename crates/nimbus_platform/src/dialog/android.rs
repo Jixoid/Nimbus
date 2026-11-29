@@ -107,9 +107,7 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 				},
 			];
 			if let Err(e) = env.register_native_methods(&cls, &natives) {
-				nimbus_warn!(
-					"Failed to register NimbusActivity native methods (using plain NativeActivity?): {e}"
-				);
+				nimbus_warn!("Failed to register NimbusActivity native methods (using plain NativeActivity?): {e}");
 			}
 		}
 
@@ -122,12 +120,7 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 	});
 }
 
-extern "system" fn native_on_message_result(
-	_env: JNIEnv<'_>,
-	_class: JClass<'_>,
-	request_id: jlong,
-	result_code: jint,
-) {
+extern "system" fn native_on_message_result(_env: JNIEnv<'_>, _class: JClass<'_>, request_id: jlong, result_code: jint) {
 	let cb = pending_map().lock().unwrap().remove(&(request_id as i64));
 	if let Some(PendingCallback::Message(f)) = cb {
 		let res = match result_code {
@@ -218,10 +211,7 @@ pub fn pick_file_async(dlg: FileDialog, cb: impl FnOnce(Option<PickedFile>) + Se
 	open_document_picker(dlg, false, PendingCallback::SingleFile(Box::new(cb)));
 }
 
-pub fn pick_files_async(
-	dlg: FileDialog,
-	cb: impl FnOnce(Option<Vec<PickedFile>>) + Send + 'static,
-) {
+pub fn pick_files_async(dlg: FileDialog, cb: impl FnOnce(Option<Vec<PickedFile>>) + Send + 'static) {
 	open_document_picker(dlg, true, PendingCallback::MultiFile(Box::new(cb)));
 }
 
@@ -289,12 +279,7 @@ pub fn pick_folder_async(_dlg: FileDialog, cb: impl FnOnce(Option<PickedFile>) +
 
 	let call_res = (|| -> jni::errors::Result<()> {
 		let mut env = ctx.vm.attach_current_thread()?;
-		env.call_method(
-			&ctx.activity,
-			"openFolderPicker",
-			"(J)V",
-			&[(req_id as jlong).into()],
-		)?;
+		env.call_method(&ctx.activity, "openFolderPicker", "(J)V", &[(req_id as jlong).into()])?;
 		Ok(())
 	})();
 
@@ -347,10 +332,7 @@ pub fn show_message_async(dlg: MessageDialog, cb: impl FnOnce(MessageResult) + S
 	};
 
 	let req_id = NEXT_REQ_ID.fetch_add(1, Ordering::Relaxed);
-	pending_map()
-		.lock()
-		.unwrap()
-		.insert(req_id, PendingCallback::Message(Box::new(cb)));
+	pending_map().lock().unwrap().insert(req_id, PendingCallback::Message(Box::new(cb)));
 
 	let buttons_mode: jint = match dlg.buttons {
 		MessageButtons::Ok => 0,
@@ -367,12 +349,7 @@ pub fn show_message_async(dlg: MessageDialog, cb: impl FnOnce(MessageResult) + S
 			&ctx.activity,
 			"showAlertDialog",
 			"(JLjava/lang/String;Ljava/lang/String;I)V",
-			&[
-				(req_id as jlong).into(),
-				(&title).into(),
-				(&desc).into(),
-				buttons_mode.into(),
-			],
+			&[(req_id as jlong).into(), (&title).into(), (&desc).into(), buttons_mode.into()],
 		)?;
 		Ok(())
 	})();
@@ -386,12 +363,9 @@ pub fn show_message_async(dlg: MessageDialog, cb: impl FnOnce(MessageResult) + S
 }
 
 pub fn open_content_fd(uri: &str, mode: &str) -> io::Result<std::fs::File> {
-	let ctx = ANDROID_CTX.get().ok_or_else(|| {
-		io::Error::new(
-			io::ErrorKind::NotConnected,
-			"Android context not initialized",
-		)
-	})?;
+	let ctx = ANDROID_CTX
+		.get()
+		.ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Android context not initialized"))?;
 	let mut env = ctx
 		.vm
 		.attach_current_thread()
@@ -424,11 +398,7 @@ pub fn open_content_fd(uri: &str, mode: &str) -> io::Result<std::fs::File> {
 	Ok(unsafe { std::fs::File::from_raw_fd(fd) })
 }
 
-extern "system" fn native_on_ime_commit(
-	mut env: JNIEnv<'_>,
-	_class: JClass<'_>,
-	text: JString<'_>,
-) {
+extern "system" fn native_on_ime_commit(mut env: JNIEnv<'_>, _class: JClass<'_>, text: JString<'_>) {
 	if !text.is_null()
 		&& let Ok(s) = env.get_string(&text)
 	{
@@ -436,11 +406,7 @@ extern "system" fn native_on_ime_commit(
 	}
 }
 
-extern "system" fn native_on_ime_key(
-	mut env: JNIEnv<'_>,
-	_class: JClass<'_>,
-	key_name: JString<'_>,
-) {
+extern "system" fn native_on_ime_key(mut env: JNIEnv<'_>, _class: JClass<'_>, key_name: JString<'_>) {
 	if !key_name.is_null()
 		&& let Ok(s) = env.get_string(&key_name)
 	{
@@ -448,12 +414,7 @@ extern "system" fn native_on_ime_key(
 	}
 }
 
-extern "system" fn native_on_ime_set_selection(
-	_env: JNIEnv<'_>,
-	_class: JClass<'_>,
-	start: jint,
-	end: jint,
-) {
+extern "system" fn native_on_ime_set_selection(_env: JNIEnv<'_>, _class: JClass<'_>, start: jint, end: jint) {
 	crate::ime::push_ime_event(crate::ime::ImeEvent::SetSelection {
 		start: start.max(0) as usize,
 		end: end.max(0) as usize,
@@ -465,12 +426,8 @@ pub fn show_soft_keyboard(input_type: i32) {
 		return;
 	};
 	if let Ok(mut env) = ctx.vm.attach_current_thread()
-		&& let Err(e) = env.call_method(
-			&ctx.activity,
-			"showSoftKeyboard",
-			"(I)V",
-			&[input_type.into()],
-		) {
+		&& let Err(e) = env.call_method(&ctx.activity, "showSoftKeyboard", "(I)V", &[input_type.into()])
+	{
 		nimbus_warn!("Failed to call showSoftKeyboard: {e}");
 	}
 }
@@ -507,12 +464,9 @@ pub fn update_ime_state(text: &str, sel_start: i32, sel_end: i32) {
 }
 
 pub fn take_persistable_permission(uri: &str, write: bool) -> io::Result<()> {
-	let ctx = ANDROID_CTX.get().ok_or_else(|| {
-		io::Error::new(
-			io::ErrorKind::NotConnected,
-			"Android context not initialized",
-		)
-	})?;
+	let ctx = ANDROID_CTX
+		.get()
+		.ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Android context not initialized"))?;
 	let mut env = ctx
 		.vm
 		.attach_current_thread()
@@ -527,18 +481,10 @@ pub fn take_persistable_permission(uri: &str, write: bool) -> io::Result<()> {
 			&ctx.activity,
 			"takePersistablePermission",
 			"(Ljava/lang/String;Z)Z",
-			&[
-				(&j_uri).into(),
-				jni::sys::JNI_TRUE.min(if write { 1 } else { 0 }).into(),
-			],
+			&[(&j_uri).into(), jni::sys::JNI_TRUE.min(if write { 1 } else { 0 }).into()],
 		)
 		.and_then(|v| v.z())
-		.map_err(|e| {
-			io::Error::new(
-				io::ErrorKind::Other,
-				format!("takePersistablePermission failed: {e}"),
-			)
-		})?;
+		.map_err(|e| io::Error::new(io::ErrorKind::Other, format!("takePersistablePermission failed: {e}")))?;
 
 	if !ok {
 		return Err(io::Error::new(
@@ -550,12 +496,9 @@ pub fn take_persistable_permission(uri: &str, write: bool) -> io::Result<()> {
 }
 
 pub fn list_tree_children(tree_uri: &str) -> io::Result<Vec<PickedFile>> {
-	let ctx = ANDROID_CTX.get().ok_or_else(|| {
-		io::Error::new(
-			io::ErrorKind::NotConnected,
-			"Android context not initialized",
-		)
-	})?;
+	let ctx = ANDROID_CTX
+		.get()
+		.ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Android context not initialized"))?;
 	let mut env = ctx
 		.vm
 		.attach_current_thread()
@@ -573,12 +516,7 @@ pub fn list_tree_children(tree_uri: &str) -> io::Result<Vec<PickedFile>> {
 			&[(&j_uri).into()],
 		)
 		.and_then(|v| v.l())
-		.map_err(|e| {
-			io::Error::new(
-				io::ErrorKind::Other,
-				format!("listTreeChildren failed: {e}"),
-			)
-		})?;
+		.map_err(|e| io::Error::new(io::ErrorKind::Other, format!("listTreeChildren failed: {e}")))?;
 
 	let arr = JObjectArray::from(arr_obj);
 	let len = env.get_array_length(&arr).unwrap_or(0);

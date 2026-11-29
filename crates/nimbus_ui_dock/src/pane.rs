@@ -10,9 +10,7 @@
 */
 
 
-use nimbus_core::{
-	Anchor, BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget,
-};
+use nimbus_core::{Anchor, BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget};
 use nimbus_math::Vec2;
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_theme::{DColor, MonetRole};
@@ -100,12 +98,7 @@ impl Widget for DockPane {
 		canvas.draw(RectShape::new(ctx.bounds, bg).radius(radius));
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"title" => self.title = value.expect_str()?.to_string(),
 			"closable" => self.closable = value.expect_bool()?,

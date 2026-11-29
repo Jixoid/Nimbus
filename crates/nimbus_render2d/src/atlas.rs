@@ -15,9 +15,8 @@ use std::collections::HashMap;
 use crate::FontId;
 use nimbus_except::*;
 use nimbus_rhi::{
-	AllocationCreate, AllocationLocation, Allocator, Device, Format, Image2, Image2Builder,
-	ImageTiling, ImageUsage, MsaaSamples, Sampler2, Sampler2Builder, SamplerAddressMode,
-	SamplerFilter, TransferTime, UploadImage2Builder, Uploader, View2, View2Builder,
+	AllocationCreate, AllocationLocation, Allocator, Device, Format, Image2, Image2Builder, ImageTiling, ImageUsage, MsaaSamples, Sampler2,
+	Sampler2Builder, SamplerAddressMode, SamplerFilter, TransferTime, UploadImage2Builder, Uploader, View2, View2Builder,
 };
 
 
@@ -60,20 +59,10 @@ impl GlyphAtlas {
 
 		let view = View2Builder::new(image.as_ref(), Format::Norm8U).build(allocator);
 
-		let sampler = Sampler2Builder::new(
-			[SamplerAddressMode::ClampToEdge; 3],
-			SamplerFilter::Linear,
-			SamplerFilter::Linear,
-		)
-		.build(allocator);
+		let sampler = Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(allocator);
 
 		let texture_id = device.write_texture_descriptor(view.as_ref(), sampler.as_ref());
-		nimbus_verb!(
-			"GlyphAtlas created ({}x{}) with texture_id={}",
-			ATLAS_SIZE,
-			ATLAS_SIZE,
-			texture_id
-		);
+		nimbus_verb!("GlyphAtlas created ({}x{}) with texture_id={}", ATLAS_SIZE, ATLAS_SIZE, texture_id);
 
 		let cpu_buffer = vec![0u8; (ATLAS_SIZE * ATLAS_SIZE) as usize];
 
@@ -97,13 +86,7 @@ impl GlyphAtlas {
 		self.texture_id
 	}
 
-	pub fn get_or_cache(
-		&mut self,
-		font_id: FontId,
-		ch: char,
-		size_px: u32,
-		font: &fontdue::Font,
-	) -> Option<CachedGlyph> {
+	pub fn get_or_cache(&mut self, font_id: FontId, ch: char, size_px: u32, font: &fontdue::Font) -> Option<CachedGlyph> {
 		if let Some(glyph) = self.cache.get(&(font_id, ch, size_px)) {
 			return Some(*glyph);
 		}
@@ -139,8 +122,7 @@ impl GlyphAtlas {
 		for row in 0..h {
 			let src_idx = (row * w) as usize;
 			let dst_idx = ((self.cursor_y + row) * self.width + self.cursor_x) as usize;
-			self.cpu_buffer[dst_idx..dst_idx + w as usize]
-				.copy_from_slice(&bitmap[src_idx..src_idx + w as usize]);
+			self.cpu_buffer[dst_idx..dst_idx + w as usize].copy_from_slice(&bitmap[src_idx..src_idx + w as usize]);
 		}
 
 		let uv_rect = [

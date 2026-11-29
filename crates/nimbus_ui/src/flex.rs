@@ -12,10 +12,7 @@
 
 use std::cell::Cell;
 
-use nimbus_core::{
-	Anchor, BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, LayoutCtx, PropertyCtx,
-	PropertyValue, Widget,
-};
+use nimbus_core::{Anchor, BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, LayoutCtx, PropertyCtx, PropertyValue, Widget};
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_theme::{DColor, MonetRole};
@@ -86,10 +83,7 @@ impl Widget for VBox {
 		for child in children {
 			let anchor = ctx.child_anchor(child);
 			let is_expand_y = can_expand_y && matches!(anchor, Some(Anchor::Fill));
-			let is_fill_x = matches!(
-				anchor,
-				Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill)
-			);
+			let is_fill_x = matches!(anchor, Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill));
 
 			if is_expand_y {
 				expand_count += 1;
@@ -155,9 +149,7 @@ impl Widget for VBox {
 				size = ctx.layout_child(child, c);
 			}
 			let pos_x = match anchor {
-				Some(Anchor::Center | Anchor::TopCenter | Anchor::BottomCenter) => {
-					self.padding + (inner_w - size.x).max(0.0) * 0.5
-				}
+				Some(Anchor::Center | Anchor::TopCenter | Anchor::BottomCenter) => self.padding + (inner_w - size.x).max(0.0) * 0.5,
 				Some(Anchor::CenterRight | Anchor::TopRight | Anchor::BottomRight | Anchor::RightFill) => {
 					self.padding + (inner_w - size.x).max(0.0)
 				}
@@ -189,11 +181,7 @@ impl Widget for VBox {
 		}
 
 		if self.shadow_blur > 0.0 {
-			shape = shape.shadow(
-				monet[MonetRole::Shadow],
-				Vec2::new(0.0, 4.0),
-				self.shadow_blur,
-			);
+			shape = shape.shadow(monet[MonetRole::Shadow], Vec2::new(0.0, 4.0), self.shadow_blur);
 		}
 
 		canvas.draw(shape);
@@ -210,9 +198,7 @@ impl Widget for VBox {
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		if self.scrollable {
-			self
-				.scroll
-				.handle_event(ctx, event, self.last_bounds.get(), true)
+			self.scroll.handle_event(ctx, event, self.last_bounds.get(), true)
 		} else {
 			EventResponse::Ignored
 		}
@@ -226,12 +212,7 @@ impl Widget for VBox {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"scrollable" => self.scrollable = value.expect_bool()?,
 			"spacing" => self.spacing = value.expect_f32()?,
@@ -261,9 +242,7 @@ pub struct VBoxBuilder {
 
 impl VBoxBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: VBox::default(),
-		}
+		Self { inner: VBox::default() }
 	}
 
 	pub fn spacing(mut self, spacing: f32) -> Self {
@@ -391,10 +370,7 @@ impl Widget for HBox {
 		for child in children {
 			let anchor = ctx.child_anchor(child);
 			let is_expand_x = can_expand_x && matches!(anchor, Some(Anchor::Fill));
-			let is_fill_y = matches!(
-				anchor,
-				Some(Anchor::Fill | Anchor::LeftFill | Anchor::RightFill)
-			);
+			let is_fill_y = matches!(anchor, Some(Anchor::Fill | Anchor::LeftFill | Anchor::RightFill));
 
 			if is_expand_x {
 				expand_count += 1;
@@ -460,12 +436,10 @@ impl Widget for HBox {
 				size = ctx.layout_child(child, c);
 			}
 			let pos_y = match anchor {
-				Some(Anchor::Center | Anchor::CenterLeft | Anchor::CenterRight) => {
-					self.padding + (inner_h - size.y).max(0.0) * 0.5
+				Some(Anchor::Center | Anchor::CenterLeft | Anchor::CenterRight) => self.padding + (inner_h - size.y).max(0.0) * 0.5,
+				Some(Anchor::BottomCenter | Anchor::BottomLeft | Anchor::BottomRight | Anchor::BottomFill) => {
+					self.padding + (inner_h - size.y).max(0.0)
 				}
-				Some(
-					Anchor::BottomCenter | Anchor::BottomLeft | Anchor::BottomRight | Anchor::BottomFill,
-				) => self.padding + (inner_h - size.y).max(0.0),
 				_ => self.padding,
 			};
 			ctx.set_child_position(child, Vec2::new(pos_x, pos_y));
@@ -494,11 +468,7 @@ impl Widget for HBox {
 		}
 
 		if self.shadow_blur > 0.0 {
-			shape = shape.shadow(
-				monet[MonetRole::Shadow],
-				Vec2::new(0.0, 4.0),
-				self.shadow_blur,
-			);
+			shape = shape.shadow(monet[MonetRole::Shadow], Vec2::new(0.0, 4.0), self.shadow_blur);
 		}
 
 		canvas.draw(shape);
@@ -515,9 +485,7 @@ impl Widget for HBox {
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		if self.scrollable {
-			self
-				.scroll
-				.handle_event(ctx, event, self.last_bounds.get(), false)
+			self.scroll.handle_event(ctx, event, self.last_bounds.get(), false)
 		} else {
 			EventResponse::Ignored
 		}
@@ -531,12 +499,7 @@ impl Widget for HBox {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"scrollable" => self.scrollable = value.expect_bool()?,
 			"spacing" => self.spacing = value.expect_f32()?,
@@ -566,9 +529,7 @@ pub struct HBoxBuilder {
 
 impl HBoxBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: HBox::default(),
-		}
+		Self { inner: HBox::default() }
 	}
 
 	pub fn spacing(mut self, spacing: f32) -> Self {

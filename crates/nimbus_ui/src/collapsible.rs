@@ -14,8 +14,8 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use nimbus_core::{
-	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent,
-	IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyError, PropertyValue, Widget,
+	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback,
+	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -81,11 +81,9 @@ impl Collapsible {
 		self.open = open;
 		let target = if open { 1.0 } else { 0.0 };
 		if animate {
-			self.progress.set_target(
-				target,
-				Duration::from_millis(220),
-				Easing::EmphasizedDecelerate,
-			);
+			self
+				.progress
+				.set_target(target, Duration::from_millis(220), Easing::EmphasizedDecelerate);
 		} else {
 			self.progress.snap_to(target);
 		}
@@ -105,22 +103,12 @@ impl Collapsible {
 			bounds.x(),
 			bounds.y(),
 			bounds.width(),
-			self
-				.header_height
-				.min(bounds.height().max(self.header_height)),
+			self.header_height.min(bounds.height().max(self.header_height)),
 		)
 	}
 }
 
-fn draw_rotating_chevron(
-	canvas: &mut Canvas2D,
-	cx: f32,
-	cy: f32,
-	size: f32,
-	thickness: f32,
-	angle: f32,
-	color: Color,
-) {
+fn draw_rotating_chevron(canvas: &mut Canvas2D, cx: f32, cy: f32, size: f32, thickness: f32, angle: f32, color: Color) {
 	let cos_a = angle.cos();
 	let sin_a = angle.sin();
 	let steps = (size / 0.35).ceil().max(12.0) as usize;
@@ -140,13 +128,7 @@ fn draw_rotating_chevron(
 		for &p in arms {
 			let rx = p.x * cos_a - p.y * sin_a;
 			let ry = p.x * sin_a + p.y * cos_a;
-			canvas.draw(
-				RectShape::new(
-					Rect::new(cx + rx - r, cy + ry - r, thickness, thickness),
-					color,
-				)
-				.radius(r),
-			);
+			canvas.draw(RectShape::new(Rect::new(cx + rx - r, cy + ry - r, thickness, thickness), color).radius(r));
 		}
 	}
 }
@@ -178,10 +160,7 @@ impl Widget for Collapsible {
 
 		for child in children {
 			let anchor = ctx.child_anchor(child);
-			let is_fill_x = matches!(
-				anchor,
-				Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill)
-			);
+			let is_fill_x = matches!(anchor, Some(Anchor::Fill | Anchor::TopFill | Anchor::BottomFill));
 			let child_constraints = if is_fill_x && tight_w {
 				BoxConstraints::new(avail_w, avail_w, 0.0, f32::INFINITY)
 			} else {
@@ -217,9 +196,7 @@ impl Widget for Collapsible {
 				size = ctx.layout_child(child, c);
 			}
 			let pos_x = match anchor {
-				Some(Anchor::Center | Anchor::TopCenter | Anchor::BottomCenter) => {
-					self.padding + (inner_w - size.x).max(0.0) * 0.5
-				}
+				Some(Anchor::Center | Anchor::TopCenter | Anchor::BottomCenter) => self.padding + (inner_w - size.x).max(0.0) * 0.5,
 				Some(Anchor::CenterRight | Anchor::TopRight | Anchor::BottomRight | Anchor::RightFill) => {
 					self.padding + (inner_w - size.x).max(0.0)
 				}
@@ -265,9 +242,7 @@ impl Widget for Collapsible {
 		} else {
 			0.0
 		};
-		let header_h = (self.header_height - inset)
-			.min(ctx.bounds.height())
-			.max(0.0);
+		let header_h = (self.header_height - inset).min(ctx.bounds.height()).max(0.0);
 		let header_rect = Rect::new(
 			ctx.bounds.x() + inset,
 			ctx.bounds.y() + inset,
@@ -290,8 +265,7 @@ impl Widget for Collapsible {
 				.unwrap_or_else(|| monet[MonetRole::SurfaceContainerHigh])
 		};
 
-		let mut header_shape =
-			RectShape::new(header_rect, header_bg).radius4([top_r, top_r, bot_r, bot_r]);
+		let mut header_shape = RectShape::new(header_rect, header_bg).radius4([top_r, top_r, bot_r, bot_r]);
 		if !has_expanded_body && self.border_width > 0.0 {
 			header_shape = header_shape.border(border_col, self.border_width);
 		}
@@ -303,21 +277,9 @@ impl Widget for Collapsible {
 			None => Font::new(fface, self.font_size),
 		};
 		let (_, text_h) = canvas.measure_text(&self.title, self.font_size);
-		let text_color = self
-			.color
-			.map(|c| c.get(monet))
-			.unwrap_or_else(|| monet[MonetRole::OnSurface]);
-		let text_pos = Vec2::new(
-			header_rect.x() + 14.0,
-			header_rect.y() + (header_rect.height() - text_h) * 0.5,
-		);
-		canvas.draw(TextShape::new(
-			&self.title,
-			font,
-			self.font_size,
-			text_pos,
-			text_color,
-		));
+		let text_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::OnSurface]);
+		let text_pos = Vec2::new(header_rect.x() + 14.0, header_rect.y() + (header_rect.height() - text_h) * 0.5);
+		canvas.draw(TextShape::new(&self.title, font, self.font_size, text_pos, text_color));
 
 		let chevron_color = monet[MonetRole::OnSurfaceVariant];
 		let angle = t * std::f32::consts::FRAC_PI_2;
@@ -372,12 +334,7 @@ impl Widget for Collapsible {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"title" => self.title = value.expect_str()?.to_string(),
 			"expanded" => self.set_open(value.expect_bool()?, false),

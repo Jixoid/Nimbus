@@ -73,12 +73,7 @@ impl VkBuffer {
 		}
 	}
 
-	pub fn new_unowned(
-		device: &ash::Device,
-		handle: vk::Buffer,
-		size: u64,
-		device_address: u64,
-	) -> Self {
+	pub fn new_unowned(device: &ash::Device, handle: vk::Buffer, size: u64, device_address: u64) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(BufferInner {
 				device: device.clone(),

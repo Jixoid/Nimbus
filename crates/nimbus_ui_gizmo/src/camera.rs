@@ -31,26 +31,12 @@ pub struct GizmoCamera {
 
 impl Default for GizmoCamera {
 	fn default() -> Self {
-		Self::from_orbit(
-			Vec3::ZERO,
-			5.0,
-			0.65,
-			0.45,
-			Rad::new(std::f32::consts::FRAC_PI_4),
-			16.0 / 9.0,
-		)
+		Self::from_orbit(Vec3::ZERO, 5.0, 0.65, 0.45, Rad::new(std::f32::consts::FRAC_PI_4), 16.0 / 9.0)
 	}
 }
 
 impl GizmoCamera {
-	pub fn from_orbit(
-		target: Vec3<f32>,
-		distance: f32,
-		yaw: f32,
-		pitch: f32,
-		fov_y: Rad<f32>,
-		aspect: f32,
-	) -> Self {
+	pub fn from_orbit(target: Vec3<f32>, distance: f32, yaw: f32, pitch: f32, fov_y: Rad<f32>, aspect: f32) -> Self {
 		let dist = distance.max(0.2);
 		let clamped_pitch = pitch.clamp(-1.55, 1.55);
 		let (sp, cp) = clamped_pitch.sin_cos();
@@ -60,13 +46,7 @@ impl GizmoCamera {
 		Self::look_at(target + offset, target, Vec3::UP, fov_y, aspect)
 	}
 
-	pub fn from_orientation(
-		target: Vec3<f32>,
-		distance: f32,
-		orientation: Quat<f32>,
-		fov_y: Rad<f32>,
-		aspect: f32,
-	) -> Self {
+	pub fn from_orientation(target: Vec3<f32>, distance: f32, orientation: Quat<f32>, fov_y: Rad<f32>, aspect: f32) -> Self {
 		let orientation = orientation.normalize();
 		let dist = distance.max(0.2);
 		let aspect = aspect.max(0.01);
@@ -93,13 +73,7 @@ impl GizmoCamera {
 		}
 	}
 
-	pub fn look_at(
-		eye: Vec3<f32>,
-		target: Vec3<f32>,
-		world_up: Vec3<f32>,
-		fov_y: Rad<f32>,
-		aspect: f32,
-	) -> Self {
+	pub fn look_at(eye: Vec3<f32>, target: Vec3<f32>, world_up: Vec3<f32>, fov_y: Rad<f32>, aspect: f32) -> Self {
 		let to_target = target - eye;
 		let distance = to_target.length().max(0.2);
 		let forward = to_target.normalize();
@@ -155,8 +129,7 @@ impl GizmoCamera {
 		let ndc_y = 1.0 - ((screen_pos.y - viewport.y()) / h) * 2.0;
 		let tan_half = (self.fov_y * 0.5).tan();
 
-		let dir =
-			self.forward + self.right * (ndc_x * aspect * tan_half) + self.up * (ndc_y * tan_half);
+		let dir = self.forward + self.right * (ndc_x * aspect * tan_half) + self.up * (ndc_y * tan_half);
 		Ray::new(self.position, dir)
 	}
 
@@ -168,11 +141,7 @@ impl GizmoCamera {
 	}
 }
 
-pub(crate) fn closest_axis_param(
-	ray: &Ray<f32>,
-	axis_origin: Vec3<f32>,
-	axis_dir: Vec3<f32>,
-) -> Option<f32> {
+pub(crate) fn closest_axis_param(ray: &Ray<f32>, axis_origin: Vec3<f32>, axis_dir: Vec3<f32>) -> Option<f32> {
 	let w0 = axis_origin - ray.origin;
 	let a = axis_dir.dot(&axis_dir);
 	let b = axis_dir.dot(&ray.direction);
@@ -273,35 +242,15 @@ mod tests {
 		];
 		for preset in presets {
 			let (yaw, pitch) = preset.orbit_angles();
-			let cam = GizmoCamera::from_orbit(
-				Vec3::ZERO,
-				5.0,
-				yaw,
-				pitch,
-				Rad::new(std::f32::consts::FRAC_PI_4),
-				16.0 / 9.0,
-			);
-			let rebuilt = GizmoCamera::from_orientation(
-				cam.target,
-				cam.distance,
-				cam.orientation,
-				cam.fov_y,
-				cam.aspect,
-			);
+			let cam = GizmoCamera::from_orbit(Vec3::ZERO, 5.0, yaw, pitch, Rad::new(std::f32::consts::FRAC_PI_4), 16.0 / 9.0);
+			let rebuilt = GizmoCamera::from_orientation(cam.target, cam.distance, cam.orientation, cam.fov_y, cam.aspect);
 			assert!((cam.right - rebuilt.right).length() < 1e-4);
 			assert!((cam.up - rebuilt.up).length() < 1e-4);
 			assert!((cam.forward - rebuilt.forward).length() < 1e-4);
 		}
 
 		let a = GizmoCamera::default();
-		let b = GizmoCamera::from_orbit(
-			Vec3::ZERO,
-			5.0,
-			0.0,
-			1.54,
-			Rad::new(std::f32::consts::FRAC_PI_4),
-			16.0 / 9.0,
-		);
+		let b = GizmoCamera::from_orbit(Vec3::ZERO, 5.0, 0.0, 1.54, Rad::new(std::f32::consts::FRAC_PI_4), 16.0 / 9.0);
 		let mid = a.interpolate(&b, 0.5);
 		assert!(mid.orientation.is_normalized(1e-3));
 		assert!((mid.right.dot(&mid.up)).abs() < 1e-4);

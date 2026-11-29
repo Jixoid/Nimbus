@@ -161,15 +161,7 @@ pub fn cmd_barriers(
 		}
 
 		unsafe {
-			device.cmd_pipeline_barrier(
-				cmd,
-				src_stage,
-				dst_stage,
-				dep_flags,
-				&legacy_mem,
-				&[],
-				&legacy_img,
-			);
+			device.cmd_pipeline_barrier(cmd, src_stage, dst_stage, dep_flags, &legacy_mem, &[], &legacy_img);
 		}
 	}
 }

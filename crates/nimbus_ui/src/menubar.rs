@@ -14,8 +14,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
+	BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, ObjectID,
+	PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -154,9 +154,7 @@ impl MenuBar {
 		self.active_index = Some(index);
 
 		ctx.push_task(move |tree: &mut UiTree| {
-			let prev_ov = tree
-				.get_widget::<MenuBar>(bar_id)
-				.and_then(|b| b.overlay_id);
+			let prev_ov = tree.get_widget::<MenuBar>(bar_id).and_then(|b| b.overlay_id);
 			if let Some(old_id) = prev_ov {
 				tree.remove(old_id);
 			}
@@ -234,15 +232,9 @@ impl Widget for MenuBar {
 			let is_hovered = self.hovered_index == Some(i) && !item.disabled;
 
 			if is_active {
-				canvas.draw(
-					RectShape::new(*rect, monet[MonetRole::Primary])
-						.radius(item_radius)
-						.noise(0.08),
-				);
+				canvas.draw(RectShape::new(*rect, monet[MonetRole::Primary]).radius(item_radius).noise(0.08));
 			} else if is_hovered {
-				canvas.draw(
-					RectShape::new(*rect, monet[MonetRole::SurfaceContainerHighest]).radius(item_radius),
-				);
+				canvas.draw(RectShape::new(*rect, monet[MonetRole::SurfaceContainerHighest]).radius(item_radius));
 			}
 
 			let text_col = if item.disabled {
@@ -256,17 +248,8 @@ impl Widget for MenuBar {
 			};
 
 			let (tw, th) = canvas.measure_text(&item.text, self.font_size);
-			let pos = Vec2::new(
-				rect.x() + (rect.width() - tw) * 0.5,
-				rect.y() + (rect.height() - th) * 0.5,
-			);
-			canvas.draw(TextShape::new(
-				&item.text,
-				font,
-				self.font_size,
-				pos,
-				text_col,
-			));
+			let pos = Vec2::new(rect.x() + (rect.width() - tw) * 0.5, rect.y() + (rect.height() - th) * 0.5);
+			canvas.draw(TextShape::new(&item.text, font, self.font_size, pos, text_col));
 		}
 	}
 
@@ -310,9 +293,7 @@ impl Widget for MenuBar {
 				position,
 			} => {
 				if let Some(pressed) = self.pressed_index.take() {
-					if bounds.contains_point(*position)
-						&& self.item_at_pos(bounds, *position) == Some(pressed)
-					{
+					if bounds.contains_point(*position) && self.item_at_pos(bounds, *position) == Some(pressed) {
 						if self.active_index == Some(pressed) {
 							self.close_menu(ctx);
 						} else {
@@ -337,12 +318,7 @@ impl Widget for MenuBar {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"items" => {
 				let arr = value.expect_array()?;
@@ -380,9 +356,7 @@ pub struct MenuBarBuilder {
 
 impl MenuBarBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: MenuBar::default(),
-		}
+		Self { inner: MenuBar::default() }
 	}
 
 	pub fn items(mut self, items: Vec<PopupItem>) -> Self {
@@ -468,12 +442,7 @@ impl MenuPopupOverlay {
 		font_size: f32,
 	) -> Self {
 		let selected_leaf = Rc::new(RefCell::new(None));
-		let popup = Self::build_popup(
-			&menus[active_index].items,
-			font,
-			font_size,
-			selected_leaf.clone(),
-		);
+		let popup = Self::build_popup(&menus[active_index].items, font, font_size, selected_leaf.clone());
 
 		Self {
 			owner_id,
@@ -489,19 +458,15 @@ impl MenuPopupOverlay {
 		}
 	}
 
-	fn build_popup(
-		items: &[PopupItem],
-		font: Option<FontId>,
-		font_size: f32,
-		selected_leaf: Rc<RefCell<Option<(usize, String)>>>,
-	) -> Popup {
-		let mut builder = Popup::builder()
-			.items(items.to_vec())
-			.font_size(font_size)
-			.open(true)
-			.on_selected(move |idx: usize, text: String| {
-				*selected_leaf.borrow_mut() = Some((idx, text));
-			});
+	fn build_popup(items: &[PopupItem], font: Option<FontId>, font_size: f32, selected_leaf: Rc<RefCell<Option<(usize, String)>>>) -> Popup {
+		let mut builder =
+			Popup::builder()
+				.items(items.to_vec())
+				.font_size(font_size)
+				.open(true)
+				.on_selected(move |idx: usize, text: String| {
+					*selected_leaf.borrow_mut() = Some((idx, text));
+				});
 		if let Some(f) = font {
 			builder = builder.font(f);
 		}
@@ -539,11 +504,7 @@ impl MenuPopupOverlay {
 	}
 
 	fn popup_rect(&self, win_bounds: Rect<f32>) -> Rect<f32> {
-		let anchor = self
-			.item_rects
-			.get(self.active_index)
-			.copied()
-			.unwrap_or(self.bar_bounds);
+		let anchor = self.item_rects.get(self.active_index).copied().unwrap_or(self.bar_bounds);
 		let w = self.popup_size.x;
 		let h = self.popup_size.y;
 
@@ -579,16 +540,9 @@ impl MenuPopupOverlay {
 	}
 
 	fn resolve_selected_action(&self, idx: usize, fallback_text: String) -> (String, String) {
-		let menu_title = self
-			.menus
-			.get(self.active_index)
-			.map(|m| m.text.clone())
-			.unwrap_or_default();
+		let menu_title = self.menus.get(self.active_index).map(|m| m.text.clone()).unwrap_or_default();
 		let current_items = self.popup.current_items();
-		let act = current_items
-			.get(idx)
-			.and_then(|it| it.action.clone())
-			.unwrap_or(fallback_text);
+		let act = current_items.get(idx).and_then(|it| it.action.clone()).unwrap_or(fallback_text);
 		(act, menu_title)
 	}
 }
@@ -716,9 +670,7 @@ impl Widget for MenuPopupOverlay {
 			}
 
 			InputEvent::Key {
-				key_name,
-				pressed: true,
-				..
+				key_name, pressed: true, ..
 			} => {
 				if key_name == "Escape" {
 					self.dismiss(ctx, None);

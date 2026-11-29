@@ -15,8 +15,7 @@ use ash::vk;
 
 use nimbus_math::Vec4;
 use nimbus_rhi::{
-	Buffer, Command, CommandState, IndexType, PipelineCompute, PipelineGraphics, RecordCompute,
-	RecordGraphics, RenderTarget, ShaderStage,
+	Buffer, Command, CommandState, IndexType, PipelineCompute, PipelineGraphics, RecordCompute, RecordGraphics, RenderTarget, ShaderStage,
 };
 
 use crate::command::cmd_barriers;
@@ -57,13 +56,9 @@ impl VkCommand {
 	fn push_constant_impl(&self, stage: ShaderStage, offset: u32, bytes: &[u8]) {
 		if self.current_pipeline_layout != vk::PipelineLayout::null() && !bytes.is_empty() {
 			unsafe {
-				self.device.cmd_push_constants(
-					self.handle,
-					self.current_pipeline_layout,
-					to_vk_shader_stage(stage),
-					offset,
-					bytes,
-				);
+				self
+					.device
+					.cmd_push_constants(self.handle, self.current_pipeline_layout, to_vk_shader_stage(stage), offset, bytes);
 			}
 		}
 	}
@@ -75,8 +70,7 @@ impl Command for VkCommand {
 	}
 
 	fn begin(&mut self) {
-		let begin_info =
-			vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+		let begin_info = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
 
 		unsafe {
 			self
@@ -89,28 +83,19 @@ impl Command for VkCommand {
 
 	fn end(&mut self) {
 		unsafe {
-			self
-				.device
-				.end_command_buffer(self.handle)
-				.expect("Failed to end command buffer");
+			self.device.end_command_buffer(self.handle).expect("Failed to end command buffer");
 		}
 		self.state = CommandState::Executable;
 	}
 
-	fn begin_graphics(
-		&mut self,
-		target: &dyn RenderTarget,
-		clear_color: Option<Vec4<f32>>,
-	) -> &mut dyn RecordGraphics {
+	fn begin_graphics(&mut self, target: &dyn RenderTarget, clear_color: Option<Vec4<f32>>) -> &mut dyn RecordGraphics {
 		let target = target
 			.as_any()
 			.downcast_ref::<VkRenderTarget>()
 			.expect("Invalid RenderTarget backend type");
 
 		let is_clear = clear_color.is_some();
-		let clear_rgba = clear_color
-			.map(|c| [c.x, c.y, c.z, c.w])
-			.unwrap_or([0.0; 4]);
+		let clear_rgba = clear_color.map(|c| [c.x, c.y, c.z, c.w]).unwrap_or([0.0; 4]);
 
 		let depth_layout = if self.compat.caps.use_dynamic_rendering() {
 			vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL
@@ -123,11 +108,7 @@ impl Command for VkCommand {
 		} else {
 			target.final_layout
 		};
-		let old_depth_layout = if is_clear {
-			vk::ImageLayout::UNDEFINED
-		} else {
-			depth_layout
-		};
+		let old_depth_layout = if is_clear { vk::ImageLayout::UNDEFINED } else { depth_layout };
 
 		// 1. Image barriers: Color -> COLOR_ATTACHMENT_OPTIMAL, Depth -> depth_layout
 		let mut barriers = Vec::with_capacity(4);
@@ -135,15 +116,10 @@ impl Command for VkCommand {
 		if target.color_image != vk::Image::null() {
 			barriers.push(
 				vk::ImageMemoryBarrier2::default()
-					.src_stage_mask(
-						vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
-							| vk::PipelineStageFlags2::FRAGMENT_SHADER,
-					)
+					.src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::FRAGMENT_SHADER)
 					.src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ)
 					.dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-					.dst_access_mask(
-						vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-					)
+					.dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
 					.old_layout(old_color_layout)
 					.new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
 					.image(target.color_image)
@@ -187,17 +163,9 @@ impl Command for VkCommand {
 							| vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS
 							| vk::PipelineStageFlags2::FRAGMENT_SHADER,
 					)
-					.src_access_mask(
-						vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ,
-					)
-					.dst_stage_mask(
-						vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-							| vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-					)
-					.dst_access_mask(
-						vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
-							| vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
-					)
+					.src_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ)
+					.dst_stage_mask(vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
+					.dst_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
 					.old_layout(old_depth_layout)
 					.new_layout(depth_layout)
 					.image(target.depth_image)
@@ -220,13 +188,8 @@ impl Command for VkCommand {
 							| vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS
 							| vk::PipelineStageFlags2::FRAGMENT_SHADER,
 					)
-					.src_access_mask(
-						vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ,
-					)
-					.dst_stage_mask(
-						vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-							| vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-					)
+					.src_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ)
+					.dst_stage_mask(vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
 					.dst_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
 					.old_layout(vk::ImageLayout::UNDEFINED)
 					.new_layout(depth_layout)
@@ -267,9 +230,7 @@ impl Command for VkCommand {
 		if self.compat.caps.use_dynamic_rendering() {
 			let color_attachments = if !is_depth_only {
 				let clear_val = vk::ClearValue {
-					color: vk::ClearColorValue {
-						float32: clear_rgba,
-					},
+					color: vk::ClearColorValue { float32: clear_rgba },
 				};
 
 				let has_resolve = target.resolve_view != vk::ImageView::null();
@@ -297,9 +258,7 @@ impl Command for VkCommand {
 			};
 
 			let has_depth_resolve = target.resolve_depth_view != vk::ImageView::null();
-			let depth_store_op = if is_depth_only
-				|| (!has_depth_resolve && target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-			{
+			let depth_store_op = if is_depth_only || (!has_depth_resolve && target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL) {
 				vk::AttachmentStoreOp::STORE
 			} else {
 				vk::AttachmentStoreOp::DONT_CARE
@@ -311,10 +270,7 @@ impl Command for VkCommand {
 				.load_op(load_op)
 				.store_op(depth_store_op)
 				.clear_value(vk::ClearValue {
-					depth_stencil: vk::ClearDepthStencilValue {
-						depth: 1.0,
-						stencil: 0,
-					},
+					depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
 				});
 
 			if has_depth_resolve {
@@ -335,9 +291,7 @@ impl Command for VkCommand {
 
 			if self.compat.caps.has_dynamic_rendering_core {
 				unsafe {
-					self
-						.device
-						.cmd_begin_rendering(self.handle, &rendering_info);
+					self.device.cmd_begin_rendering(self.handle, &rendering_info);
 				}
 			} else if let Some(dr) = &self.compat.dynamic_rendering_khr {
 				unsafe {
@@ -353,11 +307,7 @@ impl Command for VkCommand {
 				.expect("Failed to get/create fallback render pass");
 			let fb_key = FramebufferKey {
 				render_pass,
-				color_view: if is_depth_only {
-					vk::ImageView::null()
-				} else {
-					target.color_view
-				},
+				color_view: if is_depth_only { vk::ImageView::null() } else { target.color_view },
 				resolve_view: if is_depth_only {
 					vk::ImageView::null()
 				} else {
@@ -380,9 +330,7 @@ impl Command for VkCommand {
 			let mut clear_values = Vec::with_capacity(3);
 			if !is_depth_only {
 				clear_values.push(vk::ClearValue {
-					color: vk::ClearColorValue {
-						float32: clear_rgba,
-					},
+					color: vk::ClearColorValue { float32: clear_rgba },
 				});
 				if target.resolve_view != vk::ImageView::null() {
 					clear_values.push(vk::ClearValue {
@@ -392,10 +340,7 @@ impl Command for VkCommand {
 			}
 			if target.depth_image != vk::Image::null() {
 				clear_values.push(vk::ClearValue {
-					depth_stencil: vk::ClearDepthStencilValue {
-						depth: 1.0,
-						stencil: 0,
-					},
+					depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
 				});
 			}
 
@@ -452,18 +397,11 @@ impl Command for VkCommand {
 				target.color_image
 			};
 
-			let (dst_stage, dst_access) =
-				if target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL {
-					(
-						vk::PipelineStageFlags2::FRAGMENT_SHADER,
-						vk::AccessFlags2::SHADER_READ,
-					)
-				} else {
-					(
-						vk::PipelineStageFlags2::BOTTOM_OF_PIPE,
-						vk::AccessFlags2::NONE,
-					)
-				};
+			let (dst_stage, dst_access) = if target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL {
+				(vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::SHADER_READ)
+			} else {
+				(vk::PipelineStageFlags2::BOTTOM_OF_PIPE, vk::AccessFlags2::NONE)
+			};
 
 			barriers.push(
 				vk::ImageMemoryBarrier2::default()
@@ -491,8 +429,7 @@ impl Command for VkCommand {
 			target.depth_image
 		};
 
-		if depth_image_to_transition != vk::Image::null()
-			&& (is_depth_only || target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+		if depth_image_to_transition != vk::Image::null() && (is_depth_only || target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
 		{
 			barriers.push(
 				vk::ImageMemoryBarrier2::default()
@@ -539,15 +476,7 @@ impl Command for VkCommand {
 }
 
 impl RecordGraphics for VkCommand {
-	fn set_viewport(
-		&mut self,
-		x: f32,
-		y: f32,
-		width: f32,
-		height: f32,
-		min_depth: f32,
-		max_depth: f32,
-	) {
+	fn set_viewport(&mut self, x: f32, y: f32, width: f32, height: f32, min_depth: f32, max_depth: f32) {
 		let viewport = vk::Viewport {
 			x,
 			y,
@@ -579,20 +508,13 @@ impl RecordGraphics for VkCommand {
 
 		self.current_pipeline_layout = vk_pipe.layout();
 		unsafe {
-			self.device.cmd_bind_pipeline(
-				self.handle,
-				vk::PipelineBindPoint::GRAPHICS,
-				vk_pipe.handle(),
-			);
+			self
+				.device
+				.cmd_bind_pipeline(self.handle, vk::PipelineBindPoint::GRAPHICS, vk_pipe.handle());
 			if let Some(set) = vk_pipe.descriptor_set() {
-				self.device.cmd_bind_descriptor_sets(
-					self.handle,
-					vk::PipelineBindPoint::GRAPHICS,
-					vk_pipe.layout(),
-					0,
-					&[set],
-					&[],
-				);
+				self
+					.device
+					.cmd_bind_descriptor_sets(self.handle, vk::PipelineBindPoint::GRAPHICS, vk_pipe.layout(), 0, &[set], &[]);
 			}
 		}
 	}
@@ -611,56 +533,28 @@ impl RecordGraphics for VkCommand {
 	}
 
 	fn bind_index_buffer(&mut self, buffer: &dyn Buffer, offset: u64, index_type: IndexType) {
-		let vk_buf = buffer
-			.as_any()
-			.downcast_ref::<VkBuffer>()
-			.expect("Invalid Buffer backend type");
+		let vk_buf = buffer.as_any().downcast_ref::<VkBuffer>().expect("Invalid Buffer backend type");
 
 		unsafe {
-			self.device.cmd_bind_index_buffer(
-				self.handle,
-				vk_buf.handle(),
-				offset,
-				to_vk_index_type(index_type),
-			);
+			self
+				.device
+				.cmd_bind_index_buffer(self.handle, vk_buf.handle(), offset, to_vk_index_type(index_type));
 		}
 	}
 
-	fn draw(
-		&mut self,
-		vertex_count: u32,
-		instance_count: u32,
-		first_vertex: u32,
-		first_instance: u32,
-	) {
+	fn draw(&mut self, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) {
 		unsafe {
-			self.device.cmd_draw(
-				self.handle,
-				vertex_count,
-				instance_count,
-				first_vertex,
-				first_instance,
-			);
+			self
+				.device
+				.cmd_draw(self.handle, vertex_count, instance_count, first_vertex, first_instance);
 		}
 	}
 
-	fn draw_indexed(
-		&mut self,
-		index_count: u32,
-		instance_count: u32,
-		first_index: u32,
-		vertex_offset: i32,
-		first_instance: u32,
-	) {
+	fn draw_indexed(&mut self, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) {
 		unsafe {
-			self.device.cmd_draw_indexed(
-				self.handle,
-				index_count,
-				instance_count,
-				first_index,
-				vertex_offset,
-				first_instance,
-			);
+			self
+				.device
+				.cmd_draw_indexed(self.handle, index_count, instance_count, first_index, vertex_offset, first_instance);
 		}
 	}
 }
@@ -674,20 +568,13 @@ impl RecordCompute for VkCommand {
 
 		self.current_pipeline_layout = vk_pipe.layout();
 		unsafe {
-			self.device.cmd_bind_pipeline(
-				self.handle,
-				vk::PipelineBindPoint::COMPUTE,
-				vk_pipe.handle(),
-			);
+			self
+				.device
+				.cmd_bind_pipeline(self.handle, vk::PipelineBindPoint::COMPUTE, vk_pipe.handle());
 			if let Some(set) = vk_pipe.descriptor_set() {
-				self.device.cmd_bind_descriptor_sets(
-					self.handle,
-					vk::PipelineBindPoint::COMPUTE,
-					vk_pipe.layout(),
-					0,
-					&[set],
-					&[],
-				);
+				self
+					.device
+					.cmd_bind_descriptor_sets(self.handle, vk::PipelineBindPoint::COMPUTE, vk_pipe.layout(), 0, &[set], &[]);
 			}
 		}
 	}
@@ -707,9 +594,7 @@ impl RecordCompute for VkCommand {
 
 	fn dispatch(&mut self, group_count_x: u32, group_count_y: u32, group_count_z: u32) {
 		unsafe {
-			self
-				.device
-				.cmd_dispatch(self.handle, group_count_x, group_count_y, group_count_z);
+			self.device.cmd_dispatch(self.handle, group_count_x, group_count_y, group_count_z);
 		}
 	}
 
@@ -717,9 +602,7 @@ impl RecordCompute for VkCommand {
 		let memory_barrier = vk::MemoryBarrier2::default()
 			.src_stage_mask(vk::PipelineStageFlags2::COMPUTE_SHADER)
 			.src_access_mask(vk::AccessFlags2::SHADER_WRITE)
-			.dst_stage_mask(
-				vk::PipelineStageFlags2::COMPUTE_SHADER | vk::PipelineStageFlags2::FRAGMENT_SHADER,
-			)
+			.dst_stage_mask(vk::PipelineStageFlags2::COMPUTE_SHADER | vk::PipelineStageFlags2::FRAGMENT_SHADER)
 			.dst_access_mask(vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE);
 
 		cmd_barriers(

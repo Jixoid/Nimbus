@@ -14,9 +14,8 @@ use std::sync::Arc;
 
 use nimbus_math::{Color, Vec2};
 use nimbus_rhi::{
-	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayoutBuilder,
-	PipelineManager, PolygonMode, PrimitiveTopology, PushConstantSlot, ShaderBuilder, ShaderStage,
-	VT,
+	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayoutBuilder, PipelineManager, PolygonMode, PrimitiveTopology,
+	PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
 
 use crate::Font;
@@ -48,13 +47,7 @@ pub struct TextShape<'a, 'fface> {
 }
 
 impl<'a, 'fface> TextShape<'a, 'fface> {
-	pub fn new(
-		text: &'a str,
-		font: Font<'fface>,
-		size: f32,
-		pos: Vec2<f32>,
-		color: Color<f32>,
-	) -> Self {
+	pub fn new(text: &'a str, font: Font<'fface>, size: f32, pos: Vec2<f32>, color: Color<f32>) -> Self {
 		Self {
 			text,
 			font,
@@ -90,28 +83,20 @@ impl TextPipeline {
 
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex | ShaderStage::Pixel,
-			types: vec![VT::new(
-				std::mem::size_of::<TextPushConstants>() as u64,
-				4,
-				Format::Undefined,
-				1,
-			)],
+			types: vec![VT::new(std::mem::size_of::<TextPushConstants>() as u64, 4, Format::Undefined, 1)],
 		}])
 		.build(pipeline_manager)
 		.expect("Failed to create text pipeline layout");
 
-		let pipeline = PipelineGraphicsBuilder::new(
-			layout.as_ref(),
-			vec![vert_shader.as_ref(), frag_shader.as_ref()],
-		)
-		.polygon_mode(PolygonMode::Fill)
-		.topology(PrimitiveTopology::TriangleList)
-		.color_format(color_format)
-		.depth(Format::Undefined, false)
-		.blend(true)
-		.samples(MsaaSamples::Off)
-		.build(pipeline_manager)
-		.expect("Failed to create text graphics pipeline");
+		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert_shader.as_ref(), frag_shader.as_ref()])
+			.polygon_mode(PolygonMode::Fill)
+			.topology(PrimitiveTopology::TriangleList)
+			.color_format(color_format)
+			.depth(Format::Undefined, false)
+			.blend(true)
+			.samples(MsaaSamples::Off)
+			.build(pipeline_manager)
+			.expect("Failed to create text graphics pipeline");
 
 		Self { pipeline }
 	}

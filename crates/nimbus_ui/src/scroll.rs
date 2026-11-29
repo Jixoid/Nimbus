@@ -14,8 +14,8 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, DrawCtx, Easing, EventCtx, EventResponse, InputEvent,
-	LayoutCtx, MouseButton, PropertyCtx, PropertyValue, Widget,
+	Animated, BoxConstraints, ButtonState, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, LayoutCtx, MouseButton, PropertyCtx,
+	PropertyValue, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
@@ -103,9 +103,7 @@ impl ScrollState {
 		if (new_target - current_target).abs() < 0.001 {
 			return false;
 		}
-		self
-			.anim
-			.set_target(new_target, Duration::from_millis(160), Easing::Decelerate);
+		self.anim.set_target(new_target, Duration::from_millis(160), Easing::Decelerate);
 		self.offset = self.anim.value();
 		true
 	}
@@ -145,20 +143,14 @@ impl ScrollState {
 	pub fn end_touch_scroll(&mut self) -> bool {
 		self.touch_scrolling = false;
 		if self.overscroll.value().abs() > 0.01 {
-			self
-				.overscroll
-				.set_target(0.0, Duration::from_millis(260), Easing::Decelerate);
+			self.overscroll.set_target(0.0, Duration::from_millis(260), Easing::Decelerate);
 			true
 		} else {
 			false
 		}
 	}
 
-	pub fn stretch_transform(
-		&self,
-		bounds: Rect<f32>,
-		is_vertical: bool,
-	) -> Option<([f32; 2], [f32; 2])> {
+	pub fn stretch_transform(&self, bounds: Rect<f32>, is_vertical: bool) -> Option<([f32; 2], [f32; 2])> {
 		let v = self.overscroll.value();
 		if v.abs() < 0.5 {
 			return None;
@@ -166,18 +158,10 @@ impl ScrollState {
 		let extent = self.viewport_size.max(200.0);
 		let s = 1.0 + 0.14 * (1.0 - (-v.abs() / (extent * 0.65)).exp());
 		if is_vertical {
-			let origin_y = if v > 0.0 {
-				bounds.y()
-			} else {
-				bounds.y() + bounds.height()
-			};
+			let origin_y = if v > 0.0 { bounds.y() } else { bounds.y() + bounds.height() };
 			Some(([bounds.x(), origin_y], [1.0, s]))
 		} else {
-			let origin_x = if v > 0.0 {
-				bounds.x()
-			} else {
-				bounds.x() + bounds.width()
-			};
+			let origin_x = if v > 0.0 { bounds.x() } else { bounds.x() + bounds.width() };
 			Some(([origin_x, bounds.y()], [s, 1.0]))
 		}
 	}
@@ -187,11 +171,7 @@ impl ScrollState {
 			return None;
 		}
 
-		let thickness = if self.is_dragging || self.hovered {
-			6.0
-		} else {
-			4.0
-		};
+		let thickness = if self.is_dragging || self.hovered { 6.0 } else { 4.0 };
 		let margin = 2.0;
 
 		let cur_offset = self.anim.value().clamp(0.0, self.max_offset());
@@ -231,13 +211,7 @@ impl ScrollState {
 		}
 	}
 
-	pub fn handle_event(
-		&mut self,
-		ctx: &mut EventCtx,
-		event: &InputEvent,
-		bounds: Rect<f32>,
-		is_vertical: bool,
-	) -> EventResponse {
+	pub fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent, bounds: Rect<f32>, is_vertical: bool) -> EventResponse {
 		if !self.is_scrollable() {
 			return EventResponse::Ignored;
 		}
@@ -261,16 +235,8 @@ impl ScrollState {
 
 			InputEvent::TouchScroll { delta } => {
 				if !self.touch_scrolling {
-					let primary = if is_vertical {
-						delta.y.abs()
-					} else {
-						delta.x.abs()
-					};
-					let cross = if is_vertical {
-						delta.x.abs()
-					} else {
-						delta.y.abs()
-					};
+					let primary = if is_vertical { delta.y.abs() } else { delta.x.abs() };
+					let cross = if is_vertical { delta.x.abs() } else { delta.y.abs() };
 					if primary <= cross || primary < 0.001 {
 						return EventResponse::Ignored;
 					}
@@ -365,11 +331,7 @@ impl ScrollState {
 				theme.monet[MonetRole::SurfaceOutlineVariant]
 			};
 
-			let radius = if is_vertical {
-				thumb.width() * 0.5
-			} else {
-				thumb.height() * 0.5
-			};
+			let radius = if is_vertical { thumb.width() * 0.5 } else { thumb.height() * 0.5 };
 
 			canvas.draw(RectShape::new(thumb, color).radius(radius));
 		}
@@ -406,17 +368,9 @@ impl Widget for ScrollView {
 
 		let child_constraints = BoxConstraints::new(
 			0.0,
-			if self.scrollable_x {
-				f32::INFINITY
-			} else {
-				constraints.max_width
-			},
+			if self.scrollable_x { f32::INFINITY } else { constraints.max_width },
 			0.0,
-			if self.scrollable_y {
-				f32::INFINITY
-			} else {
-				constraints.max_height
-			},
+			if self.scrollable_y { f32::INFINITY } else { constraints.max_height },
 		);
 
 		let mut content_w = 0.0f32;
@@ -470,9 +424,7 @@ impl Widget for ScrollView {
 			self.scroll_x.draw(canvas, ctx.bounds, false, ctx.theme);
 		}
 
-		if (self.scrollable_x && self.scroll_x.is_animating())
-			|| (self.scrollable_y && self.scroll_y.is_animating())
-		{
+		if (self.scrollable_x && self.scroll_x.is_animating()) || (self.scrollable_y && self.scroll_y.is_animating()) {
 			ctx.request_layout();
 			ctx.request_redraw();
 		}
@@ -482,21 +434,13 @@ impl Widget for ScrollView {
 		let bounds = self.last_bounds.get();
 		if matches!(event, InputEvent::TouchScrollEnd) {
 			let mut handled = false;
-			if self.scrollable_y
-				&& self.scroll_y.handle_event(ctx, event, bounds, true) == EventResponse::Handled
-			{
+			if self.scrollable_y && self.scroll_y.handle_event(ctx, event, bounds, true) == EventResponse::Handled {
 				handled = true;
 			}
-			if self.scrollable_x
-				&& self.scroll_x.handle_event(ctx, event, bounds, false) == EventResponse::Handled
-			{
+			if self.scrollable_x && self.scroll_x.handle_event(ctx, event, bounds, false) == EventResponse::Handled {
 				handled = true;
 			}
-			return if handled {
-				EventResponse::Handled
-			} else {
-				EventResponse::Ignored
-			};
+			return if handled { EventResponse::Handled } else { EventResponse::Ignored };
 		}
 
 		let mut resp = EventResponse::Ignored;
@@ -531,12 +475,7 @@ impl Widget for ScrollView {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"scrollable_x" => self.scrollable_x = value.expect_bool()?,
 			"scrollable_y" => self.scrollable_y = value.expect_bool()?,

@@ -13,8 +13,8 @@
 use ash::vk;
 
 use nimbus_rhi::{
-	BufferUsage, CullMode, Format, ImageTiling, ImageUsage, IndexType, MsaaSamples, PolygonMode,
-	PrimitiveTopology, SamplerAddressMode, SamplerFilter, ShaderStage,
+	BufferUsage, CullMode, Format, ImageTiling, ImageUsage, IndexType, MsaaSamples, PolygonMode, PrimitiveTopology, SamplerAddressMode,
+	SamplerFilter, ShaderStage,
 };
 
 
@@ -250,8 +250,7 @@ pub fn to_vk_buffer_usage(u: BufferUsage) -> vk::BufferUsageFlags {
 		out |= vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
 	}
 	if u.contains(BufferUsage::DescriptorHeap) {
-		out |= vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT
-			| vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT;
+		out |= vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT;
 	}
 	out
 }

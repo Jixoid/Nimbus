@@ -13,9 +13,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::Instant;
 
-use nimbus_core::{
-	BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget,
-};
+use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget};
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, FontId, RectShape};
 use nimbus_theme::{DColor, MonetRole};
@@ -60,9 +58,7 @@ impl Spinner {
 	}
 
 	pub fn effective_thickness(&self) -> f32 {
-		self
-			.thickness
-			.unwrap_or_else(|| (self.size * 0.224).clamp(4.0, self.size * 0.34))
+		self.thickness.unwrap_or_else(|| (self.size * 0.224).clamp(4.0, self.size * 0.34))
 	}
 }
 
@@ -88,12 +84,7 @@ impl Widget for Spinner {
 		let center = bounds.center();
 
 		if let Some(track_col) = self.track_color {
-			let ring_rect = Rect::new(
-				center.x - diameter * 0.5,
-				center.y - diameter * 0.5,
-				diameter,
-				diameter,
-			);
+			let ring_rect = Rect::new(center.x - diameter * 0.5, center.y - diameter * 0.5, diameter, diameter);
 			canvas.draw(
 				RectShape::new(ring_rect, Color::TRANSPARENT)
 					.radius(diameter * 0.5)
@@ -101,10 +92,7 @@ impl Widget for Spinner {
 			);
 		}
 
-		let base_color = self
-			.color
-			.map(|c| c.get(monet))
-			.unwrap_or_else(|| monet[MonetRole::Primary]);
+		let base_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::Primary]);
 
 		let elapsed = if self.active {
 			self.start_time.elapsed().as_secs_f32() * self.speed
@@ -133,12 +121,7 @@ impl Widget for Spinner {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"size" => self.size = value.expect_f32()?.max(8.0),
 			"thickness" => self.thickness = Some(value.expect_f32()?.max(1.0)),
@@ -160,9 +143,7 @@ pub struct SpinnerBuilder {
 
 impl SpinnerBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Spinner::default(),
-		}
+		Self { inner: Spinner::default() }
 	}
 
 	pub fn size(mut self, size: f32) -> Self {

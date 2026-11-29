@@ -81,9 +81,7 @@ impl DockNode {
 		match self {
 			Self::Empty => false,
 			Self::Tabs { panes, .. } => panes.contains(&pane_id),
-			Self::Split { first, second, .. } => {
-				first.contains_pane(pane_id) || second.contains_pane(pane_id)
-			}
+			Self::Split { first, second, .. } => first.contains_pane(pane_id) || second.contains_pane(pane_id),
 		}
 	}
 
@@ -195,9 +193,7 @@ impl DockNode {
 					false
 				}
 			}
-			Self::Split { first, second, .. } => {
-				first.remove_pane(pane_id) || second.remove_pane(pane_id)
-			}
+			Self::Split { first, second, .. } => first.remove_pane(pane_id) || second.remove_pane(pane_id),
 		};
 
 		if removed {
@@ -259,12 +255,7 @@ impl DockNode {
 
 	/// Moves `pane_id` from its current location into the leaf containing `target_anchor_pane`
 	/// (which stays stable even after removing `pane_id` collapses splits).
-	pub fn move_pane_to(
-		&mut self,
-		pane_id: ObjectID,
-		target_anchor_pane: ObjectID,
-		zone: DockZone,
-	) -> bool {
+	pub fn move_pane_to(&mut self, pane_id: ObjectID, target_anchor_pane: ObjectID, zone: DockZone) -> bool {
 		if pane_id == target_anchor_pane && zone == DockZone::Center {
 			return false;
 		}

@@ -227,11 +227,7 @@ pub(crate) fn parse_tracks_from_property(value: &PropertyValue) -> Option<Vec<Ti
 		let Some(obj) = item.as_object() else {
 			continue;
 		};
-		let name = obj
-			.get("name")
-			.and_then(|v| v.as_str())
-			.unwrap_or("Track")
-			.to_string();
+		let name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("Track").to_string();
 		let mut track = TimelineTrack::new(name);
 		if let Some(col) = obj.get("color").and_then(|v| v.resolve_dcolor()) {
 			track.color = Some(col);
@@ -248,11 +244,7 @@ pub(crate) fn parse_tracks_from_property(value: &PropertyValue) -> Option<Vec<Ti
 					let time = kobj.get("time").and_then(|v| v.as_f32()).unwrap_or(0.0);
 					let val = kobj.get("value").and_then(|v| v.as_f32()).unwrap_or(0.0);
 					let mut kf = Keyframe::new(time, val);
-					if let Some(interp) = kobj
-						.get("interp")
-						.and_then(|v| v.as_str())
-						.and_then(KeyframeInterp::parse)
-					{
+					if let Some(interp) = kobj.get("interp").and_then(|v| v.as_str()).and_then(KeyframeInterp::parse) {
 						kf.interp = interp;
 					}
 					if let Some(v) = kobj.get("in_tangent").and_then(|v| v.as_vec2()) {
@@ -271,11 +263,7 @@ pub(crate) fn parse_tracks_from_property(value: &PropertyValue) -> Option<Vec<Ti
 				if let Some(cobj) = cval.as_object() {
 					let start = cobj.get("start").and_then(|v| v.as_f32()).unwrap_or(0.0);
 					let dur = cobj.get("duration").and_then(|v| v.as_f32()).unwrap_or(1.0);
-					let label = cobj
-						.get("label")
-						.and_then(|v| v.as_str())
-						.unwrap_or("Clip")
-						.to_string();
+					let label = cobj.get("label").and_then(|v| v.as_str()).unwrap_or("Clip").to_string();
 					let mut clip = TimelineClip::new(start, dur, label);
 					if let Some(col) = cobj.get("color").and_then(|v| v.resolve_dcolor()) {
 						clip.color = Some(col);

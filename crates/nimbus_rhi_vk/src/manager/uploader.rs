@@ -14,8 +14,8 @@ use std::sync::Arc;
 use ash::vk;
 
 use nimbus_rhi::{
-	AllocationCreate, AllocationLocation, Allocator, BufferBuilder, BufferUsage, CommandManager,
-	UploadBufferBuilder, UploadImage2Builder, Uploader,
+	AllocationCreate, AllocationLocation, Allocator, BufferBuilder, BufferUsage, CommandManager, UploadBufferBuilder, UploadImage2Builder,
+	Uploader,
 };
 
 use crate::command::{VkCommand, cmd_barriers};
@@ -56,6 +56,11 @@ impl Uploader for VkUploader {
 			return;
 		}
 
+		if desc.dest.write_bytes(0, desc.src).is_ok() {
+			desc.dest.flush(0..desc.src.len() as u64);
+			return;
+		}
+
 		let dst_buf = (*desc.dest)
 			.as_any()
 			.downcast_ref::<VkBuffer>()
@@ -67,9 +72,7 @@ impl Uploader for VkUploader {
 				.create(AllocationCreate::HostSequentialWrite)
 				.location(AllocationLocation::PreferHost),
 		);
-		staging
-			.write_bytes(0, desc.src)
-			.expect("Failed to write staging buffer");
+		staging.write_bytes(0, desc.src).expect("Failed to write staging buffer");
 
 		let staging_vk = (*staging)
 			.as_any()
@@ -87,10 +90,7 @@ impl Uploader for VkUploader {
 			.handle();
 
 		cmd.begin();
-		let region = vk::BufferCopy::default()
-			.src_offset(0)
-			.dst_offset(0)
-			.size(desc.src.len() as u64);
+		let region = vk::BufferCopy::default().src_offset(0).dst_offset(0).size(desc.src.len() as u64);
 		unsafe {
 			self
 				.device
@@ -118,9 +118,7 @@ impl Uploader for VkUploader {
 				.create(AllocationCreate::HostSequentialWrite)
 				.location(AllocationLocation::PreferHost),
 		);
-		staging
-			.write_bytes(0, desc.src)
-			.expect("Failed to write staging buffer");
+		staging.write_bytes(0, desc.src).expect("Failed to write staging buffer");
 
 		let staging_vk = (*staging)
 			.as_any()
@@ -175,11 +173,7 @@ impl Uploader for VkUploader {
 				layer_count: 1,
 			})
 			.image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-			.image_extent(vk::Extent3D {
-				width,
-				height,
-				depth: 1,
-			});
+			.image_extent(vk::Extent3D { width, height, depth: 1 });
 
 		unsafe {
 			self.device.cmd_copy_buffer_to_image(
@@ -194,9 +188,7 @@ impl Uploader for VkUploader {
 		let barrier_to_shader = vk::ImageMemoryBarrier2::default()
 			.src_stage_mask(vk::PipelineStageFlags2::TRANSFER)
 			.src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-			.dst_stage_mask(
-				vk::PipelineStageFlags2::FRAGMENT_SHADER | vk::PipelineStageFlags2::VERTEX_SHADER,
-			)
+			.dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER | vk::PipelineStageFlags2::VERTEX_SHADER)
 			.dst_access_mask(vk::AccessFlags2::SHADER_READ)
 			.old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
 			.new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)

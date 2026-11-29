@@ -14,18 +14,15 @@ use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue,
-	UiTree, Widget,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_theme::{DColor, MonetRole};
 
 use crate::node::PurplePrintNode;
-use crate::pin::{
-	NodeBindKind, NodePin, PinDirection, PinRef, WireConnection, WireState, draw_bezier_wire,
-};
+use crate::pin::{NodeBindKind, NodePin, PinDirection, PinRef, WireConnection, WireState, draw_bezier_wire};
 
 
 const SNAP_RADIUS: f32 = 16.0;
@@ -150,13 +147,7 @@ impl PurplePrintView {
 	/// Connects an output pin on `from_node` to an input pin on `to_node`
 	/// Validates cycle prevention (unless `allow_cycles` is true) and pin kind/data_type compatibility
 	/// when pin metadata is cached. Replaces any existing wire entering `(to_node, to_pin)`
-	pub fn connect(
-		&mut self,
-		from_node: ObjectID,
-		from_pin: usize,
-		to_node: ObjectID,
-		to_pin: usize,
-	) -> bool {
+	pub fn connect(&mut self, from_node: ObjectID, from_pin: usize, to_node: ObjectID, to_pin: usize) -> bool {
 		if from_node == to_node {
 			return false;
 		}
@@ -176,16 +167,13 @@ impl PurplePrintView {
 				direction: PinDirection::Input,
 				index: to_pin,
 			}),
-		) && (src.kind != dst.kind
-			|| !NodePin::is_compatible_types(src.data_type.as_deref(), dst.data_type.as_deref()))
+		) && (src.kind != dst.kind || !NodePin::is_compatible_types(src.data_type.as_deref(), dst.data_type.as_deref()))
 		{
 			return false;
 		}
 
 		// One incoming wire per input pin
-		self
-			.connections
-			.retain(|c| !(c.to_node == to_node && c.to_pin == to_pin));
+		self.connections.retain(|c| !(c.to_node == to_node && c.to_pin == to_pin));
 
 		let conn = WireConnection {
 			from_node,
@@ -221,9 +209,7 @@ impl PurplePrintView {
 	/// Removes all wires attached to `node_id`
 	pub fn disconnect_node(&mut self, node_id: ObjectID) -> bool {
 		let before = self.connections.len();
-		self
-			.connections
-			.retain(|c| c.from_node != node_id && c.to_node != node_id);
+		self.connections.retain(|c| c.from_node != node_id && c.to_node != node_id);
 		let removed = self.connections.len() != before;
 		if removed && let Some(cb) = &self.on_disconnect {
 			cb.call0();
@@ -248,11 +234,7 @@ impl PurplePrintView {
 	}
 
 	fn hit_node(&self, local_pos: Vec2<f32>) -> Option<&CachedNode> {
-		self
-			.cached_nodes
-			.iter()
-			.rev()
-			.find(|n| n.rect.contains_point(local_pos))
+		self.cached_nodes.iter().rev().find(|n| n.rect.contains_point(local_pos))
 	}
 
 	fn find_cached_pin(&self, target: PinRef) -> Option<&CachedPin> {
@@ -278,11 +260,7 @@ impl PurplePrintView {
 	}
 
 	fn evaluate_wire_hover(&mut self, local_pos: Vec2<f32>) {
-		let Some((src_ref, src_kind, src_dtype)) = self
-			.wiring
-			.as_ref()
-			.map(|w| (w.source, w.source_kind, w.source_data_type.clone()))
-		else {
+		let Some((src_ref, src_kind, src_dtype)) = self.wiring.as_ref().map(|w| (w.source, w.source_kind, w.source_data_type.clone())) else {
 			return;
 		};
 		let max_d2 = SNAP_RADIUS * SNAP_RADIUS;
@@ -299,9 +277,7 @@ impl PurplePrintView {
 				if d2 <= max_d2 && best.is_none_or(|b| d2 < b.3) {
 					let state = if pin.pin_ref.direction == src_ref.direction {
 						WireState::Invalid
-					} else if pin.kind != src_kind
-						|| !NodePin::is_compatible_types(src_dtype.as_deref(), pin.data_type.as_deref())
-					{
+					} else if pin.kind != src_kind || !NodePin::is_compatible_types(src_dtype.as_deref(), pin.data_type.as_deref()) {
 						WireState::NoSuitable
 					} else {
 						let (out_node, in_node) = match src_ref.direction {
@@ -323,11 +299,7 @@ impl PurplePrintView {
 			if let Some((target_ref, target_pos, state, _)) = best {
 				wire.state = state;
 				wire.snap_target = Some(target_ref);
-				wire.cursor = if state == WireState::Valid {
-					target_pos
-				} else {
-					local_pos
-				};
+				wire.cursor = if state == WireState::Valid { target_pos } else { local_pos };
 			} else {
 				wire.state = WireState::Normal;
 				wire.snap_target = None;
@@ -387,42 +359,41 @@ impl Widget for PurplePrintView {
 			}
 
 			let child_size = ctx.layout_child(child_id, BoxConstraints::unbounded());
-			let (graph_pos, header_height, pins_info) =
-				if let Some(node) = ctx.tree.get_widget::<PurplePrintNode>(child_id) {
-					let local_origin = node.position + self.pan;
-					let mut pins = Vec::with_capacity(node.inputs.len() + node.outputs.len());
-					for (i, pin) in node.inputs.iter().enumerate() {
-						pins.push(CachedPin {
-							pin_ref: PinRef {
-								node_id: child_id,
-								direction: PinDirection::Input,
-								index: i,
-							},
-							kind: pin.kind,
-							data_type: pin.data_type.clone(),
-							color: pin.effective_color(),
-							theme_flow: pin.uses_theme_flow_color(),
-							pos: local_origin + pin.local_pos(),
-						});
-					}
-					for (i, pin) in node.outputs.iter().enumerate() {
-						pins.push(CachedPin {
-							pin_ref: PinRef {
-								node_id: child_id,
-								direction: PinDirection::Output,
-								index: i,
-							},
-							kind: pin.kind,
-							data_type: pin.data_type.clone(),
-							color: pin.effective_color(),
-							theme_flow: pin.uses_theme_flow_color(),
-							pos: local_origin + pin.local_pos(),
-						});
-					}
-					(node.position, node.header_height(), pins)
-				} else {
-					(Vec2::ZERO, 30.0, Vec::new())
-				};
+			let (graph_pos, header_height, pins_info) = if let Some(node) = ctx.tree.get_widget::<PurplePrintNode>(child_id) {
+				let local_origin = node.position + self.pan;
+				let mut pins = Vec::with_capacity(node.inputs.len() + node.outputs.len());
+				for (i, pin) in node.inputs.iter().enumerate() {
+					pins.push(CachedPin {
+						pin_ref: PinRef {
+							node_id: child_id,
+							direction: PinDirection::Input,
+							index: i,
+						},
+						kind: pin.kind,
+						data_type: pin.data_type.clone(),
+						color: pin.effective_color(),
+						theme_flow: pin.uses_theme_flow_color(),
+						pos: local_origin + pin.local_pos(),
+					});
+				}
+				for (i, pin) in node.outputs.iter().enumerate() {
+					pins.push(CachedPin {
+						pin_ref: PinRef {
+							node_id: child_id,
+							direction: PinDirection::Output,
+							index: i,
+						},
+						kind: pin.kind,
+						data_type: pin.data_type.clone(),
+						color: pin.effective_color(),
+						theme_flow: pin.uses_theme_flow_color(),
+						pos: local_origin + pin.local_pos(),
+					});
+				}
+				(node.position, node.header_height(), pins)
+			} else {
+				(Vec2::ZERO, 30.0, Vec::new())
+			};
 
 			let local_origin = graph_pos + self.pan;
 			ctx.set_child_position(child_id, local_origin);
@@ -488,15 +459,8 @@ impl Widget for PurplePrintView {
 		for col in start_col..=end_col {
 			let x = bounds.x() + col as f32 * cell + self.pan.x;
 			let is_major = col.rem_euclid(major) == 0;
-			let (w, col_rgba) = if is_major {
-				(1.5, major_col)
-			} else {
-				(1.0, minor_col)
-			};
-			canvas.draw(RectShape::new(
-				Rect::new(x, bounds.y(), w, bounds.height()),
-				col_rgba,
-			));
+			let (w, col_rgba) = if is_major { (1.5, major_col) } else { (1.0, minor_col) };
+			canvas.draw(RectShape::new(Rect::new(x, bounds.y(), w, bounds.height()), col_rgba));
 		}
 
 		let start_row = ((-self.pan.y) / cell).floor() as i32;
@@ -504,31 +468,14 @@ impl Widget for PurplePrintView {
 		for row in start_row..=end_row {
 			let y = bounds.y() + row as f32 * cell + self.pan.y;
 			let is_major = row.rem_euclid(major) == 0;
-			let (h, col_rgba) = if is_major {
-				(1.5, major_col)
-			} else {
-				(1.0, minor_col)
-			};
-			canvas.draw(RectShape::new(
-				Rect::new(bounds.x(), y, bounds.width(), h),
-				col_rgba,
-			));
+			let (h, col_rgba) = if is_major { (1.5, major_col) } else { (1.0, minor_col) };
+			canvas.draw(RectShape::new(Rect::new(bounds.x(), y, bounds.width(), h), col_rgba));
 		}
 
 		// Connected Bezier wires (drawn behind nodes)
 		for wire in &self.render_wires {
-			let wire_color = if wire.theme_flow {
-				monet[MonetRole::OnSurface]
-			} else {
-				wire.color
-			};
-			draw_bezier_wire(
-				canvas,
-				bounds.min + wire.start,
-				bounds.min + wire.end,
-				2.8,
-				wire_color,
-			);
+			let wire_color = if wire.theme_flow { monet[MonetRole::OnSurface] } else { wire.color };
+			draw_bezier_wire(canvas, bounds.min + wire.start, bounds.min + wire.end, 2.8, wire_color);
 		}
 
 		canvas.pop_clip();
@@ -602,9 +549,11 @@ impl Widget for PurplePrintView {
 				if let Some(clicked_pin) = self.hit_pin(local_pos).cloned() {
 					// If clicking an already-connected input pin, detach and re-wire from its source output pin
 					if clicked_pin.pin_ref.direction == PinDirection::Input
-						&& let Some(pos) = self.connections.iter().position(|c| {
-							c.to_node == clicked_pin.pin_ref.node_id && c.to_pin == clicked_pin.pin_ref.index
-						}) {
+						&& let Some(pos) = self
+							.connections
+							.iter()
+							.position(|c| c.to_node == clicked_pin.pin_ref.node_id && c.to_pin == clicked_pin.pin_ref.index)
+					{
 						let removed = self.connections.remove(pos);
 						if let Some(cb) = &self.on_disconnect {
 							cb.call1(removed.to_pin);
@@ -728,17 +677,11 @@ impl Widget for PurplePrintView {
 					ctx.request_redraw();
 					handled = true;
 				}
-				if handled {
-					EventResponse::Handled
-				} else {
-					EventResponse::Ignored
-				}
+				if handled { EventResponse::Handled } else { EventResponse::Ignored }
 			}
 
 			InputEvent::Key {
-				key_name,
-				pressed: true,
-				..
+				key_name, pressed: true, ..
 			} => {
 				if matches!(key_name.as_str(), "Delete" | "Backspace")
 					&& let Some(sel) = self.selected_node
@@ -755,12 +698,7 @@ impl Widget for PurplePrintView {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"color" => self.color = Some(value.expect_dcolor()?),
 			"grid_size" => self.grid_size = value.expect_f32()?.max(8.0),

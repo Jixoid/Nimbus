@@ -14,9 +14,8 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState,
-	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError,
-	PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
 };
 use nimbus_math::{Color, Rect, Vec2, Vec3, Vec4};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -133,11 +132,7 @@ impl<const N: usize> VecEdit<N> {
 
 	fn emit_changed(&self) {
 		if let Some(cb) = &self.on_changed {
-			let args: Vec<PropertyValue> = self
-				.values
-				.iter()
-				.map(|&v| PropertyValue::Number(v as f64))
-				.collect();
+			let args: Vec<PropertyValue> = self.values.iter().map(|&v| PropertyValue::Number(v as f64)).collect();
 			cb.call(&args);
 		}
 	}
@@ -147,11 +142,7 @@ impl<const N: usize> VecEdit<N> {
 		let mut rects = [Rect::ZERO; N];
 		for (i, r) in rects.iter_mut().enumerate() {
 			let x0 = bounds.x() + i as f32 * seg_w;
-			let w = if i + 1 == N {
-				(bounds.max.x - x0).max(0.0)
-			} else {
-				seg_w
-			};
+			let w = if i + 1 == N { (bounds.max.x - x0).max(0.0) } else { seg_w };
 			*r = Rect::new(x0, bounds.y(), w, bounds.height());
 		}
 		rects
@@ -190,10 +181,7 @@ impl<const N: usize> VecEdit<N> {
 	}
 
 	fn char_to_byte(s: &str, char_idx: usize) -> usize {
-		s.char_indices()
-			.nth(char_idx)
-			.map(|(b, _)| b)
-			.unwrap_or(s.len())
+		s.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(s.len())
 	}
 
 	fn selection_range(&self) -> Option<(usize, usize)> {
@@ -286,10 +274,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 
 		for (i, seg) in segments.iter().enumerate() {
 			let seg_editing = self.editing_axis == Some(i);
-			let seg_scrubbing = self
-				.scrub
-				.as_ref()
-				.is_some_and(|s| s.axis == i && s.dragging);
+			let seg_scrubbing = self.scrub.as_ref().is_some_and(|s| s.axis == i && s.dragging);
 			let seg_hovered = self.hovered_axis == Some(i);
 
 			// Subtle per-segment highlight inside the unified card
@@ -297,10 +282,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 				let inner = Rect::new(
 					seg.x() + if i == 0 { border_w } else { 0.5 },
 					seg.y() + border_w,
-					(seg.width()
-						- if i == 0 { border_w } else { 0.5 }
-						- if i + 1 == N { border_w } else { 0.5 })
-					.max(0.0),
+					(seg.width() - if i == 0 { border_w } else { 0.5 } - if i + 1 == N { border_w } else { 0.5 }).max(0.0),
 					(seg.height() - border_w * 2.0).max(0.0),
 				);
 				let inner_r = (r - border_w).max(0.0);
@@ -315,23 +297,14 @@ impl<const N: usize> Widget for VecEdit<N> {
 				} else {
 					monet[MonetRole::OnSurface]
 				};
-				hl.a = if seg_editing || seg_scrubbing {
-					0.10
-				} else {
-					0.05
-				};
+				hl.a = if seg_editing || seg_scrubbing { 0.10 } else { 0.05 };
 				canvas.draw(RectShape::new(inner, hl).radius4(corners));
 			}
 
 			// Internal vertical divider between segments
 			if i > 0 {
 				canvas.draw(RectShape::new(
-					Rect::new(
-						seg.x() - 0.5,
-						seg.y() + 5.0,
-						1.0,
-						(seg.height() - 10.0).max(0.0),
-					),
+					Rect::new(seg.x() - 0.5, seg.y() + 5.0, 1.0, (seg.height() - 10.0).max(0.0)),
 					divider_col,
 				));
 			}
@@ -345,10 +318,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 				lbl,
 				axis_font,
 				12.0,
-				Vec2::new(
-					seg.x() + 6.0 + (letter_w - 6.0 - lw).max(0.0) * 0.5,
-					seg.center().y - lh * 0.5,
-				),
+				Vec2::new(seg.x() + 6.0 + (letter_w - 6.0 - lw).max(0.0) * 0.5, seg.center().y - lh * 0.5),
 				axis_col,
 			));
 
@@ -381,10 +351,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 					(x1_off - x0_off).max(2.0),
 					sel_h,
 				);
-				canvas.draw(
-					RectShape::new(sel_rect, monet[MonetRole::PrimaryContainer])
-						.radius(theme.radius.xsmall.min(3.0)),
-				);
+				canvas.draw(RectShape::new(sel_rect, monet[MonetRole::PrimaryContainer]).radius(theme.radius.xsmall.min(3.0)));
 			}
 
 			canvas.draw(TextShape::new(
@@ -582,11 +549,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 						return EventResponse::Handled;
 					}
 					"ArrowUp" => {
-						let base = self
-							.edit_buffer
-							.trim()
-							.parse::<f32>()
-							.unwrap_or(self.values[axis]);
+						let base = self.edit_buffer.trim().parse::<f32>().unwrap_or(self.values[axis]);
 						let nv = self.clamp_val(base + self.step);
 						if self.uniform {
 							self.values = [nv; N];
@@ -599,11 +562,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 						return EventResponse::Handled;
 					}
 					"ArrowDown" => {
-						let base = self
-							.edit_buffer
-							.trim()
-							.parse::<f32>()
-							.unwrap_or(self.values[axis]);
+						let base = self.edit_buffer.trim().parse::<f32>().unwrap_or(self.values[axis]);
 						let nv = self.clamp_val(base - self.step);
 						if self.uniform {
 							self.values = [nv; N];
@@ -675,20 +634,13 @@ impl<const N: usize> Widget for VecEdit<N> {
 				EventResponse::Ignored
 			}
 
-			InputEvent::ImeSetSelection {
-				start_utf16,
-				end_utf16,
-			} if self.editing_axis.is_some() => {
+			InputEvent::ImeSetSelection { start_utf16, end_utf16 } if self.editing_axis.is_some() => {
 				let start_b = utf16_to_utf8_offset(&self.edit_buffer, *start_utf16);
 				let end_b = utf16_to_utf8_offset(&self.edit_buffer, *end_utf16);
 				let start_ch = self.edit_buffer[..start_b].chars().count();
 				let end_ch = self.edit_buffer[..end_b].chars().count();
 				self.cursor = end_ch;
-				self.selection_anchor = if start_ch != end_ch {
-					Some(start_ch)
-				} else {
-					None
-				};
+				self.selection_anchor = if start_ch != end_ch { Some(start_ch) } else { None };
 				ctx.request_redraw();
 				EventResponse::Handled
 			}
@@ -736,12 +688,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 		})
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"value" => {
 				let arr = value.expect_array()?;
@@ -804,12 +751,7 @@ impl Vec3Edit {
 
 impl Vec4Edit {
 	pub fn vec4(&self) -> Vec4<f32> {
-		Vec4::new(
-			self.values[0],
-			self.values[1],
-			self.values[2],
-			self.values[3],
-		)
+		Vec4::new(self.values[0], self.values[1], self.values[2], self.values[3])
 	}
 }
 

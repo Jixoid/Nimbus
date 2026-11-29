@@ -30,14 +30,7 @@ pub struct Display {
 }
 
 impl Display {
-	pub fn new(
-		event_loop: &ActiveEventLoop,
-		device: &dyn Device,
-		title: &str,
-		width: u32,
-		height: u32,
-		vsync: bool,
-	) -> Result<Self, String> {
+	pub fn new(event_loop: &ActiveEventLoop, device: &dyn Device, title: &str, width: u32, height: u32, vsync: bool) -> Result<Self, String> {
 		let attributes = WindowAttributes::default()
 			.with_title(title)
 			.with_inner_size(LogicalSize::new(width, height));
@@ -53,12 +46,8 @@ impl Display {
 		let phys_width = physical_size.width.max(1);
 		let phys_height = physical_size.height.max(1);
 
-		let win_handle = window
-			.window_handle()
-			.map_err(|e| format!("Failed to get window handle: {e}"))?;
-		let disp_handle = window
-			.display_handle()
-			.map_err(|e| format!("Failed to get display handle: {e}"))?;
+		let win_handle = window.window_handle().map_err(|e| format!("Failed to get window handle: {e}"))?;
+		let disp_handle = window.display_handle().map_err(|e| format!("Failed to get display handle: {e}"))?;
 
 		let surface = device
 			.create_surface(win_handle, disp_handle)

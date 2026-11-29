@@ -11,9 +11,8 @@
 
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, DragPayload, DrawCtx, DropEffect, EventCtx, EventResponse,
-	InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError,
-	PropertyValue, Widget,
+	BoxConstraints, ButtonState, DragPayload, DrawCtx, DropEffect, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -71,11 +70,7 @@ impl Widget for DragSource {
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let fface = FontManager::default_font();
 		let (tw, th) = fface.measure_text(&self.text, self.font_size);
-		let badge_w = self
-			.badge
-			.as_deref()
-			.map(|b| fface.measure_text(b, 11.0).0 + 22.0)
-			.unwrap_or(0.0);
+		let badge_w = self.badge.as_deref().map(|b| fface.measure_text(b, 11.0).0 + 22.0).unwrap_or(0.0);
 		let min_w = tw + badge_w + 54.0;
 		let w = if constraints.max_width.is_finite() {
 			constraints.max_width.max(min_w)
@@ -104,11 +99,7 @@ impl Widget for DragSource {
 			monet[MonetRole::PrimaryOutline] * 0.55
 		} * alpha;
 
-		canvas.draw(
-			RectShape::new(bounds, bg)
-				.radius(radius)
-				.border(border, ctx.theme.stroke.thin),
-		);
+		canvas.draw(RectShape::new(bounds, bg).radius(radius).border(border, ctx.theme.stroke.thin));
 
 		// 6-dot grip indicator on left
 		let dot_color = monet[MonetRole::OnSurfaceVariant] * (0.65 * alpha);
@@ -222,12 +213,7 @@ impl Widget for DragSource {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"text" => self.text = value.expect_str()?.to_string(),
 			"badge" => self.badge = Some(value.expect_str()?.to_string()),
@@ -377,10 +363,7 @@ impl DropZone {
 		if self.accept.is_empty() {
 			return true;
 		}
-		self
-			.accept
-			.iter()
-			.any(|pattern| pattern == "*" || pattern == kind)
+		self.accept.iter().any(|pattern| pattern == "*" || pattern == kind)
 	}
 
 	fn extract_payload_text(payload: &DragPayload) -> String {
@@ -388,10 +371,7 @@ impl DropZone {
 			match val {
 				PropertyValue::String(s) => return s.clone(),
 				PropertyValue::Array(arr) => {
-					let parts: Vec<String> = arr
-						.iter()
-						.filter_map(|v| v.as_str().map(|s| s.to_string()))
-						.collect();
+					let parts: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
 					if !parts.is_empty() {
 						return parts.join(", ");
 					}
@@ -399,10 +379,7 @@ impl DropZone {
 				_ => {}
 			}
 		}
-		payload
-			.label()
-			.map(|s| s.to_string())
-			.unwrap_or_else(|| payload.kind.clone())
+		payload.label().map(|s| s.to_string()).unwrap_or_else(|| payload.kind.clone())
 	}
 }
 
@@ -443,20 +420,13 @@ impl Widget for DropZone {
 				ctx.theme.stroke.thick,
 			),
 			DropHoverState::Idle => (
-				self
-					.background
-					.map(|c| c.get(monet))
-					.unwrap_or(monet[MonetRole::SurfaceContainer]),
+				self.background.map(|c| c.get(monet)).unwrap_or(monet[MonetRole::SurfaceContainer]),
 				monet[MonetRole::PrimaryOutline] * 0.55,
 				ctx.theme.stroke.thin,
 			),
 		};
 
-		canvas.draw(
-			RectShape::new(bounds, bg)
-				.radius(radius)
-				.border(border, border_w),
-		);
+		canvas.draw(RectShape::new(bounds, bg).radius(radius).border(border, border_w));
 
 		let fface = FontManager::default_font();
 		let title_font = match self.font {
@@ -481,19 +451,11 @@ impl Widget for DropZone {
 		let (fw, fh) = canvas.measure_text(&filter_text, 10.5);
 		let badge_w = fw + 12.0;
 		let badge_h = (fh + 5.0).max(18.0);
-		let badge_rect = Rect::new(
-			bounds.max.x - badge_w - 12.0,
-			bounds.y() + 11.0,
-			badge_w,
-			badge_h,
-		);
+		let badge_rect = Rect::new(bounds.max.x - badge_w - 12.0, bounds.y() + 11.0, badge_w, badge_h);
 		let (badge_bg, badge_fg) = match self.hover_state {
 			DropHoverState::Accepted => (monet[MonetRole::Primary] * 0.18, monet[MonetRole::Primary]),
 			DropHoverState::Rejected => (monet[MonetRole::Error] * 0.18, monet[MonetRole::Error]),
-			DropHoverState::Idle => (
-				monet[MonetRole::SurfaceContainerHighest],
-				monet[MonetRole::OnSurfaceVariant],
-			),
+			DropHoverState::Idle => (monet[MonetRole::SurfaceContainerHighest], monet[MonetRole::OnSurfaceVariant]),
 		};
 		canvas.draw(RectShape::new(badge_rect, badge_bg).radius(ctx.theme.radius.xsmall));
 		canvas.draw(TextShape::new(
@@ -539,10 +501,7 @@ impl Widget for DropZone {
 			let row_h = 24.0;
 			for item in &self.items {
 				let row = Rect::new(bounds.x() + 14.0, y, row_w, row_h);
-				canvas.draw(
-					RectShape::new(row, monet[MonetRole::SurfaceContainerHigh])
-						.radius(ctx.theme.radius.xsmall),
-				);
+				canvas.draw(RectShape::new(row, monet[MonetRole::SurfaceContainerHigh]).radius(ctx.theme.radius.xsmall));
 				let (_, th) = canvas.measure_text(item, 12.0);
 				canvas.draw(TextShape::new(
 					item,
@@ -591,10 +550,7 @@ impl Widget for DropZone {
 				}
 				let text = Self::extract_payload_text(payload);
 				if self.auto_collect {
-					let display = payload
-						.label()
-						.map(|s| s.to_string())
-						.unwrap_or_else(|| text.clone());
+					let display = payload.label().map(|s| s.to_string()).unwrap_or_else(|| text.clone());
 					self.items.push(display);
 					while self.items.len() > self.max_items {
 						self.items.remove(0);
@@ -612,12 +568,7 @@ impl Widget for DropZone {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"title" => self.title = value.expect_str()?.to_string(),
 			"hint" => self.hint = value.expect_str()?.to_string(),
@@ -629,10 +580,7 @@ impl Widget for DropZone {
 						.filter(|part| !part.is_empty())
 						.collect();
 				} else if let Some(arr) = value.as_array() {
-					self.accept = arr
-						.iter()
-						.filter_map(|v| v.as_str().map(|s| s.to_string()))
-						.collect();
+					self.accept = arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
 				} else {
 					return Err(PropertyError::InvalidValue {
 						expected: "string or array of strings",

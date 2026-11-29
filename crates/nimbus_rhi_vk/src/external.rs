@@ -26,9 +26,7 @@ use crate::render_target::VkRenderTarget;
 
 
 pub const EXTERNAL_SHARED_IMAGE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
-	vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw()
-		| vk::ImageUsageFlags::SAMPLED.as_raw()
-		| vk::ImageUsageFlags::TRANSFER_DST.as_raw(),
+	vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::SAMPLED.as_raw() | vk::ImageUsageFlags::TRANSFER_DST.as_raw(),
 );
 
 #[cfg(any(unix, windows))]
@@ -106,15 +104,11 @@ impl ImportedExternalTexture {
 				.get_physical_device_memory_properties(vk_device.physical_device())
 		};
 
-		let mem_type_index = find_memory_type(
-			&mem_props,
-			mem_reqs.memory_type_bits,
-			vk::MemoryPropertyFlags::DEVICE_LOCAL,
-		)
-		.ok_or_else(|| {
-			unsafe { vk_dev.destroy_image(image, None) };
-			RhiError::ResourceCreation("No compatible DEVICE_LOCAL memory type for imported image".into())
-		})?;
+		let mem_type_index =
+			find_memory_type(&mem_props, mem_reqs.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL).ok_or_else(|| {
+				unsafe { vk_dev.destroy_image(image, None) };
+				RhiError::ResourceCreation("No compatible DEVICE_LOCAL memory type for imported image".into())
+			})?;
 
 		let mut dedicated_info = vk::MemoryDedicatedAllocateInfo::default().image(image);
 
@@ -154,9 +148,7 @@ impl ImportedExternalTexture {
 				vk_dev.destroy_image(image, None);
 				vk_dev.free_memory(memory, None);
 			}
-			return Err(RhiError::ResourceCreation(format!(
-				"Failed to bind imported image memory: {e}"
-			)));
+			return Err(RhiError::ResourceCreation(format!("Failed to bind imported image memory: {e}")));
 		}
 
 		let view_info = vk::ImageViewCreateInfo::default()
@@ -287,8 +279,7 @@ impl ImportedExternalTexture {
 			.downcast_ref::<VkCommand>()
 			.ok_or_else(|| RhiError::BackendError("Invalid Command backend type".into()))?
 			.handle();
-		let begin_info =
-			vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+		let begin_info = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
 
 		unsafe {
 			self
@@ -396,11 +387,7 @@ impl ExportableImage {
 		let image_info = vk::ImageCreateInfo::default()
 			.image_type(vk::ImageType::TYPE_2D)
 			.format(vk_format)
-			.extent(vk::Extent3D {
-				width,
-				height,
-				depth: 1,
-			})
+			.extent(vk::Extent3D { width, height, depth: 1 })
 			.mip_levels(1)
 			.array_layers(1)
 			.samples(vk::SampleCountFlags::TYPE_1)
@@ -411,9 +398,9 @@ impl ExportableImage {
 			.push_next(&mut ext_image_info);
 
 		let image = unsafe {
-			vk_dev.create_image(&image_info, None).map_err(|e| {
-				RhiError::ResourceCreation(format!("Failed to create exportable image: {e}"))
-			})?
+			vk_dev
+				.create_image(&image_info, None)
+				.map_err(|e| RhiError::ResourceCreation(format!("Failed to create exportable image: {e}")))?
 		};
 
 		let mem_reqs = unsafe { vk_dev.get_image_memory_requirements(image) };
@@ -423,17 +410,11 @@ impl ExportableImage {
 				.get_physical_device_memory_properties(vk_device.physical_device())
 		};
 
-		let mem_type_index = find_memory_type(
-			&mem_props,
-			mem_reqs.memory_type_bits,
-			vk::MemoryPropertyFlags::DEVICE_LOCAL,
-		)
-		.ok_or_else(|| {
-			unsafe { vk_dev.destroy_image(image, None) };
-			RhiError::ResourceCreation(
-				"No compatible DEVICE_LOCAL memory type for exportable image".into(),
-			)
-		})?;
+		let mem_type_index =
+			find_memory_type(&mem_props, mem_reqs.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL).ok_or_else(|| {
+				unsafe { vk_dev.destroy_image(image, None) };
+				RhiError::ResourceCreation("No compatible DEVICE_LOCAL memory type for exportable image".into())
+			})?;
 
 		let mut export_info = vk::ExportMemoryAllocateInfo::default().handle_types(handle_type);
 		let mut dedicated_info = vk::MemoryDedicatedAllocateInfo::default().image(image);
@@ -456,9 +437,7 @@ impl ExportableImage {
 				vk_dev.destroy_image(image, None);
 				vk_dev.free_memory(memory, None);
 			}
-			return Err(RhiError::ResourceCreation(format!(
-				"Failed to bind exportable image memory: {e}"
-			)));
+			return Err(RhiError::ResourceCreation(format!("Failed to bind exportable image memory: {e}")));
 		}
 
 		let view_info = vk::ImageViewCreateInfo::default()
@@ -497,8 +476,7 @@ impl ExportableImage {
 	pub fn export_handle(&self, vk_device: &VkDevice) -> RhiResult<ExternalMemoryHandle> {
 		#[cfg(unix)]
 		{
-			let ext_fd =
-				ash::khr::external_memory_fd::Device::new(vk_device.instance(), vk_device.device());
+			let ext_fd = ash::khr::external_memory_fd::Device::new(vk_device.instance(), vk_device.device());
 			let get_fd_info = vk::MemoryGetFdInfoKHR::default()
 				.memory(self.memory)
 				.handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
@@ -513,8 +491,7 @@ impl ExportableImage {
 
 		#[cfg(windows)]
 		{
-			let ext_win32 =
-				ash::khr::external_memory_win32::Device::new(vk_device.instance(), vk_device.device());
+			let ext_win32 = ash::khr::external_memory_win32::Device::new(vk_device.instance(), vk_device.device());
 			let get_info = vk::MemoryGetWin32HandleInfoKHR::default()
 				.memory(self.memory)
 				.handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32);
@@ -542,12 +519,7 @@ impl ExportableImage {
 		}
 	}
 
-	pub fn as_render_target(
-		&self,
-		depth_image: vk::Image,
-		depth_view: vk::ImageView,
-		depth_format: Format,
-	) -> VkRenderTarget {
+	pub fn as_render_target(&self, depth_image: vk::Image, depth_view: vk::ImageView, depth_format: Format) -> VkRenderTarget {
 		VkRenderTarget {
 			color_image: self.image,
 			color_view: self.view,
@@ -606,15 +578,7 @@ impl Drop for ExportableImage {
 
 
 #[cfg(any(unix, windows))]
-fn find_memory_type(
-	mem_props: &vk::PhysicalDeviceMemoryProperties,
-	type_filter: u32,
-	required: vk::MemoryPropertyFlags,
-) -> Option<u32> {
-	(0..mem_props.memory_type_count).find(|&i| {
-		(type_filter & (1 << i)) != 0
-			&& mem_props.memory_types[i as usize]
-				.property_flags
-				.contains(required)
-	})
+fn find_memory_type(mem_props: &vk::PhysicalDeviceMemoryProperties, type_filter: u32, required: vk::MemoryPropertyFlags) -> Option<u32> {
+	(0..mem_props.memory_type_count)
+		.find(|&i| (type_filter & (1 << i)) != 0 && mem_props.memory_types[i as usize].property_flags.contains(required))
 }

@@ -150,9 +150,7 @@ impl<'a> Lexer<'a> {
 							break;
 						}
 					}
-					let val: f64 = s
-						.parse()
-						.map_err(|e| format!("Invalid number '{s}': {e}"))?;
+					let val: f64 = s.parse().map_err(|e| format!("Invalid number '{s}': {e}"))?;
 					tokens.push(Token::Number(val));
 				}
 				_ if ch.is_alphabetic() || ch == '_' => {
@@ -268,11 +266,7 @@ impl Parser {
 		};
 
 		let name = if let Token::StringLit(_) = self.peek() {
-			if let Token::StringLit(s) = self.next() {
-				Some(s)
-			} else {
-				None
-			}
+			if let Token::StringLit(s) = self.next() { Some(s) } else { None }
 		} else {
 			None
 		};

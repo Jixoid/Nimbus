@@ -56,10 +56,7 @@ impl Widget for Card {
 			laid_out.push((child, anchor, size));
 		}
 
-		let final_size = constraints.constrain(Vec2::new(
-			max_child_w + self.padding * 2.0,
-			max_child_h + self.padding * 2.0,
-		));
+		let final_size = constraints.constrain(Vec2::new(max_child_w + self.padding * 2.0, max_child_h + self.padding * 2.0));
 		let inner_size = Vec2::new(
 			(final_size.x - self.padding * 2.0).max(0.0),
 			(final_size.y - self.padding * 2.0).max(0.0),
@@ -72,9 +69,7 @@ impl Widget for Card {
 					| nimbus_core::Anchor::TopFill
 					| nimbus_core::Anchor::BottomFill
 					| nimbus_core::Anchor::LeftFill
-					| nimbus_core::Anchor::RightFill => {
-						ctx.layout_child(child, anchor.child_constraints(inner_size))
-					}
+					| nimbus_core::Anchor::RightFill => ctx.layout_child(child, anchor.child_constraints(inner_size)),
 					_ => size,
 				};
 				Vec2::new(self.padding, self.padding) + anchor.position(inner_size, final_child_size)
@@ -106,32 +101,19 @@ impl Widget for Card {
 		}
 
 		if self.shadow_blur > 0.0 {
-			shape = shape.shadow(
-				monet[MonetRole::Shadow],
-				Vec2::new(0.0, 4.0),
-				self.shadow_blur,
-			);
+			shape = shape.shadow(monet[MonetRole::Shadow], Vec2::new(0.0, 4.0), self.shadow_blur);
 		}
 
 		canvas.draw(shape);
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"paddings" => {
 				if let Some(p) = value.as_f32() {
 					self.padding = p;
 				} else if let Some(obj) = value.as_object() {
-					let top = obj
-						.get("top")
-						.or_else(|| obj.get("left"))
-						.and_then(|v| v.as_f32())
-						.unwrap_or(8.0);
+					let top = obj.get("top").or_else(|| obj.get("left")).and_then(|v| v.as_f32()).unwrap_or(8.0);
 					self.padding = top;
 				} else {
 					return Err(nimbus_core::PropertyError::InvalidValue {
@@ -164,9 +146,7 @@ pub struct CardBuilder {
 
 impl CardBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Card::default(),
-		}
+		Self { inner: Card::default() }
 	}
 
 	pub fn padding(mut self, padding: f32) -> Self {

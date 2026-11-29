@@ -14,8 +14,8 @@ use std::any;
 use std::time::Duration;
 
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, Interpolate,
-	IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
+	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, Interpolate, IntoMethod, LayoutCtx, MethodCallback,
+	PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -112,10 +112,7 @@ impl Widget for Check {
 				None => Font::new(fface, self.font_size),
 			};
 
-			let text_color = self
-				.color
-				.map(|c| c.get(monet))
-				.unwrap_or_else(|| monet[MonetRole::OnSurface]);
+			let text_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::OnSurface]);
 			canvas.draw(TextShape::new(
 				&self.label,
 				font,
@@ -144,12 +141,7 @@ impl Widget for Check {
 		EventResponse::Ignored
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), nimbus_core::PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
 			"checked" => {
 				let b = value.expect_bool()?;
@@ -192,9 +184,7 @@ pub struct CheckBuilder {
 
 impl CheckBuilder {
 	pub fn new() -> Self {
-		Self {
-			inner: Check::default(),
-		}
+		Self { inner: Check::default() }
 	}
 
 	pub fn text(mut self, text: impl Into<String>) -> Self {

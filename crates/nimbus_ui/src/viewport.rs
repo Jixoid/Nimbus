@@ -13,8 +13,8 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	Anchor, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, PropertyCtx, PropertyError, PropertyValue, Widget,
+	Anchor, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
+	PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
@@ -120,9 +120,7 @@ impl Widget for Viewport {
 
 		let final_size = constraints.constrain(Vec2::new(desired_w.max(0.0), desired_h.max(0.0)));
 
-		if (final_size.x - self.last_size.x).abs() > 0.5
-			|| (final_size.y - self.last_size.y).abs() > 0.5
-		{
+		if (final_size.x - self.last_size.x).abs() > 0.5 || (final_size.y - self.last_size.y).abs() > 0.5 {
 			self.last_size = final_size;
 			if let Some(cb) = &mut self.on_resize {
 				cb.call2(final_size.x, final_size.y);
@@ -155,18 +153,12 @@ impl Widget for Viewport {
 			if let Some(bg) = self.background {
 				canvas.draw(RectShape::new(ctx.bounds, bg.get(monet)).radius(radius));
 			}
-			let mut shape = RectShape::new(ctx.bounds, self.tint.get(monet))
-				.radius(radius)
-				.texture(tex_id);
+			let mut shape = RectShape::new(ctx.bounds, self.tint.get(monet)).radius(radius).texture(tex_id);
 			if self.border_width > 0.0 {
 				shape = shape.border(border_col, self.border_width);
 			}
 			if self.shadow_blur > 0.0 {
-				shape = shape.shadow(
-					monet[MonetRole::Shadow],
-					Vec2::new(0.0, 4.0),
-					self.shadow_blur,
-				);
+				shape = shape.shadow(monet[MonetRole::Shadow], Vec2::new(0.0, 4.0), self.shadow_blur);
 			}
 			canvas.draw(shape);
 		} else {
@@ -179,11 +171,7 @@ impl Widget for Viewport {
 				shape = shape.border(border_col, self.border_width);
 			}
 			if self.shadow_blur > 0.0 {
-				shape = shape.shadow(
-					monet[MonetRole::Shadow],
-					Vec2::new(0.0, 4.0),
-					self.shadow_blur,
-				);
+				shape = shape.shadow(monet[MonetRole::Shadow], Vec2::new(0.0, 4.0), self.shadow_blur);
 			}
 			canvas.draw(shape);
 		}
@@ -203,11 +191,7 @@ impl Widget for Viewport {
 					return EventResponse::Handled;
 				}
 			}
-			InputEvent::PointerButton {
-				button,
-				state,
-				position,
-			} => {
+			InputEvent::PointerButton { button, state, position } => {
 				let local = self.local_position(*position);
 				match state {
 					ButtonState::Pressed => {
@@ -241,9 +225,7 @@ impl Widget for Viewport {
 					return EventResponse::Handled;
 				}
 			}
-			InputEvent::Key {
-				key_name, pressed, ..
-			} => {
+			InputEvent::Key { key_name, pressed, .. } => {
 				if let Some(cb) = &self.on_key {
 					cb.call2(key_name.clone(), *pressed);
 					ctx.request_redraw();
@@ -261,12 +243,7 @@ impl Widget for Viewport {
 		EventResponse::Ignored
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"width" => self.width = Some(value.expect_f32()?.max(0.0)),
 			"height" => self.height = Some(value.expect_f32()?.max(0.0)),
@@ -299,14 +276,7 @@ impl Widget for Viewport {
 	fn is_method(&self, name: &str) -> bool {
 		matches!(
 			name,
-			"on_resize"
-				| "on_click"
-				| "on_mouse_move"
-				| "on_mouse_down"
-				| "on_mouse_up"
-				| "on_scroll"
-				| "on_key"
-				| "on_focus_lost"
+			"on_resize" | "on_click" | "on_mouse_move" | "on_mouse_down" | "on_mouse_up" | "on_scroll" | "on_key" | "on_focus_lost"
 		)
 	}
 
@@ -508,9 +478,6 @@ mod tests {
 		tree.dispatch_pointer_scroll(pos, Vec2::new(0.0, -32.0));
 
 		let recorded = events.lock().unwrap().clone();
-		assert_eq!(
-			recorded,
-			vec!["resize:320x200", "click:40,60", "scroll:0,-32"]
-		);
+		assert_eq!(recorded, vec!["resize:320x200", "click:40,60", "scroll:0,-32"]);
 	}
 }

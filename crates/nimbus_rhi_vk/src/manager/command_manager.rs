@@ -50,12 +50,7 @@ unsafe impl Send for VkCommandManager {}
 unsafe impl Sync for VkCommandManager {}
 
 impl VkCommandManager {
-	pub fn new(
-		device: &ash::Device,
-		queue_family: u32,
-		queue: vk::Queue,
-		compat: Arc<DeviceCompat>,
-	) -> RhiResult<Self> {
+	pub fn new(device: &ash::Device, queue_family: u32, queue: vk::Queue, compat: Arc<DeviceCompat>) -> RhiResult<Self> {
 		let pool_info = vk::CommandPoolCreateInfo::default()
 			.flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
 			.queue_family_index(queue_family);
@@ -93,18 +88,11 @@ impl CommandManager for VkCommandManager {
 				.map_err(|e| RhiError::BackendError(format!("Failed to allocate command buffer: {e}")))?
 		};
 
-		Ok(Box::new(VkCommand::new(
-			&self.inner.device,
-			bufs[0],
-			self.inner.compat.clone(),
-		)))
+		Ok(Box::new(VkCommand::new(&self.inner.device, bufs[0], self.inner.compat.clone())))
 	}
 
 	fn submit(&self, cmd: &dyn Command) {
-		let vk_cmd = cmd
-			.as_any()
-			.downcast_ref::<VkCommand>()
-			.expect("Invalid Command backend type");
+		let vk_cmd = cmd.as_any().downcast_ref::<VkCommand>().expect("Invalid Command backend type");
 
 		let cmds = [vk_cmd.handle()];
 		let submit_info = vk::SubmitInfo::default().command_buffers(&cmds);
@@ -121,10 +109,7 @@ impl CommandManager for VkCommandManager {
 	}
 
 	fn submit_sync(&self, cmd: &dyn Command) {
-		let vk_cmd = cmd
-			.as_any()
-			.downcast_ref::<VkCommand>()
-			.expect("Invalid Command backend type");
+		let vk_cmd = cmd.as_any().downcast_ref::<VkCommand>().expect("Invalid Command backend type");
 
 		let fence = unsafe {
 			self

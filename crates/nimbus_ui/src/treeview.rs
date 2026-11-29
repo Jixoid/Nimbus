@@ -14,8 +14,8 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
@@ -277,22 +277,10 @@ impl TreeView {
 		self.visible_rows.clear();
 		let filter_lower = self.filter.trim().to_ascii_lowercase();
 		let mut path = Vec::new();
-		Self::collect_rows(
-			&self.items,
-			0,
-			&filter_lower,
-			&mut path,
-			&mut self.visible_rows,
-		);
+		Self::collect_rows(&self.items, 0, &filter_lower, &mut path, &mut self.visible_rows);
 	}
 
-	fn collect_rows(
-		items: &[TreeItem],
-		depth: usize,
-		filter_lower: &str,
-		path: &mut TreePath,
-		out: &mut Vec<VisibleRow>,
-	) {
+	fn collect_rows(items: &[TreeItem], depth: usize, filter_lower: &str, path: &mut TreePath, out: &mut Vec<VisibleRow>) {
 		for (i, item) in items.iter().enumerate() {
 			if !item.matches_filter(filter_lower) {
 				continue;
@@ -325,11 +313,7 @@ impl TreeView {
 			return None;
 		}
 		let idx = (rel_y / self.row_height).floor() as usize;
-		if idx < self.visible_rows.len() {
-			Some(idx)
-		} else {
-			None
-		}
+		if idx < self.visible_rows.len() { Some(idx) } else { None }
 	}
 
 	fn chevron_rect(&self, bounds: Rect<f32>, row_idx: usize, depth: usize) -> Rect<f32> {
@@ -367,12 +351,11 @@ impl Widget for TreeView {
 		} else {
 			240.0
 		};
-		let h =
-			if constraints.max_height.is_finite() && constraints.min_height >= constraints.max_height {
-				constraints.max_height
-			} else {
-				content_h.max(60.0).min(constraints.max_height)
-			};
+		let h = if constraints.max_height.is_finite() && constraints.min_height >= constraints.max_height {
+			constraints.max_height
+		} else {
+			content_h.max(60.0).min(constraints.max_height)
+		};
 		let final_size = constraints.constrain(Vec2::new(w, h));
 		self.scroll.update(content_h, final_size.y);
 		self.scroll.sync();
@@ -472,10 +455,7 @@ impl Widget for TreeView {
 			if self.show_guides && row.depth > 0 {
 				for d in 0..row.depth {
 					let gx = bounds.x() + self.padding + d as f32 * self.indent + 11.0;
-					canvas.draw(RectShape::new(
-						Rect::new(gx, y, 1.0, self.row_height),
-						guide_col,
-					));
+					canvas.draw(RectShape::new(Rect::new(gx, y, 1.0, self.row_height), guide_col));
 				}
 			}
 
@@ -492,13 +472,7 @@ impl Widget for TreeView {
 
 			let mut text_x = chev_r.max.x + 2.0;
 			if let Some(dot_col) = row.color {
-				canvas.draw(
-					RectShape::new(
-						Rect::new(text_x, row_rect.center().y - 3.5, 7.0, 7.0),
-						dot_col.get(monet),
-					)
-					.radius(3.5),
-				);
+				canvas.draw(RectShape::new(Rect::new(text_x, row_rect.center().y - 3.5, 7.0, 7.0), dot_col.get(monet)).radius(3.5));
 				text_x += 12.0;
 			}
 
@@ -584,11 +558,7 @@ impl Widget for TreeView {
 						let src = drag.source_path.clone();
 						let target = self.row_at_y(bounds, position.y).and_then(|idx| {
 							let p = &self.visible_rows[idx].path;
-							if p != &src && !p.starts_with(&src) {
-								Some(p.clone())
-							} else {
-								None
-							}
+							if p != &src && !p.starts_with(&src) { Some(p.clone()) } else { None }
 						});
 						if let Some(drag) = &mut self.drag {
 							drag.target_path = target;
@@ -652,10 +622,7 @@ impl Widget for TreeView {
 				{
 					self.pressed_row = None;
 					if let Some(target_path) = drag.target_path {
-						let target_label = self
-							.item_at(&target_path)
-							.map(|i| i.label.clone())
-							.unwrap_or_default();
+						let target_label = self.item_at(&target_path).map(|i| i.label.clone()).unwrap_or_default();
 						if self.reparent(&drag.source_path, &target_path) {
 							if let Some(cb) = &self.on_reparented {
 								cb.call2(drag.label, target_label);
@@ -675,10 +642,7 @@ impl Widget for TreeView {
 						let row = self.visible_rows[row_idx].clone();
 						let chev_r = self.chevron_rect(bounds, row_idx, row.depth);
 						if hit_chevron {
-							if row.has_children
-								&& chev_r.contains_point(*position)
-								&& self.toggle_expanded(&row.path)
-							{
+							if row.has_children && chev_r.contains_point(*position) && self.toggle_expanded(&row.path) {
 								ctx.request_layout();
 								ctx.request_redraw();
 							}
@@ -693,9 +657,10 @@ impl Widget for TreeView {
 						}
 
 						let now = Instant::now();
-						let is_double = self.last_click.as_ref().is_some_and(|(prev_t, prev_p)| {
-							now.duration_since(*prev_t).as_millis() < 350 && prev_p == &row.path
-						});
+						let is_double = self
+							.last_click
+							.as_ref()
+							.is_some_and(|(prev_t, prev_p)| now.duration_since(*prev_t).as_millis() < 350 && prev_p == &row.path);
 						self.last_click = Some((now, row.path.clone()));
 						if is_double && row.has_children {
 							self.toggle_expanded(&row.path);
@@ -729,12 +694,7 @@ impl Widget for TreeView {
 		}
 	}
 
-	fn set_property(
-		&mut self,
-		key: &str,
-		value: &PropertyValue,
-		_ctx: &PropertyCtx,
-	) -> Result<(), PropertyError> {
+	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"items" => {
 				if let Some(arr) = value.as_array() {
@@ -806,11 +766,7 @@ fn parse_tree_items(arr: &[PropertyValue]) -> Vec<TreeItem> {
 			if let Some(col) = obj.get("color").and_then(|v| v.resolve_dcolor()) {
 				item.color = Some(col);
 			}
-			if let Some(children) = obj
-				.get("items")
-				.or_else(|| obj.get("children"))
-				.and_then(|v| v.as_array())
-			{
+			if let Some(children) = obj.get("items").or_else(|| obj.get("children")).and_then(|v| v.as_array()) {
 				item.children = parse_tree_items(children);
 			}
 			out.push(item);
@@ -890,11 +846,7 @@ mod tests {
 				TreeItem::new("Root")
 					.expanded(true)
 					.child(TreeItem::new("Camera"))
-					.child(
-						TreeItem::new("Player")
-							.expanded(true)
-							.child(TreeItem::new("Sword")),
-					),
+					.child(TreeItem::new("Player").expanded(true).child(TreeItem::new("Sword"))),
 				TreeItem::new("Environment"),
 			])
 			.build();
