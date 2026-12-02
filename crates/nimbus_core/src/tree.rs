@@ -367,20 +367,26 @@ impl UiTree {
 	// Layout Pass
 
 	pub fn layout_all(&mut self, window_size: Vec2<f32>) {
+		self.layout_in_rect(Rect::new(0.0, 0.0, window_size.x, window_size.y));
+	}
+
+	pub fn layout_in_rect(&mut self, rect: Rect<f32>) {
 		let roots = self.roots.clone();
-		let default_constraints = BoxConstraints::tight(window_size);
+		let area_size = rect.size();
+		let default_constraints = BoxConstraints::tight(area_size);
 		for root_id in roots {
-			if let Some(anchor) = self.anchor(root_id) {
-				let constraints = anchor.child_constraints(window_size);
+			let target_origin = if let Some(anchor) = self.anchor(root_id) {
+				let constraints = anchor.child_constraints(area_size);
 				let size = self.layout_node(root_id, constraints);
-				let pos = anchor.position(window_size, size);
-				let old_origin = self.nodes.get(root_id).map(|n| n.bounds.min).unwrap_or(Vec2::ZERO);
-				let delta = pos - old_origin;
-				if delta.x.abs() > f32::EPSILON || delta.y.abs() > f32::EPSILON {
-					self.offset_subtree(root_id, delta);
-				}
+				rect.min + anchor.position(area_size, size)
 			} else {
 				self.layout_node(root_id, default_constraints);
+				rect.min
+			};
+			let old_origin = self.nodes.get(root_id).map(|n| n.bounds.min).unwrap_or(Vec2::ZERO);
+			let delta = target_origin - old_origin;
+			if delta.x.abs() > f32::EPSILON || delta.y.abs() > f32::EPSILON {
+				self.offset_subtree(root_id, delta);
 			}
 		}
 	}

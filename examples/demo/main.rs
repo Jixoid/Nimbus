@@ -66,6 +66,8 @@ fn main() {
 
 	let target_id = Rc::new(Cell::new(None));
 	let target_id_cb = target_id.clone();
+	let titlebar_id = Rc::new(Cell::new(None));
+	let titlebar_id_cb = titlebar_id.clone();
 	let main_tabs_id = Rc::new(Cell::new(None));
 	let main_tabs_menu = main_tabs_id.clone();
 	let page_comp_id = Rc::new(Cell::new(None));
@@ -614,6 +616,23 @@ fn main() {
 		});
 	});
 
+	let tasks_style = tasks.clone();
+	events.register("ChangeWindowStyle", move |idx: i32, _label: String| {
+		let is_frameless = idx == 1;
+		let style = if is_frameless {
+			nimbus::core::WindowStyle::Frameless
+		} else {
+			nimbus::core::WindowStyle::Native
+		};
+		let tb_id = titlebar_id_cb.get();
+		tasks_style.push_window(move |win| {
+			win.set_style(style);
+			if let Some(id) = tb_id {
+				win.tree_mut().set_visible(id, is_frameless);
+			}
+		});
+	});
+
 	let tasks_dock_close = tasks.clone();
 	events.register("OnDockPaneClosed", move |title: String| {
 		tasks_dock_close.push_tree(move |tree| {
@@ -803,6 +822,7 @@ fn main() {
 		nimbus::qdl::load_into_tree(include_str!("main.qdl"), main_window.tree_mut(), &theme, &events).expect("Failed to load qdl window");
 
 	target_id.set(Some(scene.root_id));
+	titlebar_id.set(scene.named_nodes.get("main_titlebar").copied());
 	main_tabs_id.set(scene.named_nodes.get("main_tabs").copied());
 	page_comp_id.set(scene.named_nodes.get("page_components").copied());
 	page_pp_id.set(scene.named_nodes.get("page_purpleprint").copied());

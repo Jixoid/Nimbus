@@ -5,11 +5,24 @@ styles {
 }
 
 root qstd::vbox {
-  spacing: 8
-  paddings: 12
+  spacing: 0
+  paddings: 0
   color: "monet(SurfaceContainerLow)"
 
-  node qstd::menubar {
+  node qstd::titlebar "main_titlebar" {
+    anchor: "top-fill"
+    title: "Nimbus Application"
+    color: "monet(SurfaceContainerHighest)"
+    visible: false
+  }
+
+  node qstd::vbox {
+    anchor: "fill"
+    spacing: 8
+    paddings: 12
+    color: "transparent"
+
+    node qstd::menubar {
     anchor: "top-fill"
     items: [
       {
@@ -92,6 +105,12 @@ root qstd::vbox {
       tabs: ["Auto", "1.0x", "1.5x", "2.0x", "2.5x", "3.0x"]
       tab_id: 0
       on_changed: "ChangeDpi"
+    }
+
+    node qstd::choice "window_style" {
+      tabs: ["Native", "Frameless"]
+      tab_id: 0
+      on_changed: "ChangeWindowStyle"
     }
   }
 
@@ -745,5 +764,6 @@ root qstd::vbox {
         on_drop: "OnDndDrop"
       }
     }
+  }
   }
 }

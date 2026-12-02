@@ -771,10 +771,10 @@ fn select_swapchain_extent(
 
 fn select_composite_alpha(supported: vk::CompositeAlphaFlagsKHR) -> vk::CompositeAlphaFlagsKHR {
 	for flag in [
-		vk::CompositeAlphaFlagsKHR::OPAQUE,
-		vk::CompositeAlphaFlagsKHR::INHERIT,
-		vk::CompositeAlphaFlagsKHR::PRE_MULTIPLIED,
 		vk::CompositeAlphaFlagsKHR::POST_MULTIPLIED,
+		vk::CompositeAlphaFlagsKHR::PRE_MULTIPLIED,
+		vk::CompositeAlphaFlagsKHR::INHERIT,
+		vk::CompositeAlphaFlagsKHR::OPAQUE,
 	] {
 		if supported.contains(flag) {
 			return flag;

@@ -14,11 +14,28 @@ use std::sync::Arc;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::dpi::LogicalSize;
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{CursorIcon, Window, WindowAttributes};
+use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes};
 
 use nimbus_except::*;
 use nimbus_rhi::{Command, Device, RenderTarget, RhiResult, Surface, Swapchain};
 
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum WindowStyle {
+	#[default]
+	Native,
+	Frameless,
+}
+
+#[derive(Clone, Debug)]
+pub struct DisplayOptions<'a> {
+	pub title: &'a str,
+	pub width: u32,
+	pub height: u32,
+	pub vsync: bool,
+	pub style: WindowStyle,
+	pub resizable: bool,
+}
 
 pub struct Display {
 	swapchain: Box<dyn Swapchain>,
@@ -31,9 +48,49 @@ pub struct Display {
 
 impl Display {
 	pub fn new(event_loop: &ActiveEventLoop, device: &dyn Device, title: &str, width: u32, height: u32, vsync: bool) -> Result<Self, String> {
-		let attributes = WindowAttributes::default()
-			.with_title(title)
-			.with_inner_size(LogicalSize::new(width, height));
+		Self::new_with_options(
+			event_loop,
+			device,
+			DisplayOptions {
+				title,
+				width,
+				height,
+				vsync,
+				style: WindowStyle::Native,
+				resizable: true,
+			},
+		)
+	}
+
+	pub fn new_with_options(event_loop: &ActiveEventLoop, device: &dyn Device, options: DisplayOptions<'_>) -> Result<Self, String> {
+		let mut attributes = WindowAttributes::default()
+			.with_title(options.title)
+			.with_inner_size(LogicalSize::new(options.width, options.height))
+			.with_resizable(options.resizable)
+			.with_transparent(cfg!(target_os = "linux"));
+
+		if options.style == WindowStyle::Frameless {
+			#[cfg(target_os = "macos")]
+			{
+				use winit::platform::macos::WindowAttributesExtMacOS;
+				attributes = attributes
+					.with_titlebar_transparent(true)
+					.with_fullsize_content_view(true)
+					.with_title_hidden(true);
+			}
+			#[cfg(target_os = "windows")]
+			{
+				use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+				attributes = attributes
+					.with_decorations(false)
+					.with_undecorated_shadow(true)
+					.with_corner_preference(CornerPreference::Round);
+			}
+			#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+			{
+				attributes = attributes.with_decorations(false);
+			}
+		}
 
 		let window = Arc::new(
 			event_loop
@@ -53,18 +110,19 @@ impl Display {
 			.create_surface(win_handle, disp_handle)
 			.map_err(|e| format!("Failed to create surface: {e}"))?;
 		let swapchain = device
-			.create_swapchain(surface.as_ref(), phys_width, phys_height, vsync)
+			.create_swapchain(surface.as_ref(), phys_width, phys_height, options.vsync)
 			.map_err(|e| format!("Failed to create swapchain: {e}"))?;
 		let (actual_width, actual_height) = swapchain.extent();
 
 		nimbus_log!(
-			"Platform window created: \"{}\" (logical: {}x{}, physical: {}x{}, scale: {:.2}) with swapchain ({} images)",
-			title,
-			width,
-			height,
+			"Platform window created: \"{}\" (logical: {}x{}, physical: {}x{}, scale: {:.2}, style: {:?}) with swapchain ({} images)",
+			options.title,
+			options.width,
+			options.height,
 			actual_width,
 			actual_height,
 			scale_factor,
+			options.style,
 			swapchain.image_count()
 		);
 
@@ -119,6 +177,81 @@ impl Display {
 
 	pub fn set_title(&self, title: &str) {
 		self.window.set_title(title);
+	}
+
+	pub fn drag_window(&self) {
+		let _ = self.window.drag_window();
+	}
+
+	pub fn drag_resize_window(&self, direction: ResizeDirection) {
+		let _ = self.window.drag_resize_window(direction);
+	}
+
+	pub fn set_minimized(&self, minimized: bool) {
+		self.window.set_minimized(minimized);
+	}
+
+	pub fn set_maximized(&self, maximized: bool) {
+		self.window.set_maximized(maximized);
+	}
+
+	pub fn is_maximized(&self) -> bool {
+		self.window.is_maximized()
+	}
+
+	pub fn is_fullscreen(&self) -> bool {
+		self.window.fullscreen().is_some()
+	}
+
+	pub fn is_tiled(&self) -> bool {
+		#[cfg(target_os = "linux")]
+		{
+			use winit::platform::wayland::WindowExtWayland;
+			self.window.is_tiled()
+		}
+		#[cfg(not(target_os = "linux"))]
+		{
+			false
+		}
+	}
+
+	pub fn set_window_geometry_inset(&self, inset: u32) {
+		#[cfg(target_os = "linux")]
+		{
+			use winit::platform::wayland::WindowExtWayland;
+			self.window.set_window_geometry_inset(inset);
+		}
+		#[cfg(not(target_os = "linux"))]
+		{
+			let _ = inset;
+		}
+	}
+
+	pub fn toggle_maximize(&self) {
+		self.window.set_maximized(!self.window.is_maximized());
+	}
+
+	pub fn set_style(&self, style: WindowStyle) {
+		#[cfg(target_os = "windows")]
+		{
+			use winit::platform::windows::{CornerPreference, WindowExtWindows};
+			let frameless = style == WindowStyle::Frameless;
+			self.window.set_decorations(!frameless);
+			self.window.set_undecorated_shadow(frameless);
+			self.window.set_corner_preference(if frameless {
+				CornerPreference::Round
+			} else {
+				CornerPreference::Default
+			});
+		}
+		#[cfg(not(target_os = "windows"))]
+		{
+			self.window.set_decorations(style == WindowStyle::Native);
+		}
+	}
+
+	pub fn set_resizable(&self, resizable: bool) {
+		self.window.set_resizable(resizable);
 	}
 
 	pub fn set_ime_mode(&self, mode: Option<crate::ime::ImeInputType>) {

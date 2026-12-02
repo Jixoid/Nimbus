@@ -10,17 +10,19 @@
 */
 
 
+use std::time::Duration;
 use nimbus_theme::Theme;
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
+use winit::window::{ResizeDirection, WindowId};
 
 use nimbus_except::*;
-use nimbus_math::{Vec2, Vec4};
-use nimbus_platform::Display;
-use nimbus_render2d::Canvas2D;
+use nimbus_math::{Color, Rect, Vec2, Vec4};
+use nimbus_platform::{Display, DisplayOptions, WindowStyle};
+use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Uploader};
 
+use crate::anim::{Animated, Easing, Interpolate};
 use crate::event::{ButtonState, Cursor, InputEvent, MouseButton};
 use crate::id::WindowHandle;
 use crate::task::{IntoTask, Task, TaskQueue};
@@ -28,6 +30,97 @@ use crate::tree::UiTree;
 
 
 const FRAMES_IN_FLIGHT: u32 = 2;
+const DEFAULT_SHADOW_MARGIN: f32 = 16.0;
+
+pub struct WindowBuilder {
+	title: String,
+	width: u32,
+	height: u32,
+	vsync: bool,
+	style: WindowStyle,
+	resizable: bool,
+	shadow_margin: f32,
+}
+
+impl WindowBuilder {
+	pub fn new(title: impl Into<String>, width: u32, height: u32) -> Self {
+		Self {
+			title: title.into(),
+			width,
+			height,
+			vsync: true,
+			style: WindowStyle::Native,
+			resizable: true,
+			shadow_margin: DEFAULT_SHADOW_MARGIN,
+		}
+	}
+
+	pub fn title(mut self, title: impl Into<String>) -> Self {
+		self.title = title.into();
+		self
+	}
+
+	pub fn size(mut self, width: u32, height: u32) -> Self {
+		self.width = width;
+		self.height = height;
+		self
+	}
+
+	pub fn vsync(mut self, vsync: bool) -> Self {
+		self.vsync = vsync;
+		self
+	}
+
+	pub fn style(mut self, style: WindowStyle) -> Self {
+		self.style = style;
+		self
+	}
+
+	pub fn frameless(mut self) -> Self {
+		self.style = WindowStyle::Frameless;
+		self
+	}
+
+	pub fn resizable(mut self, resizable: bool) -> Self {
+		self.resizable = resizable;
+		self
+	}
+
+	pub fn shadow_margin(mut self, px: f32) -> Self {
+		self.shadow_margin = px.max(0.0);
+		self
+	}
+
+	pub fn build(self) -> Window {
+		Window {
+			handle: WindowHandle::default(),
+			winit_id: None,
+			title: self.title,
+			width: self.width,
+			height: self.height,
+			vsync: self.vsync,
+			style: self.style,
+			resizable: self.resizable,
+			shadow_margin: self.shadow_margin,
+			tree: UiTree::new(),
+			display: None,
+			canvas: None,
+			cmd_buffers: Vec::new(),
+			frame_index: 0,
+			last_cursor: Vec2::ZERO,
+			last_cursor_icon: Cursor::Default,
+			edge_resize_dir: None,
+			last_csd_margin: 0.0,
+			window_focused: true,
+			focus_anim: Animated::new(1.0),
+			last_ime_type: None,
+			last_ime_snapshot: None,
+			should_close: false,
+			scale_override: None,
+			touch: TouchGestureState::default(),
+		}
+	}
+}
 
 pub struct Window {
 	pub(crate) handle: WindowHandle,
@@ -36,6 +129,9 @@ pub struct Window {
 	pub width: u32,
 	pub height: u32,
 	pub vsync: bool,
+	pub style: WindowStyle,
+	pub resizable: bool,
+	pub shadow_margin: f32,
 	pub tree: UiTree,
 	pub(crate) display: Option<Display>,
 	pub(crate) canvas: Option<Canvas2D>,
@@ -43,6 +139,10 @@ pub struct Window {
 	pub(crate) frame_index: usize,
 	pub(crate) last_cursor: Vec2<f32>,
 	pub(crate) last_cursor_icon: Cursor,
+	pub(crate) edge_resize_dir: Option<ResizeDirection>,
+	pub(crate) last_csd_margin: f32,
+	pub(crate) window_focused: bool,
+	pub(crate) focus_anim: Animated<f32>,
 	pub(crate) last_ime_type: Option<nimbus_platform::ime::ImeInputType>,
 	pub(crate) last_ime_snapshot: Option<(String, usize, usize)>,
 	pub(crate) should_close: bool,
@@ -86,31 +186,86 @@ impl Default for TouchGestureState {
 
 impl Window {
 	pub fn new(title: impl Into<String>, width: u32, height: u32) -> Self {
-		Self {
-			handle: WindowHandle::default(),
-			winit_id: None,
-			title: title.into(),
-			width,
-			height,
-			vsync: true,
-			tree: UiTree::new(),
-			display: None,
-			canvas: None,
-			cmd_buffers: Vec::new(),
-			frame_index: 0,
-			last_cursor: Vec2::ZERO,
-			last_cursor_icon: Cursor::Default,
-			last_ime_type: None,
-			last_ime_snapshot: None,
-			should_close: false,
-			scale_override: None,
-			touch: TouchGestureState::default(),
+		WindowBuilder::new(title, width, height).build()
+	}
+
+	pub fn builder(title: impl Into<String>, width: u32, height: u32) -> WindowBuilder {
+		WindowBuilder::new(title, width, height)
+	}
+
+	pub fn start_drag(&self) {
+		if let Some(display) = &self.display {
+			display.drag_window();
 		}
 	}
 
-	pub fn with_vsync(mut self, vsync: bool) -> Self {
-		self.vsync = vsync;
-		self
+	pub fn start_resize(&self, direction: ResizeDirection) {
+		if let Some(display) = &self.display {
+			display.drag_resize_window(direction);
+		}
+	}
+
+	pub fn minimize(&self) {
+		if let Some(display) = &self.display {
+			display.set_minimized(true);
+		}
+	}
+
+	pub fn set_maximized(&self, maximized: bool) {
+		if let Some(display) = &self.display {
+			display.set_maximized(maximized);
+		}
+	}
+
+	pub fn toggle_maximize(&self) {
+		if let Some(display) = &self.display {
+			display.toggle_maximize();
+		}
+	}
+
+	pub fn is_maximized(&self) -> bool {
+		self.display.as_ref().is_some_and(|d| d.is_maximized())
+	}
+
+	pub fn is_fullscreen(&self) -> bool {
+		self.display.as_ref().is_some_and(|d| d.is_fullscreen())
+	}
+
+	pub fn is_tiled(&self) -> bool {
+		self.display.as_ref().is_some_and(|d| d.is_tiled())
+	}
+
+	pub fn is_focused(&self) -> bool {
+		self.window_focused
+	}
+
+	pub fn set_style(&mut self, style: WindowStyle) {
+		self.style = style;
+		self.edge_resize_dir = None;
+		if let Some(display) = &self.display {
+			display.set_style(style);
+			let inset = if style == WindowStyle::Frameless {
+				self.shadow_margin.round() as u32
+			} else {
+				0
+			};
+			display.set_window_geometry_inset(inset);
+		}
+		self.tree.needs_layout = true;
+		self.tree.needs_redraw = true;
+		self.request_redraw();
+		self.sync_cursor();
+	}
+
+	pub fn set_resizable(&mut self, resizable: bool) {
+		self.resizable = resizable;
+		if !resizable {
+			self.edge_resize_dir = None;
+		}
+		if let Some(display) = &self.display {
+			display.set_resizable(resizable);
+		}
+		self.sync_cursor();
 	}
 
 	pub fn handle(&self) -> WindowHandle {
@@ -250,9 +405,8 @@ impl Window {
 			canvas.set_scale_factor(effective);
 		}
 		if let Some(display) = &self.display {
-			self
-				.tree
-				.layout_all(Self::logical_size(display.width(), display.height(), effective));
+			let rect = self.content_rect_for(display.width(), display.height(), effective);
+			self.tree.layout_in_rect(rect);
 			self.tree.needs_layout = false;
 			self.tree.needs_redraw = true;
 			display.request_redraw();
@@ -264,6 +418,39 @@ impl Window {
 		Vec2::new(phys_w as f32 / s, phys_h as f32 / s)
 	}
 
+	fn compute_csd_margin(style: WindowStyle, shadow_margin: f32, display: Option<&Display>) -> f32 {
+		#[cfg(target_os = "linux")]
+		{
+			if style == WindowStyle::Frameless
+				&& !display.is_some_and(|d| d.is_maximized() || d.is_fullscreen() || d.is_tiled())
+			{
+				shadow_margin
+			} else {
+				0.0
+			}
+		}
+		#[cfg(not(target_os = "linux"))]
+		{
+			// Windows (DWM) and macOS (AppKit) provide native drop shadows and snapping without transparent margins.
+			let _ = (style, shadow_margin, display);
+			0.0
+		}
+	}
+
+	fn active_csd_margin(&self) -> f32 {
+		Self::compute_csd_margin(self.style, self.shadow_margin, self.display.as_ref())
+	}
+
+	fn content_rect_for(&self, phys_w: u32, phys_h: u32, scale: f32) -> Rect<f32> {
+		let logical = Self::logical_size(phys_w, phys_h, scale);
+		let m = self.active_csd_margin();
+		if m <= 0.0 {
+			Rect::new(0.0, 0.0, logical.x, logical.y)
+		} else {
+			Rect::new(m, m, (logical.x - m * 2.0).max(1.0), (logical.y - m * 2.0).max(1.0))
+		}
+	}
+
 	pub(crate) fn init_graphics(
 		&mut self,
 		event_loop: &ActiveEventLoop,
@@ -272,7 +459,21 @@ impl Window {
 		pipeline_manager: &dyn PipelineManager,
 		cmd_manager: &dyn CommandManager,
 	) -> Result<WindowId, String> {
-		let display = Display::new(event_loop, device, &self.title, self.width, self.height, self.vsync)?;
+		let display = Display::new_with_options(
+			event_loop,
+			device,
+			DisplayOptions {
+				title: &self.title,
+				width: self.width,
+				height: self.height,
+				vsync: self.vsync,
+				style: self.style,
+				resizable: self.resizable,
+			},
+		)?;
+		if self.style == WindowStyle::Frameless {
+			display.set_window_geometry_inset(self.shadow_margin.round() as u32);
+		}
 
 		let winit_id = display.window().id();
 		let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
@@ -288,7 +489,8 @@ impl Window {
 			);
 		}
 
-		self.tree.layout_all(Self::logical_size(display.width(), display.height(), scale));
+		let init_rect = self.content_rect_for(display.width(), display.height(), scale);
+		self.tree.layout_in_rect(init_rect);
 
 		self.winit_id = Some(winit_id);
 		self.display = Some(display);
@@ -301,8 +503,55 @@ impl Window {
 		Ok(winit_id)
 	}
 
+	fn resize_direction_at(&self, pos: Vec2<f32>) -> Option<ResizeDirection> {
+		if self.style != WindowStyle::Frameless || !self.resizable || self.is_maximized() || self.is_fullscreen() {
+			return None;
+		}
+		let m = self.active_csd_margin();
+		let edge = if m > 0.0 {
+			// Wayland CSD: strictly in the outer shadow margin — never overlapping the inner content rect
+			m
+		} else if cfg!(target_os = "windows") {
+			// Windows DWM frameless: no transparent margin, use a slim 5px edge band for 8-way resize
+			5.0
+		} else {
+			return None;
+		};
+		let display = self.display.as_ref()?;
+		let logical = Self::logical_size(display.width(), display.height(), self.scale_factor());
+
+		let left = pos.x < edge;
+		let right = pos.x >= logical.x - edge;
+		let top = pos.y < edge;
+		let bottom = pos.y >= logical.y - edge;
+
+		match (left, right, top, bottom) {
+			(true, _, true, _) => Some(ResizeDirection::NorthWest),
+			(_, true, true, _) => Some(ResizeDirection::NorthEast),
+			(true, _, _, true) => Some(ResizeDirection::SouthWest),
+			(_, true, _, true) => Some(ResizeDirection::SouthEast),
+			(true, _, _, _) => Some(ResizeDirection::West),
+			(_, true, _, _) => Some(ResizeDirection::East),
+			(_, _, true, _) => Some(ResizeDirection::North),
+			(_, _, _, true) => Some(ResizeDirection::South),
+			_ => None,
+		}
+	}
+
+	fn resize_cursor(dir: ResizeDirection) -> Cursor {
+		match dir {
+			ResizeDirection::NorthWest | ResizeDirection::SouthEast => Cursor::NwseResize,
+			ResizeDirection::NorthEast | ResizeDirection::SouthWest => Cursor::NeswResize,
+			ResizeDirection::East | ResizeDirection::West => Cursor::EwResize,
+			ResizeDirection::North | ResizeDirection::South => Cursor::NsResize,
+		}
+	}
+
 	fn sync_cursor(&mut self) {
-		let next = self.tree.active_cursor();
+		let next = self
+			.edge_resize_dir
+			.map(Self::resize_cursor)
+			.unwrap_or_else(|| self.tree.active_cursor());
 		if next != self.last_cursor_icon {
 			self.last_cursor_icon = next;
 			if let Some(display) = &self.display {
@@ -342,10 +591,23 @@ impl Window {
 				self.should_close = true;
 			}
 
+			WindowEvent::Focused(focused) => {
+				if self.window_focused != *focused {
+					self.window_focused = *focused;
+					self.focus_anim.set_target(
+						if *focused { 1.0 } else { 0.0 },
+						Duration::from_millis(180),
+						Easing::EaseOut,
+					);
+					self.tree.needs_redraw = true;
+					redraw_needed = true;
+				}
+			}
+
 			WindowEvent::Resized(size) => {
 				if size.width > 0 && size.height > 0 {
 					device.wait_idle();
-					if let Some(display) = &mut self.display {
+					let new_dims = if let Some(display) = &mut self.display {
 						display.resize(size.width, size.height);
 						self.width = display.width();
 						self.height = display.height();
@@ -353,7 +615,13 @@ impl Window {
 						if let Some(canvas) = &mut self.canvas {
 							canvas.set_scale_factor(scale);
 						}
-						self.tree.layout_all(Self::logical_size(self.width, self.height, scale));
+						Some((self.width, self.height, scale))
+					} else {
+						None
+					};
+					if let Some((w, h, scale)) = new_dims {
+						let rect = self.content_rect_for(w, h, scale);
+						self.tree.layout_in_rect(rect);
 						self.tree.needs_layout = false;
 						self.tree.needs_redraw = true;
 						redraw_needed = true;
@@ -362,13 +630,19 @@ impl Window {
 			}
 
 			WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-				if let Some(display) = &mut self.display {
+				let new_dims = if let Some(display) = &mut self.display {
 					display.update_scale_factor(*scale_factor);
 					let scale = self.scale_override.unwrap_or(*scale_factor as f32).max(0.5);
 					if let Some(canvas) = &mut self.canvas {
 						canvas.set_scale_factor(scale);
 					}
-					self.tree.layout_all(Self::logical_size(display.width(), display.height(), scale));
+					Some((display.width(), display.height(), scale))
+				} else {
+					None
+				};
+				if let Some((w, h, scale)) = new_dims {
+					let rect = self.content_rect_for(w, h, scale);
+					self.tree.layout_in_rect(rect);
 					self.tree.needs_layout = false;
 					self.tree.needs_redraw = true;
 					redraw_needed = true;
@@ -379,6 +653,7 @@ impl Window {
 				let scale = self.scale_factor();
 				let pos = Vec2::new(position.x as f32 / scale, position.y as f32 / scale);
 				self.last_cursor = pos;
+				self.edge_resize_dir = self.resize_direction_at(pos);
 				if self.tree.dispatch_pointer_move(pos) {
 					redraw_needed = true;
 				}
@@ -386,6 +661,14 @@ impl Window {
 			}
 
 			WindowEvent::MouseInput { state, button, .. } => {
+				if *button == WinitMouseButton::Left
+					&& *state == ElementState::Pressed
+					&& let Some(dir) = self.resize_direction_at(self.last_cursor)
+				{
+					self.start_resize(dir);
+					return false;
+				}
+
 				let btn = match button {
 					WinitMouseButton::Left => MouseButton::Left,
 					WinitMouseButton::Right => MouseButton::Right,
@@ -648,21 +931,64 @@ impl Window {
 
 		let width = display.width();
 		let height = display.height();
-		if width != self.width || height != self.height {
+		let csd_margin = Self::compute_csd_margin(self.style, self.shadow_margin, Some(display));
+		let logical = Self::logical_size(width, height, scale);
+		let content_rect = if csd_margin > 0.0 {
+			Rect::new(
+				csd_margin,
+				csd_margin,
+				(logical.x - csd_margin * 2.0).max(1.0),
+				(logical.y - csd_margin * 2.0).max(1.0),
+			)
+		} else {
+			Rect::new(0.0, 0.0, logical.x, logical.y)
+		};
+
+		if width != self.width || height != self.height || (csd_margin - self.last_csd_margin).abs() > f32::EPSILON {
 			self.width = width;
 			self.height = height;
+			self.last_csd_margin = csd_margin;
 			self.tree.needs_layout = true;
 		}
 
 		// Layout pass if tree layout was invalidated
 		if self.tree.needs_layout {
-			self.tree.layout_all(Self::logical_size(width, height, scale));
+			self.tree.layout_in_rect(content_rect);
 			self.tree.needs_layout = false;
 		}
 
 		// Build UI frame on canvas
 		canvas.clear_batches();
-		let (anim_active, anim_layout_needed) = self.tree.draw(canvas, theme);
+		let focus_t = self.focus_anim.value().clamp(0.0, 1.0);
+		let focus_animating = self.focus_anim.is_animating();
+		let (anim_active, anim_layout_needed) = if csd_margin > 0.0 {
+			let bg = theme.monet.surface.container_lowest;
+			let border_col = theme.monet.surface.outline_variant;
+			let border = Color::new(
+				border_col.r,
+				border_col.g,
+				border_col.b,
+				border_col.a * (0.45_f32.interpolate(&1.0, focus_t)),
+			);
+			let radius = theme.radius.medium;
+			let shadow_alpha = 0.20_f32.interpolate(&0.60, focus_t);
+			let shadow_offset_y = 2.0_f32.interpolate(&5.0, focus_t);
+			let shadow_blur = csd_margin * (0.42_f32.interpolate(&0.70, focus_t));
+			let shadow_color = Color::new(0.0, 0.0, 0.0, shadow_alpha);
+			canvas.draw(
+				RectShape::new(content_rect, bg)
+					.radius(radius)
+					.border(border, theme.stroke.thin)
+					.shadow(shadow_color, Vec2::new(0.0, shadow_offset_y), shadow_blur),
+			);
+			canvas.push_clip(content_rect);
+			let res = self.tree.draw(canvas, theme);
+			canvas.pop_clip();
+			res
+		} else {
+			self.tree.draw(canvas, theme)
+		};
+		let anim_active = anim_active || focus_animating;
 		if anim_layout_needed {
 			self.tree.needs_layout = true;
 		}
@@ -670,12 +996,16 @@ impl Window {
 		// Record graphics pass
 		let frame = self.frame_index;
 		let cmd = &mut self.cmd_buffers[frame];
-		let clear_color = Vec4::new(
-			theme.monet.surface.container_lowest.r,
-			theme.monet.surface.container_lowest.g,
-			theme.monet.surface.container_lowest.b,
-			1.0,
-		);
+		let clear_color = if csd_margin > 0.0 {
+			Vec4::new(0.0, 0.0, 0.0, 0.0)
+		} else {
+			Vec4::new(
+				theme.monet.surface.container_lowest.r,
+				theme.monet.surface.container_lowest.g,
+				theme.monet.surface.container_lowest.b,
+				1.0,
+			)
+		};
 
 		cmd.record(|c| {
 			c.record_graphics(target.as_ref(), Some(clear_color), |r| {
