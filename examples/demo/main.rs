@@ -13,37 +13,18 @@
 use std::{cell::Cell, rc::Rc};
 use nimbus::core::{Application, MethodTable, WidgetRegistry, Window};
 use nimbus::math::Color;
-use nimbus::theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens, Theme};
+use nimbus::theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens, Theme, ThemeSubscription};
 use nimbus::except::*;
 
 
 fn make_monet(palette: i32, is_dark: bool) -> Monet {
-	match palette {
-		1 => Monet::new(
-			Color::from_oklch(0.65, 0.14, 245.0),
-			Color::from_oklch(0.58, 0.06, 220.0),
-			Color::from_oklch(0.60, 0.10, 175.0),
-			is_dark,
-		),
-		2 => Monet::new(
-			Color::from_oklch(0.64, 0.13, 145.0),
-			Color::from_oklch(0.56, 0.05, 130.0),
-			Color::from_oklch(0.62, 0.10, 95.0),
-			is_dark,
-		),
-		3 => Monet::new(
-			Color::from_oklch(0.66, 0.15, 355.0),
-			Color::from_oklch(0.58, 0.06, 330.0),
-			Color::from_oklch(0.62, 0.11, 35.0),
-			is_dark,
-		),
-		_ => Monet::new(
-			Color::from_oklch(0.675, 0.138, 65.0),
-			Color::from_oklch(0.563, 0.038, 65.0),
-			Color::from_oklch(0.517, 0.052, 300.0),
-			is_dark,
-		),
-	}
+	let seed = match palette {
+		2 => Color::from_oklch(0.65, 0.14, 245.0),  // Ocean
+		3 => Color::from_oklch(0.64, 0.13, 145.0),  // Forest
+		4 => Color::from_oklch(0.66, 0.15, 355.0),  // Rose
+		_ => Color::from_oklch(0.675, 0.138, 65.0), // Amber
+	};
+	Monet::from_seed(seed, is_dark)
 }
 
 
@@ -59,13 +40,7 @@ fn main() {
 		nimbus::ext::inspector::register_widgets(&mut registry);
 	}
 
-	//let monet = Monet::from_system().unwrap();
-	let monet = Monet::new(
-		Color::from_oklch(0.675, 0.138, 65.0),
-		Color::from_oklch(0.563, 0.038, 65.0),
-		Color::from_oklch(0.517, 0.052, 300.0),
-		true,
-	);
+	let monet = Monet::from_system().unwrap_or_else(|| make_monet(1, true));
 
 	let theme = Theme {
 		elevation: ElevationTokens::default(),
@@ -509,30 +484,62 @@ fn main() {
 		});
 	});
 
-	let theme_palette = Rc::new(Cell::new(0i32));
-	let theme_is_dark = Rc::new(Cell::new(true));
+	let theme_palette = Rc::new(Cell::new(0i32)); // 0=Auto, 1=Amber, 2=Ocean, 3=Forest, 4=Rose
+	let theme_mode = Rc::new(Cell::new(0i32)); // 0=Auto, 1=Dark, 2=Light
+	let theme_sub: Rc<std::cell::RefCell<Option<ThemeSubscription>>> =
+		Rc::new(std::cell::RefCell::new(None));
 
-	let app_tasks_pal = app_tasks.clone();
+	let apply_theme_selection = {
+		let app_tasks = app_tasks.clone();
+		let theme_sub = theme_sub.clone();
+		move |pal: i32, mode: i32| {
+			if pal == 0 || mode == 0 {
+				let queue = app_tasks.clone();
+				*theme_sub.borrow_mut() = Some(Monet::subscribe(move |sys_monet, _| {
+					let is_dark = match mode {
+						1 => true,
+						2 => false,
+						_ => sys_monet.surface.main.r < 0.5,
+					};
+					let monet = if pal == 0 {
+						if mode == 0 {
+							sys_monet
+						} else {
+							Monet::from_seed(sys_monet.primary.fixed, is_dark)
+						}
+					} else {
+						make_monet(pal, is_dark)
+					};
+					queue.push_theme(move |theme| {
+						theme.monet = monet;
+					});
+				}));
+			} else {
+				*theme_sub.borrow_mut() = None;
+				let is_dark = mode == 1;
+				app_tasks.push_theme(move |theme| {
+					theme.monet = make_monet(pal, is_dark);
+				});
+			}
+		}
+	};
+
+	// Start live system theme subscription since Auto is selected by default
+	apply_theme_selection(0, 0);
+
 	let pal_cb = theme_palette.clone();
-	let dark_for_pal = theme_is_dark.clone();
+	let mode_for_pal = theme_mode.clone();
+	let apply_for_pal = apply_theme_selection.clone();
 	events.register("ChangePalette", move |idx: i32, _label: String| {
 		pal_cb.set(idx);
-		let dark = dark_for_pal.get();
-		app_tasks_pal.push_theme(move |theme| {
-			theme.monet = make_monet(idx, dark);
-		});
+		apply_for_pal(idx, mode_for_pal.get());
 	});
 
-	let app_tasks_mode = app_tasks.clone();
 	let pal_for_mode = theme_palette.clone();
-	let dark_cb = theme_is_dark.clone();
+	let mode_cb = theme_mode.clone();
 	events.register("ChangeThemeMode", move |idx: i32, _label: String| {
-		let dark = idx == 0;
-		dark_cb.set(dark);
-		let pal = pal_for_mode.get();
-		app_tasks_mode.push_theme(move |theme| {
-			theme.monet = make_monet(pal, dark);
-		});
+		mode_cb.set(idx);
+		apply_theme_selection(pal_for_mode.get(), idx);
 	});
 
 	let app_tasks_radius = app_tasks.clone();

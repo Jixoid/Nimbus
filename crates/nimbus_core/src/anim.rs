@@ -12,6 +12,7 @@
 
 use std::time::{Duration, Instant};
 use nimbus_math::{Color, Quat, Rect, Vec2, Vec3};
+use nimbus_theme::{ElevationTokens, Monet, RadiusTokens, Shadow, StrokeTokens, SubMonetPalette, SubMonetSurface, Theme};
 
 
 pub trait Interpolate: Clone + Send + Sync + 'static {
@@ -113,6 +114,120 @@ impl Interpolate for Color<f32> {
 			g: self.g.interpolate(&target.g, t),
 			b: self.b.interpolate(&target.b, t),
 			a: self.a.interpolate(&target.a, t),
+		}
+	}
+}
+
+impl Interpolate for SubMonetSurface {
+	fn interpolate(&self, target: &Self, t: f32) -> Self {
+		Self {
+			main: self.main.interpolate(&target.main, t),
+			on_main: self.on_main.interpolate(&target.on_main, t),
+			variant: self.variant.interpolate(&target.variant, t),
+			on_variant: self.on_variant.interpolate(&target.on_variant, t),
+			dim: self.dim.interpolate(&target.dim, t),
+			bright: self.bright.interpolate(&target.bright, t),
+			container_lowest: self.container_lowest.interpolate(&target.container_lowest, t),
+			container_low: self.container_low.interpolate(&target.container_low, t),
+			container: self.container.interpolate(&target.container, t),
+			container_high: self.container_high.interpolate(&target.container_high, t),
+			container_highest: self.container_highest.interpolate(&target.container_highest, t),
+			outline: self.outline.interpolate(&target.outline, t),
+			outline_variant: self.outline_variant.interpolate(&target.outline_variant, t),
+		}
+	}
+}
+
+impl Interpolate for SubMonetPalette {
+	fn interpolate(&self, target: &Self, t: f32) -> Self {
+		Self {
+			main: self.main.interpolate(&target.main, t),
+			on_main: self.on_main.interpolate(&target.on_main, t),
+			container: self.container.interpolate(&target.container, t),
+			on_container: self.on_container.interpolate(&target.on_container, t),
+			fixed: self.fixed.interpolate(&target.fixed, t),
+			fixed_dim: self.fixed_dim.interpolate(&target.fixed_dim, t),
+			on_fixed: self.on_fixed.interpolate(&target.on_fixed, t),
+			on_fixed_variant: self.on_fixed_variant.interpolate(&target.on_fixed_variant, t),
+			outline: self.outline.interpolate(&target.outline, t),
+		}
+	}
+}
+
+impl Interpolate for Monet {
+	fn interpolate(&self, target: &Self, t: f32) -> Self {
+		Self {
+			primary: self.primary.interpolate(&target.primary, t),
+			secondary: self.secondary.interpolate(&target.secondary, t),
+			tertiary: self.tertiary.interpolate(&target.tertiary, t),
+			error: self.error.interpolate(&target.error, t),
+			surface: self.surface.interpolate(&target.surface, t),
+			shadow: self.shadow.interpolate(&target.shadow, t),
+		}
+	}
+}
+
+impl Interpolate for Shadow {
+	fn interpolate(&self, target: &Self, t: f32) -> Self {
+		Self {
+			offset_x: self.offset_x.interpolate(&target.offset_x, t),
+			offset_y: self.offset_y.interpolate(&target.offset_y, t),
+			blur_radius: self.blur_radius.interpolate(&target.blur_radius, t),
+			spread_radius: self.spread_radius.interpolate(&target.spread_radius, t),
+			color: self.color.interpolate(&target.color, t),
+		}
+	}
+}
+
+impl Interpolate for ElevationTokens {
+	fn interpolate(&self, target: &Self, t: f32) -> Self {
+		Self {
+			level0: self.level0.interpolate(&target.level0, t),
+			level1: self.level1.interpolate(&target.level1, t),
+			level2: self.level2.interpolate(&target.level2, t),
+			level3: self.level3.interpolate(&target.level3, t),
+			level4: self.level4.interpolate(&target.level4, t),
+			level5: self.level5.interpolate(&target.level5, t),
+		}
+	}
+}
+
+impl Interpolate for RadiusTokens {
+	fn interpolate(&self, target: &Self, t: f32) -> Self {
+		let full = if self.full >= f32::MAX * 0.5 || target.full >= f32::MAX * 0.5 {
+			if t >= 0.5 { target.full } else { self.full }
+		} else {
+			self.full.interpolate(&target.full, t)
+		};
+		Self {
+			none: self.none.interpolate(&target.none, t),
+			xsmall: self.xsmall.interpolate(&target.xsmall, t),
+			small: self.small.interpolate(&target.small, t),
+			medium: self.medium.interpolate(&target.medium, t),
+			large: self.large.interpolate(&target.large, t),
+			xlarge: self.xlarge.interpolate(&target.xlarge, t),
+			full,
+		}
+	}
+}
+
+impl Interpolate for StrokeTokens {
+	fn interpolate(&self, target: &Self, t: f32) -> Self {
+		Self {
+			thin: self.thin.interpolate(&target.thin, t),
+			thick: self.thick.interpolate(&target.thick, t),
+			heavier: self.heavier.interpolate(&target.heavier, t),
+		}
+	}
+}
+
+impl Interpolate for Theme {
+	fn interpolate(&self, target: &Self, t: f32) -> Self {
+		Self {
+			monet: self.monet.interpolate(&target.monet, t),
+			radius: self.radius.interpolate(&target.radius, t),
+			elevation: self.elevation.interpolate(&target.elevation, t),
+			stroke: self.stroke.interpolate(&target.stroke, t),
 		}
 	}
 }

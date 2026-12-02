@@ -65,12 +65,14 @@ root qstd::vbox {
     scrollable: true
 
     node qstd::choice "theme_palette" {
-      tabs: ["Amber", "Ocean", "Forest", "Rose"]
+      tabs: ["Auto", "Amber", "Ocean", "Forest", "Rose"]
+      tab_id: 0
       on_changed: "ChangePalette"
     }
 
     node qstd::choice "theme_mode" {
-      tabs: ["Dark", "Light"]
+      tabs: ["Auto", "Dark", "Light"]
+      tab_id: 0
       on_changed: "ChangeThemeMode"
     }
 

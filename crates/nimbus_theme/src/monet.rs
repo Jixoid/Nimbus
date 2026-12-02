@@ -12,7 +12,13 @@
 
 use std::{ops::Index, time::Duration};
 
+use mundy::{Interest, Preferences, ReducedMotion, Subscription};
 use nimbus_math::Color;
+
+
+pub struct ThemeSubscription {
+	_inner: Subscription,
+}
 
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,18 +63,90 @@ impl Monet {
 		}
 	}
 
+	pub fn from_seed(accent: Color, is_dark: bool) -> Self {
+		let (_, c, h) = accent.to_oklch();
+		let (p_c, s_c, t_c) = if c < 0.015 {
+			(0.0, 0.0, 0.0)
+		} else {
+			let p_c = c.clamp(0.13, 0.20);
+			let s_c = (p_c * 0.40).clamp(0.045, 0.075);
+			let t_c = (p_c * 0.70).clamp(0.08, 0.13);
+			(p_c, s_c, t_c)
+		};
+
+		let surface = SubMonetSurface::new(h, is_dark);
+		let primary = SubMonetPalette::new(h, p_c, is_dark);
+		let secondary = SubMonetPalette::new(h, s_c, is_dark);
+		let tertiary = SubMonetPalette::new((h + 60.0) % 360.0, t_c, is_dark);
+		let error = SubMonetPalette::new(28.0, 0.20, is_dark);
+
+		Self {
+			primary,
+			secondary,
+			tertiary,
+			error,
+			surface,
+			shadow: if is_dark {
+				Color::from_oklch(0.0, 0.0, 0.0)
+			} else {
+				Color::new(0.0, 0.0, 0.0, 0.22)
+			},
+		}
+	}
+
 	pub fn from_system() -> Option<Self> {
-		let c = mundy::Preferences::once_blocking(mundy::Interest::AccentColor, Duration::from_millis(500))?
-			.accent_color
-			.0?;
+		let pref = Preferences::once_blocking(
+			Interest::AccentColor | Interest::ColorScheme,
+			Duration::from_millis(500),
+		)?;
 
-		let p = Color::new(c.red as f32, c.green as f32, c.blue as f32, c.alpha as f32);
-		let lhs = p.to_oklch();
+		Some({
+			let accent = pref
+				.accent_color
+				.0
+				.map(|c| Color::new(c.red as f32, c.green as f32, c.blue as f32, c.alpha as f32))
+				.unwrap_or(Color::from_oklch(0.65, 0.14, 245.0));
 
-		let s = Color::from_oklch(lhs.0, lhs.1, lhs.2 + 30_f32);
-		let t = Color::from_oklch(lhs.0, lhs.1, lhs.2 + 60_f32);
+			let is_dark = pref.color_scheme.is_dark();
 
-		Some(Self::new(p, s, t, true))
+			Self::from_seed(accent, is_dark)
+		})
+	}
+
+	pub fn subscribe<F>(on_change: F) -> ThemeSubscription
+	where
+		F: FnMut(Monet, bool) + Send + 'static,
+	{
+		let state = std::sync::Mutex::new((on_change, None::<(Monet, bool)>));
+		let inner = Preferences::subscribe(
+			Interest::AccentColor | Interest::ColorScheme | Interest::ReducedMotion,
+			move |pref: Preferences| {
+				let monet = {
+					let accent = pref
+						.accent_color
+						.0
+						.map(|c| Color::new(c.red as f32, c.green as f32, c.blue as f32, c.alpha as f32))
+						.unwrap_or(Color::from_oklch(0.65, 0.14, 245.0));
+
+					let is_dark = pref.color_scheme.is_dark();
+
+					Self::from_seed(accent, is_dark)
+				};
+
+				let reduced_motion = matches!(pref.reduced_motion, ReducedMotion::Reduce);
+
+				let current = (monet, reduced_motion);
+				
+				if let Ok(mut guard) = state.lock() {
+					let (cb, last) = &mut *guard;
+					if *last != Some(current) {
+						*last = Some(current);
+						cb(monet, reduced_motion);
+					}
+				}
+			},
+		);
+		ThemeSubscription { _inner: inner }
 	}
 }
 
@@ -234,8 +312,8 @@ pub struct SubMonetSurface {
 
 impl SubMonetSurface {
 	pub fn new(hue: f32, is_dark: bool) -> Self {
-		let c_neutral = 0.003;
-		let c_variant = 0.008;
+		let c_neutral = 0.009;
+		let c_variant = 0.016;
 
 		if is_dark {
 			Self {
@@ -301,7 +379,7 @@ impl SubMonetPalette {
 
 		if is_dark {
 			Self {
-				main: Color::from_oklch(0.80, chroma, hue),
+				main: Color::from_oklch(0.76, chroma, hue),
 				on_main: Color::from_oklch(0.20, chroma, hue),
 				container: Color::from_oklch(0.30, chroma, hue),
 				on_container: Color::from_oklch(0.90, chroma, hue),
@@ -313,7 +391,7 @@ impl SubMonetPalette {
 			}
 		} else {
 			Self {
-				main: Color::from_oklch(0.55, chroma.min(0.16), hue),
+				main: Color::from_oklch(0.55, chroma.min(0.18), hue),
 				on_main: Color::from_oklch(0.99, 0.0, hue),
 				container: Color::from_oklch(0.88, (chroma * 0.45).min(0.075), hue),
 				on_container: Color::from_oklch(0.22, (chroma * 0.65).min(0.10), hue),

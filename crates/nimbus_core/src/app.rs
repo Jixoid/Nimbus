@@ -11,8 +11,10 @@
 
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use nimbus_theme::Theme;
+use std::time::Duration;
+use nimbus_theme::{Monet, Theme, ThemeSubscription};
 use slotmap::SlotMap;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -23,6 +25,7 @@ use nimbus_except::*;
 use nimbus_rhi::{Allocator, CommandManager, Device, PipelineManager, Uploader};
 use nimbus_rhi_vk::VkDevice;
 
+use crate::anim::{Animated, Easing};
 use crate::id::WindowHandle;
 use crate::task::{IntoTask, Task, TaskQueue};
 use crate::window::Window;
@@ -30,11 +33,14 @@ use crate::window::Window;
 
 pub type PreRenderCallback = Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
 
+
 pub struct Application {
 	pub theme: Theme,
 	pub windows: SlotMap<WindowHandle, Window>,
 	pub task_queue: TaskQueue,
 	on_pre_render: Option<PreRenderCallback>,
+	follow_system_theme: bool,
+	theme_transition_duration: Duration,
 }
 
 impl Application {
@@ -44,7 +50,24 @@ impl Application {
 			windows: SlotMap::with_key(),
 			task_queue: TaskQueue::new(),
 			on_pre_render: None,
+			follow_system_theme: false,
+			theme_transition_duration: Duration::from_millis(220),
 		}
+	}
+
+	pub fn follow_system_theme(&mut self) -> &mut Self {
+		self.follow_system_theme = true;
+		self
+	}
+
+	pub fn set_follow_system_theme(&mut self, enabled: bool) -> &mut Self {
+		self.follow_system_theme = enabled;
+		self
+	}
+
+	pub fn set_theme_transition_duration(&mut self, duration: Duration) -> &mut Self {
+		self.theme_transition_duration = duration;
+		self
 	}
 
 	pub fn set_on_pre_render<F>(&mut self, callback: F)
@@ -113,8 +136,25 @@ impl Application {
 	fn run_with_event_loop(self, event_loop: EventLoop<()>) -> Result<(), String> {
 		event_loop.set_control_flow(ControlFlow::Poll);
 
+		let reduced_motion = Arc::new(AtomicBool::new(false));
+		let theme_sub = if self.follow_system_theme {
+			let queue = self.task_queue.clone();
+			let rm = reduced_motion.clone();
+			Some(Monet::subscribe(move |monet, is_reduced_motion| {
+				rm.store(is_reduced_motion, Ordering::Relaxed);
+				queue.push_theme(move |theme| {
+					theme.monet = monet;
+				});
+			}))
+		} else {
+			None
+		};
+
 		let mut runner = AppRunner {
-			theme: self.theme,
+			theme: Animated::new(self.theme),
+			theme_anim_duration: self.theme_transition_duration,
+			reduced_motion,
+			_theme_sub: theme_sub,
 			windows: self.windows,
 			task_queue: self.task_queue,
 			on_pre_render: self.on_pre_render,
@@ -136,7 +176,10 @@ impl Application {
 
 
 struct AppRunner {
-	theme: Theme,
+	theme: Animated<Theme>,
+	theme_anim_duration: Duration,
+	reduced_motion: Arc<AtomicBool>,
+	_theme_sub: Option<ThemeSubscription>,
 	windows: SlotMap<WindowHandle, Window>,
 	task_queue: TaskQueue,
 	on_pre_render: Option<PreRenderCallback>,
@@ -243,7 +286,8 @@ impl ApplicationHandler for AppRunner {
 						if let Some(cb) = &mut self.on_pre_render {
 							cb(device, cmd_manager.as_ref(), window);
 						}
-						window.render_frame(device, allocator.as_ref(), uploader.as_ref(), &self.theme);
+						let current_theme = self.theme.value();
+						window.render_frame(device, allocator.as_ref(), uploader.as_ref(), &current_theme);
 					}
 				}
 
@@ -287,12 +331,28 @@ impl ApplicationHandler for AppRunner {
 						}
 					}
 					Task::Theme(f) => {
-						f(&mut self.theme);
-						for window in self.windows.values_mut() {
-							window.tree.needs_redraw = true;
+						let mut next = *self.theme.target();
+						f(&mut next);
+						if next != *self.theme.target() {
+							let instant = self.reduced_motion.load(Ordering::Relaxed)
+								|| self.theme_anim_duration.is_zero();
+							if instant {
+								self.theme.snap_to(next);
+							} else {
+								self.theme.set_target(next, self.theme_anim_duration, Easing::EaseOut);
+							}
+							for window in self.windows.values_mut() {
+								window.tree.needs_redraw = true;
+							}
 						}
 					}
 				}
+			}
+		}
+
+		if self.theme.is_animating() {
+			for window in self.windows.values_mut() {
+				window.tree.needs_redraw = true;
 			}
 		}
 
