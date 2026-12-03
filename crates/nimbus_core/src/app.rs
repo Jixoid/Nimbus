@@ -34,6 +34,96 @@ use crate::window::Window;
 pub type PreRenderCallback = Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
 
 
+pub struct AppContext<'a> {
+	windows: &'a mut SlotMap<WindowHandle, Window>,
+	theme: &'a mut Animated<Theme>,
+	theme_anim_duration: Duration,
+	reduced_motion: &'a AtomicBool,
+	task_queue: &'a TaskQueue,
+}
+
+impl<'a> AppContext<'a> {
+	pub fn create_window(&mut self, mut window: Window) -> WindowHandle {
+		self.windows.insert_with_key(|k| {
+			window.handle = k;
+			window
+		})
+	}
+
+	pub fn add_window(&mut self, title: impl Into<String>, width: u32, height: u32) -> WindowHandle {
+		self.create_window(Window::new(title, width, height))
+	}
+
+	pub fn window(&self, handle: WindowHandle) -> Option<&Window> {
+		self.windows.get(handle)
+	}
+
+	pub fn window_mut(&mut self, handle: WindowHandle) -> Option<&mut Window> {
+		self.windows.get_mut(handle)
+	}
+
+	pub fn windows(&self) -> &SlotMap<WindowHandle, Window> {
+		self.windows
+	}
+
+	pub fn windows_mut(&mut self) -> &mut SlotMap<WindowHandle, Window> {
+		self.windows
+	}
+
+	pub fn close_window(&mut self, handle: WindowHandle) {
+		if let Some(win) = self.windows.get_mut(handle) {
+			win.close();
+		}
+	}
+
+	pub fn task_queue(&self) -> TaskQueue {
+		self.task_queue.clone()
+	}
+
+	pub fn push_task<M, F: IntoTask<M>>(&self, task: F) {
+		self.task_queue.push(task);
+	}
+
+	pub fn window_task_queue(&self, handle: WindowHandle) -> Option<TaskQueue> {
+		self.windows.get(handle).map(|w| w.task_queue())
+	}
+
+	pub fn theme(&self) -> Theme {
+		self.theme.value()
+	}
+
+	pub fn target_theme(&self) -> &Theme {
+		self.theme.target()
+	}
+
+	pub fn update_theme<F: FnOnce(&mut Theme)>(&mut self, f: F) {
+		apply_theme_update(self.theme, self.theme_anim_duration, self.reduced_motion, self.windows, f);
+	}
+}
+
+fn apply_theme_update(
+	theme: &mut Animated<Theme>,
+	theme_anim_duration: Duration,
+	reduced_motion: &AtomicBool,
+	windows: &mut SlotMap<WindowHandle, Window>,
+	f: impl FnOnce(&mut Theme),
+) {
+	let mut next = *theme.target();
+	f(&mut next);
+	if next != *theme.target() {
+		let instant = reduced_motion.load(Ordering::Relaxed) || theme_anim_duration.is_zero();
+		if instant {
+			theme.snap_to(next);
+		} else {
+			theme.set_target(next, theme_anim_duration, Easing::EaseOut);
+		}
+		for window in windows.values_mut() {
+			window.tree.needs_redraw = true;
+		}
+	}
+}
+
+
 pub struct Application {
 	pub theme: Theme,
 	pub windows: SlotMap<WindowHandle, Window>,
@@ -159,6 +249,7 @@ impl Application {
 			task_queue: self.task_queue,
 			on_pre_render: self.on_pre_render,
 			winit_map: HashMap::new(),
+			is_resumed: false,
 			device: None,
 			allocator: None,
 			pipeline_manager: None,
@@ -184,11 +275,98 @@ struct AppRunner {
 	task_queue: TaskQueue,
 	on_pre_render: Option<PreRenderCallback>,
 	winit_map: HashMap<WindowId, WindowHandle>,
+	is_resumed: bool,
 	uploader: Option<Arc<dyn Uploader>>,
 	cmd_manager: Option<Arc<dyn CommandManager>>,
 	pipeline_manager: Option<Arc<dyn PipelineManager>>,
 	allocator: Option<Arc<dyn Allocator>>,
 	device: Option<Arc<dyn Device>>,
+}
+
+impl AppRunner {
+	fn init_pending_windows(&mut self, event_loop: &ActiveEventLoop) {
+		let (Some(device), Some(allocator), Some(pipeline_manager), Some(cmd_manager)) = (
+			self.device.as_ref(),
+			self.allocator.as_ref(),
+			self.pipeline_manager.as_ref(),
+			self.cmd_manager.as_ref(),
+		) else {
+			return;
+		};
+
+		let device = device.as_ref();
+		let allocator = allocator.as_ref();
+		let pipeline_manager = pipeline_manager.as_ref();
+		let cmd_manager = cmd_manager.as_ref();
+
+		for (handle, window) in self.windows.iter_mut() {
+			if window.display.is_none() && !window.should_close {
+				match window.init_graphics(event_loop, device, allocator, pipeline_manager, cmd_manager) {
+					Ok(winit_id) => {
+						self.winit_map.insert(winit_id, handle);
+						window.request_redraw();
+					}
+					Err(e) => {
+						nimbus_error!("Failed to create window \"{}\": {}", window.title, e);
+						window.should_close = true;
+					}
+				}
+			}
+		}
+	}
+
+	fn collect_window_app_tasks(&mut self) {
+		for window in self.windows.values_mut() {
+			for task in window.take_app_tasks() {
+				self.task_queue.push_raw(task);
+			}
+		}
+	}
+
+	fn process_app_tasks(&mut self) {
+		for _ in 0..64 {
+			let tasks = self.task_queue.drain_all();
+			if tasks.is_empty() {
+				break;
+			}
+			for task in tasks {
+				match task {
+					Task::Plain(f) => f(),
+					Task::Tree(f) => {
+						if let Some(window) = self.windows.values_mut().next() {
+							f(&mut window.tree);
+							window.tree.needs_redraw = true;
+						}
+					}
+					Task::Window(f) => {
+						if let Some(window) = self.windows.values_mut().next() {
+							f(window);
+							window.tree.needs_redraw = true;
+						}
+					}
+					Task::Theme(f) => {
+						apply_theme_update(
+							&mut self.theme,
+							self.theme_anim_duration,
+							self.reduced_motion.as_ref(),
+							&mut self.windows,
+							f,
+						);
+					}
+					Task::App(f) => {
+						let mut ctx = AppContext {
+							windows: &mut self.windows,
+							theme: &mut self.theme,
+							theme_anim_duration: self.theme_anim_duration,
+							reduced_motion: self.reduced_motion.as_ref(),
+							task_queue: &self.task_queue,
+						};
+						f(&mut ctx);
+					}
+				}
+			}
+		}
+	}
 }
 
 impl Drop for AppRunner {
@@ -228,26 +406,12 @@ impl ApplicationHandler for AppRunner {
 			self.uploader = Some(uploader);
 		}
 
-		let device = self.device.as_ref().unwrap().as_ref();
-		let allocator = self.allocator.as_ref().unwrap().as_ref();
-		let pipeline_manager = self.pipeline_manager.as_ref().unwrap().as_ref();
-		let cmd_manager = self.cmd_manager.as_ref().unwrap().as_ref();
-
-		for (handle, window) in self.windows.iter_mut() {
-			if window.display.is_none() {
-				match window.init_graphics(event_loop, device, allocator, pipeline_manager, cmd_manager) {
-					Ok(winit_id) => {
-						self.winit_map.insert(winit_id, handle);
-					}
-					Err(e) => {
-						nimbus_error!("Failed to create window \"{}\": {}", window.title, e);
-					}
-				}
-			}
-		}
+		self.is_resumed = true;
+		self.init_pending_windows(event_loop);
 	}
 
 	fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+		self.is_resumed = false;
 		if let Some(device) = &self.device {
 			device.wait_idle();
 		}
@@ -310,45 +474,8 @@ impl ApplicationHandler for AppRunner {
 	}
 
 	fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-		for _ in 0..64 {
-			let tasks = self.task_queue.drain_all();
-			if tasks.is_empty() {
-				break;
-			}
-			for task in tasks {
-				match task {
-					Task::Plain(f) => f(),
-					Task::Tree(f) => {
-						if let Some(window) = self.windows.values_mut().next() {
-							f(&mut window.tree);
-							window.tree.needs_redraw = true;
-						}
-					}
-					Task::Window(f) => {
-						if let Some(window) = self.windows.values_mut().next() {
-							f(window);
-							window.tree.needs_redraw = true;
-						}
-					}
-					Task::Theme(f) => {
-						let mut next = *self.theme.target();
-						f(&mut next);
-						if next != *self.theme.target() {
-							let instant = self.reduced_motion.load(Ordering::Relaxed)
-								|| self.theme_anim_duration.is_zero();
-							if instant {
-								self.theme.snap_to(next);
-							} else {
-								self.theme.set_target(next, self.theme_anim_duration, Easing::EaseOut);
-							}
-							for window in self.windows.values_mut() {
-								window.tree.needs_redraw = true;
-							}
-						}
-					}
-				}
-			}
-		}
+		self.collect_window_app_tasks();
+		self.process_app_tasks();
 
 		if self.theme.is_animating() {
 			for window in self.windows.values_mut() {
@@ -356,12 +483,24 @@ impl ApplicationHandler for AppRunner {
 			}
 		}
 
-		let mut closed_windows = Vec::new();
 		let has_ime = nimbus_platform::ime::has_pending_ime_events();
-		for (handle, window) in self.windows.iter_mut() {
+		for window in self.windows.values_mut() {
 			if !window.tree.task_queue.is_empty() || has_ime {
 				window.process_tasks();
 			}
+		}
+
+		self.collect_window_app_tasks();
+		if !self.task_queue.is_empty() {
+			self.process_app_tasks();
+		}
+
+		if self.is_resumed {
+			self.init_pending_windows(event_loop);
+		}
+
+		let mut closed_windows = Vec::new();
+		for (handle, window) in self.windows.iter_mut() {
 			if window.should_close {
 				closed_windows.push((handle, window.winit_id));
 			} else if window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
@@ -384,5 +523,89 @@ impl ApplicationHandler for AppRunner {
 				event_loop.exit();
 			}
 		}
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use nimbus_theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens};
+
+	fn test_theme() -> Theme {
+		Theme {
+			elevation: ElevationTokens::default(),
+			radius: RadiusTokens::default(),
+			stroke: StrokeTokens::default(),
+			monet: Monet::from_seed(nimbus_math::Color::from_oklch(0.65, 0.14, 245.0), true),
+		}
+	}
+
+	fn make_runner(app: Application) -> AppRunner {
+		AppRunner {
+			theme: Animated::new(app.theme),
+			theme_anim_duration: app.theme_transition_duration,
+			reduced_motion: Arc::new(AtomicBool::new(false)),
+			_theme_sub: None,
+			windows: app.windows,
+			task_queue: app.task_queue,
+			on_pre_render: app.on_pre_render,
+			winit_map: HashMap::new(),
+			is_resumed: false,
+			uploader: None,
+			cmd_manager: None,
+			pipeline_manager: None,
+			allocator: None,
+			device: None,
+		}
+	}
+
+	#[test]
+	fn test_runtime_window_creation_via_app_task_queue() {
+		let mut app = Application::new(test_theme());
+		let main_handle = app.add_window("Main", 800, 600);
+		let app_tasks = app.task_queue();
+
+		let created = Arc::new(std::sync::Mutex::new(None::<WindowHandle>));
+		let created_cb = created.clone();
+		app_tasks.push_app(move |ctx| {
+			let h = ctx.add_window("Secondary", 480, 320);
+			*created_cb.lock().unwrap() = Some(h);
+		});
+
+		let mut runner = make_runner(app);
+		runner.process_app_tasks();
+
+		let sub_handle = created.lock().unwrap().expect("secondary window should be created");
+		assert_ne!(main_handle, sub_handle);
+		assert_eq!(runner.windows.len(), 2);
+		let sub = runner.windows.get(sub_handle).expect("window should exist in runner");
+		assert_eq!(sub.title, "Secondary");
+		assert_eq!(sub.handle(), sub_handle);
+		assert_eq!(sub.width(), 480);
+		assert_eq!(sub.height(), 320);
+	}
+
+	#[test]
+	fn test_window_task_queue_forwards_app_tasks() {
+		let mut app = Application::new(test_theme());
+		let main_handle = app.add_window("Main", 800, 600);
+		let win_tasks = app.window_task_queue(main_handle).unwrap();
+
+		win_tasks.push(|ctx: &mut AppContext<'_>| {
+			ctx.create_window(Window::new("From Widget", 320, 240));
+		});
+
+		let mut runner = make_runner(app);
+		// UiTree::process_tasks defers App tasks back to the queue
+		runner.windows.get_mut(main_handle).unwrap().tree.process_tasks();
+		// Window::process_tasks moves App tasks into pending_app_tasks
+		runner.windows.get_mut(main_handle).unwrap().process_tasks();
+		// AppRunner collects and executes them
+		runner.collect_window_app_tasks();
+		runner.process_app_tasks();
+
+		assert_eq!(runner.windows.len(), 2);
+		assert!(runner.windows.values().any(|w| w.title == "From Widget"));
 	}
 }

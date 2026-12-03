@@ -118,6 +118,7 @@ impl WindowBuilder {
 			should_close: false,
 			scale_override: None,
 			touch: TouchGestureState::default(),
+			pending_app_tasks: Vec::new(),
 		}
 	}
 }
@@ -148,6 +149,7 @@ pub struct Window {
 	pub(crate) should_close: bool,
 	pub(crate) scale_override: Option<f32>,
 	pub(crate) touch: TouchGestureState,
+	pub(crate) pending_app_tasks: Vec<Task>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -293,6 +295,10 @@ impl Window {
 		self.tree.push_task(task);
 	}
 
+	pub(crate) fn take_app_tasks(&mut self) -> Vec<Task> {
+		std::mem::take(&mut self.pending_app_tasks)
+	}
+
 	pub fn process_tasks(&mut self) -> bool {
 		let mut executed = false;
 		for _ in 0..64 {
@@ -316,7 +322,9 @@ impl Window {
 						self.tree.needs_redraw = true;
 						executed = true;
 					}
-					Task::Theme(_) => {}
+					other @ (Task::Theme(_) | Task::App(_)) => {
+						self.pending_app_tasks.push(other);
+					}
 				}
 			}
 		}

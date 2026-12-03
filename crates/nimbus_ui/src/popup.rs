@@ -430,13 +430,13 @@ impl Widget for Popup {
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
+		if self.progress.is_animating() || self.slide_progress.is_animating() {
+			ctx.request_redraw();
+		}
+
 		let t = self.progress.value();
 		if t < 0.01 {
 			return;
-		}
-
-		if self.progress.is_animating() || self.slide_progress.is_animating() {
-			ctx.request_redraw();
 		}
 
 		let bounds = ctx.bounds;

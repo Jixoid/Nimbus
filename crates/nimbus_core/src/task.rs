@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use nimbus_theme::Theme;
 
+use crate::app::AppContext;
 use crate::tree::UiTree;
 use crate::window::Window;
 
@@ -25,12 +26,14 @@ pub enum Task {
 	Tree(Box<dyn FnOnce(&mut UiTree) + Send + 'static>),
 	Window(Box<dyn FnOnce(&mut Window) + Send + 'static>),
 	Theme(Box<dyn FnOnce(&mut Theme) + Send + 'static>),
+	App(Box<dyn FnOnce(&mut AppContext<'_>) + Send + 'static>),
 }
 
 pub struct NoArgTask;
 pub struct TreeTask;
 pub struct WindowTask;
 pub struct ThemeTask;
+pub struct AppTask;
 
 pub trait IntoTask<Marker = NoArgTask> {
 	fn into_task(self) -> Task;
@@ -72,6 +75,15 @@ where
 	}
 }
 
+impl<F> IntoTask<AppTask> for F
+where
+	F: FnOnce(&mut AppContext<'_>) + Send + 'static,
+{
+	fn into_task(self) -> Task {
+		Task::App(Box::new(self))
+	}
+}
+
 #[derive(Clone, Default)]
 pub struct TaskQueue {
 	queue: Arc<Mutex<VecDeque<Task>>>,
@@ -87,8 +99,12 @@ impl TaskQueue {
 	}
 
 	pub fn push<M, F: IntoTask<M>>(&self, task: F) {
+		self.push_raw(task.into_task());
+	}
+
+	pub(crate) fn push_raw(&self, task: Task) {
 		if let Ok(mut guard) = self.queue.lock() {
-			guard.push_back(task.into_task());
+			guard.push_back(task);
 		}
 	}
 
@@ -106,6 +122,10 @@ impl TaskQueue {
 
 	pub fn push_theme<F: FnOnce(&mut Theme) + Send + 'static>(&self, task: F) {
 		self.push::<ThemeTask, _>(task);
+	}
+
+	pub fn push_app<F: FnOnce(&mut AppContext<'_>) + Send + 'static>(&self, task: F) {
+		self.push::<AppTask, _>(task);
 	}
 
 	pub fn is_empty(&self) -> bool {
