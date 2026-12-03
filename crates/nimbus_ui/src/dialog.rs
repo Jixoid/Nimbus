@@ -484,8 +484,20 @@ impl Widget for Dialog {
 				EventResponse::Handled
 			}
 
-			// Consume mouse button and scroll events on the modal backdrop so they don't leak through
-			InputEvent::PointerButton { .. } | InputEvent::PointerScroll { .. } => EventResponse::Handled,
+			// Consume scroll events on the modal so they don't leak through to parents behind the dialog
+			InputEvent::PointerScroll { .. } => EventResponse::Handled,
+
+			// Consume mouse button events on the backdrop or close button,
+			// without stealing press/click ownership from child widgets inside the dialog card.
+			InputEvent::PointerButton { position, .. } => {
+				if !card_rect.contains_point(*position)
+					|| (self.closable && self.close_button_rect(card_rect).contains_point(*position))
+				{
+					EventResponse::Handled
+				} else {
+					EventResponse::Ignored
+				}
+			}
 
 			_ => EventResponse::Ignored,
 		}
@@ -669,5 +681,63 @@ impl DialogBuilder {
 impl From<DialogBuilder> for Dialog {
 	fn from(builder: DialogBuilder) -> Self {
 		builder.build()
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::sync::{
+		Arc,
+		atomic::{AtomicBool, Ordering},
+	};
+	use nimbus_core::{ButtonState, MouseButton, UiTree};
+	use crate::Button;
+
+	#[test]
+	fn test_dialog_child_button_receives_click_and_backdrop_closes() {
+		let mut tree = UiTree::new();
+		let clicked = Arc::new(AtomicBool::new(false));
+		let clicked_cb = clicked.clone();
+
+		let dialog_id = tree.insert_root(
+			Dialog::builder()
+				.title("Confirm")
+				.open(true)
+				.close_on_backdrop(true)
+				.build(),
+		);
+		let btn_id = tree.insert_child(
+			dialog_id,
+			Button::builder()
+				.label("OK")
+				.on_click(move |_label: String| {
+					clicked_cb.store(true, Ordering::SeqCst);
+				})
+				.build(),
+		);
+
+		tree.layout_all(Vec2::new(800.0, 600.0));
+		// Populate last_bounds so handle_event knows the dialog bounds
+		let dialog_bounds = tree.nodes[dialog_id].bounds;
+		tree.get_widget::<Dialog>(dialog_id).unwrap().last_bounds.set(dialog_bounds);
+
+		let btn_center = tree.nodes[btn_id].bounds.center();
+		tree.dispatch_pointer_move(btn_center);
+		assert_eq!(tree.hovered_node, Some(btn_id));
+
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, btn_center);
+		assert_eq!(tree.pressed_node, Some(btn_id));
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, btn_center);
+
+		assert!(clicked.load(Ordering::SeqCst), "Button inside Dialog should receive Click");
+		assert!(tree.get_widget::<Dialog>(dialog_id).unwrap().open);
+
+		// Clicking outside the card on the backdrop should close the dialog
+		let backdrop_pos = Vec2::new(5.0, 5.0);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, backdrop_pos);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, backdrop_pos);
+		assert!(!tree.get_widget::<Dialog>(dialog_id).unwrap().open);
 	}
 }
