@@ -1,6 +1,6 @@
 # Nimbus
 
-A Rust UI framework and 2D engine developed under QAOS. Nimbus brings together a declarative markup language (**QDL**), a Vulkan-based 2D renderer, dynamic Material 3 / Monet theming, and spring animations for desktop and Android.
+A Rust UI framework and 2D engine. Nimbus brings together a declarative markup language (**QDL**), a Vulkan-based 2D renderer, dynamic Material 3 / Monet theming, and spring animations for desktop and Android.
 
 Other languages: [tr](README.tr.md)
 
@@ -57,12 +57,10 @@ cd examples/demo_android && ./build_apk.sh
 
 ## License
 
-This project is licensed under the GNU General Public License version 3 (GPL3).
+This project is licensed under the Mozilla Public License Version 2.0 (MPL-2.0).
 
 Copyright (c) 2025-2026 Kadir Aydın.
 
 ---
-
-## QAOS
 
 Built with ❤️ by the open-source community.

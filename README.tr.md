@@ -1,6 +1,6 @@
 # Nimbus
 
-QAOS çatısı altında Rust ile geliştirilen bir kullanıcı arayüzü (UI) iskeleti ve 2D motoru. Bildirimsel bir arayüz dili (**QDL**), Vulkan tabanlı 2D çizim motoru, dinamik Material 3 / Monet tema sistemi ve yay animasyonlarını masaüstü ile Android için bir araya getirir.
+Rust ile geliştirilen bir kullanıcı arayüzü (UI) iskeleti ve 2D motoru. Bildirimsel bir arayüz dili (**QDL**), Vulkan tabanlı 2D çizim motoru, dinamik Material 3 / Monet tema sistemi ve yay animasyonlarını masaüstü ile Android için bir araya getirir.
 
 Diğer diller: [en](README.md)
 
@@ -57,12 +57,10 @@ cd examples/demo_android && ./build_apk.sh
 
 ## Lisans
 
-Bu proje GNU Genel Kamu Lisansı sürüm 3 (GPL3) altında lisanslanmıştır.
+Bu proje Mozilla Public License Version 2.0 (MPL-2.0) altında lisanslanmıştır.
 
 Telif Hakkı (c) 2025-2026 Kadir Aydın.
 
 ---
-
-## QAOS
 
 Açık kaynak topluluğu tarafından ❤️ ile geliştirilmiştir.
