@@ -7,5 +7,6 @@ license.workspace = true
 [dependencies]
 nimbus_core = { path = "../nimbus_core" }
 nimbus_math = { path = "../nimbus_math" }
+nimbus_platform = { path = "../nimbus_platform" }
 nimbus_render2d = { path = "../nimbus_render2d" }
 nimbus_theme = { path = "../nimbus_theme" }

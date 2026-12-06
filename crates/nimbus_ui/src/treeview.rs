@@ -11,8 +11,8 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
-	PropertyCtx, PropertyError, PropertyValue, Widget,
+	BoxConstraints, ButtonState, Cursor, DragPayload, DragPreview, DrawCtx, DropEffect, EventCtx, EventResponse, InputEvent, IntoMethod,
+	LayoutCtx, MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
@@ -21,10 +21,16 @@ use nimbus_theme::{DColor, MonetRole};
 use crate::scroll::ScrollState;
 
 
-const DRAG_THRESHOLD: f32 = 6.0;
-
-
 pub type TreePath = Vec<usize>;
+
+/// Typed payload data attached to `DragPayload` when dragging an item from a [`TreeView`].
+#[derive(Clone, Debug)]
+pub struct TreeDragData {
+	pub source_tree: ObjectID,
+	pub source_path: TreePath,
+	pub id: String,
+	pub label: String,
+}
 
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,17 +109,6 @@ struct VisibleRow {
 	expanded: bool,
 }
 
-#[derive(Clone, Debug)]
-struct DragRow {
-	source_path: TreePath,
-	label: String,
-	start_pos: Vec2<f32>,
-	pointer: Vec2<f32>,
-	active: bool,
-	target_path: Option<TreePath>,
-}
-
-
 pub struct TreeView {
 	pub items: Vec<TreeItem>,
 	pub row_height: f32,
@@ -121,6 +116,7 @@ pub struct TreeView {
 	pub padding: f32,
 	pub filter: String,
 	pub draggable: bool,
+	pub drag_kind: String,
 	pub show_guides: bool,
 	pub background: Option<DColor>,
 	pub corner_radius: Option<f32>,
@@ -138,7 +134,7 @@ pub struct TreeView {
 	visible_rows: Vec<VisibleRow>,
 	hovered_row: Option<usize>,
 	pressed_row: Option<(TreePath, bool)>,
-	drag: Option<DragRow>,
+	drop_target_path: Option<TreePath>,
 	last_click: Option<(Instant, TreePath)>,
 	last_bounds: Cell<Rect<f32>>,
 }
@@ -152,6 +148,7 @@ impl Default for TreeView {
 			padding: 6.0,
 			filter: String::new(),
 			draggable: true,
+			drag_kind: "nimbus/tree_item".to_string(),
 			show_guides: true,
 			background: None,
 			corner_radius: None,
@@ -166,7 +163,7 @@ impl Default for TreeView {
 			visible_rows: Vec::new(),
 			hovered_row: None,
 			pressed_row: None,
-			drag: None,
+			drop_target_path: None,
 			last_click: None,
 			last_bounds: Cell::new(Rect::ZERO),
 		}
@@ -429,10 +426,7 @@ impl Widget for TreeView {
 
 			let is_selected = self.selected.as_ref() == Some(&row.path);
 			let is_hovered = self.hovered_row == Some(i);
-			let is_drop_target = self
-				.drag
-				.as_ref()
-				.is_some_and(|d| d.active && d.target_path.as_ref() == Some(&row.path));
+			let is_drop_target = self.drop_target_path.as_ref() == Some(&row.path);
 
 			if is_drop_target {
 				let mut fill = monet[MonetRole::Primary];
@@ -502,31 +496,6 @@ impl Widget for TreeView {
 			}
 		}
 
-		// Floating drag ghost pill
-		if let Some(drag) = &self.drag
-			&& drag.active
-		{
-			let (tw, th) = canvas.measure_text(&drag.label, self.font_size);
-			let gw = tw + 20.0;
-			let gh = 24.0;
-			let gr = Rect::new(drag.pointer.x + 10.0, drag.pointer.y - gh * 0.5, gw, gh);
-			let mut gbg = monet[MonetRole::SurfaceContainerHighest];
-			gbg.a = 0.94;
-			canvas.draw(
-				RectShape::new(gr, gbg)
-					.radius(theme.radius.small)
-					.border(monet[MonetRole::Primary], theme.stroke.thin)
-					.shadow(monet[MonetRole::Shadow], Vec2::new(0.0, 3.0), 8.0),
-			);
-			canvas.draw(TextShape::new(
-				&drag.label,
-				font,
-				self.font_size,
-				Vec2::new(gr.x() + 10.0, gr.center().y - th * 0.5),
-				monet[MonetRole::OnSurface],
-			));
-		}
-
 		self.scroll.draw(canvas, bounds, true, theme);
 		if self.scroll.is_animating() {
 			ctx.request_layout();
@@ -545,26 +514,6 @@ impl Widget for TreeView {
 
 		match event {
 			InputEvent::PointerMoved { position } => {
-				if let Some(drag) = &mut self.drag {
-					drag.pointer = *position;
-					let d = *position - drag.start_pos;
-					if !drag.active && (d.x * d.x + d.y * d.y).sqrt() >= DRAG_THRESHOLD {
-						drag.active = true;
-					}
-					if drag.active {
-						let src = drag.source_path.clone();
-						let target = self.row_at_y(bounds, position.y).and_then(|idx| {
-							let p = &self.visible_rows[idx].path;
-							if p != &src && !p.starts_with(&src) { Some(p.clone()) } else { None }
-						});
-						if let Some(drag) = &mut self.drag {
-							drag.target_path = target;
-						}
-						ctx.request_redraw();
-					}
-					return EventResponse::Handled;
-				}
-
 				let hov = self.row_at_y(bounds, position.y);
 				if hov != self.hovered_row {
 					self.hovered_row = hov;
@@ -593,14 +542,22 @@ impl Widget for TreeView {
 					self.pressed_row = Some((row.path.clone(), hit_chevron));
 
 					if self.draggable && !hit_chevron {
-						self.drag = Some(DragRow {
-							source_path: row.path,
-							label: row.label,
-							start_pos: *position,
-							pointer: *position,
-							active: false,
-							target_path: None,
-						});
+						let item_id = self
+							.item_at(&row.path)
+							.and_then(|it| (!it.id.is_empty()).then(|| it.id.clone()))
+							.unwrap_or_else(|| row.label.clone());
+						let mut payload = DragPayload::new(
+							self.drag_kind.clone(),
+							TreeDragData {
+								source_tree: ctx.node_id(),
+								source_path: row.path.clone(),
+								id: item_id.clone(),
+								label: row.label.clone(),
+							},
+						);
+						payload.value = Some(PropertyValue::String(item_id));
+						payload.preview = DragPreview::Label(row.label.clone());
+						ctx.begin_drag(*position, payload);
 					}
 
 					ctx.request_redraw();
@@ -614,23 +571,6 @@ impl Widget for TreeView {
 				state: ButtonState::Released,
 				position,
 			} => {
-				if let Some(drag) = self.drag.take()
-					&& drag.active
-				{
-					self.pressed_row = None;
-					if let Some(target_path) = drag.target_path {
-						let target_label = self.item_at(&target_path).map(|i| i.label.clone()).unwrap_or_default();
-						if self.reparent(&drag.source_path, &target_path) {
-							if let Some(cb) = &self.on_reparented {
-								cb.call2(drag.label, target_label);
-							}
-							ctx.request_layout();
-						}
-					}
-					ctx.request_redraw();
-					return EventResponse::Handled;
-				}
-
 				if let Some((pressed_path, hit_chevron)) = self.pressed_row.take() {
 					if bounds.contains_point(*position)
 						&& let Some(row_idx) = self.row_at_y(bounds, position.y)
@@ -670,8 +610,73 @@ impl Widget for TreeView {
 				EventResponse::Ignored
 			}
 
+			InputEvent::DragEnter { position, payload } | InputEvent::DragOver { position, payload } => {
+				if let Some(data) = payload.data.downcast_ref::<TreeDragData>()
+					&& data.source_tree == ctx.node_id()
+				{
+					let target = self.row_at_y(bounds, position.y).and_then(|idx| {
+						let p = &self.visible_rows[idx].path;
+						if p != &data.source_path && !p.starts_with(&data.source_path) {
+							Some(p.clone())
+						} else {
+							None
+						}
+					});
+					if target.is_some() {
+						ctx.set_drop_effect(DropEffect::Move);
+					} else {
+						ctx.set_drop_effect(DropEffect::None);
+					}
+					if self.drop_target_path != target {
+						self.drop_target_path = target;
+						ctx.request_redraw();
+					}
+					return EventResponse::Handled;
+				}
+				EventResponse::Ignored
+			}
+
+			InputEvent::DragLeave => {
+				if self.drop_target_path.take().is_some() {
+					ctx.request_redraw();
+				}
+				EventResponse::Handled
+			}
+
+			InputEvent::Drop { position, payload } => {
+				self.drop_target_path = None;
+				self.pressed_row = None;
+				if let Some(data) = payload.data.downcast_ref::<TreeDragData>()
+					&& data.source_tree == ctx.node_id()
+				{
+					if let Some(idx) = self.row_at_y(bounds, position.y) {
+						let target_path = self.visible_rows[idx].path.clone();
+						if target_path != data.source_path && !target_path.starts_with(&data.source_path) {
+							let target_label = self.item_at(&target_path).map(|i| i.label.clone()).unwrap_or_default();
+							if self.reparent(&data.source_path, &target_path) {
+								if let Some(cb) = &self.on_reparented {
+									cb.call2(data.label.clone(), target_label);
+								}
+								ctx.request_layout();
+							}
+						}
+					}
+					ctx.request_redraw();
+					return EventResponse::Handled;
+				}
+				EventResponse::Ignored
+			}
+
+			InputEvent::DragEnded { .. } => {
+				self.pressed_row = None;
+				if self.drop_target_path.take().is_some() {
+					ctx.request_redraw();
+				}
+				EventResponse::Handled
+			}
+
 			InputEvent::PointerCancel => {
-				if self.pressed_row.take().is_some() || self.drag.take().is_some() {
+				if self.pressed_row.take().is_some() || self.drop_target_path.take().is_some() {
 					ctx.request_redraw();
 					EventResponse::Handled
 				} else {
@@ -684,11 +689,7 @@ impl Widget for TreeView {
 	}
 
 	fn cursor(&self) -> Cursor {
-		if self.drag.as_ref().is_some_and(|d| d.active) {
-			Cursor::Grabbing
-		} else {
-			Cursor::Default
-		}
+		Cursor::Default
 	}
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
@@ -704,12 +705,13 @@ impl Widget for TreeView {
 			}
 			"row_height" => self.row_height = value.expect_f32()?.clamp(18.0, 64.0),
 			"indent" => self.indent = value.expect_f32()?.clamp(8.0, 48.0),
-			"paddings" | "padding" => self.padding = value.expect_f32()?.max(0.0),
+			"paddings" => self.padding = value.expect_f32()?.max(0.0),
 			"filter" => self.filter = value.expect_str()?.to_string(),
 			"draggable" => self.draggable = value.expect_bool()?,
+			"drag_kind" => self.drag_kind = value.expect_str()?.to_string(),
 			"show_guides" => self.show_guides = value.expect_bool()?,
-			"color" | "background" => self.background = Some(value.expect_dcolor()?),
-			"corner_radius" | "radius" => self.corner_radius = Some(value.expect_f32()?.max(0.0)),
+			"background" => self.background = Some(value.expect_dcolor()?),
+			"corner_radius" => self.corner_radius = Some(value.expect_f32()?.max(0.0)),
 			"border_width" => self.border_width = value.expect_f32()?.max(0.0),
 			"border_color" => self.border_color = Some(value.expect_dcolor()?),
 			"font_size" => self.font_size = value.expect_f32()?.clamp(9.0, 28.0),

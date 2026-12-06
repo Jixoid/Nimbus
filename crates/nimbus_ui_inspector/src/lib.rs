@@ -7,8 +7,10 @@
 // Copyright Kadir Aydın
 
 
+pub mod file_edit;
 pub mod vec_edit;
 
+pub use file_edit::{FileEdit, FileEditBuilder};
 pub use vec_edit::{Vec2Edit, Vec3Edit, Vec4Edit, VecEdit};
 
 use nimbus_core::WidgetRegistry;
@@ -18,4 +20,5 @@ pub fn register_widgets(registry: &mut WidgetRegistry) {
 	registry.register("inspector::vec2", || Box::new(Vec2Edit::default()));
 	registry.register("inspector::vec3", || Box::new(Vec3Edit::default()));
 	registry.register("inspector::vec4", || Box::new(Vec4Edit::default()));
+	registry.register("inspector::file_edit", || Box::new(FileEdit::default()));
 }

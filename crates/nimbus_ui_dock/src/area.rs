@@ -88,6 +88,7 @@ pub struct DockArea {
 	pub font: Option<FontId>,
 	pub font_size: f32,
 	pub on_pane_closed: Option<MethodCallback>,
+	pub on_pane_activated: Option<MethodCallback>,
 	pub on_layout_changed: Option<MethodCallback>,
 
 	leaves: Vec<CachedLeaf>,
@@ -112,6 +113,7 @@ impl Default for DockArea {
 			font: None,
 			font_size: 13.0,
 			on_pane_closed: None,
+			on_pane_activated: None,
 			on_layout_changed: None,
 			leaves: Vec::new(),
 			splitters: Vec::new(),
@@ -143,6 +145,17 @@ impl DockArea {
 		self.root.dock_here(pane_id, zone);
 	}
 
+	pub fn activate_pane(&mut self, pane_id: ObjectID) -> bool {
+		if let Some(path) = self.root.find_pane_path(pane_id)
+			&& let Some(DockNode::Tabs { panes, active }) = self.root.node_at_mut(&path)
+			&& let Some(idx) = panes.iter().position(|&id| id == pane_id)
+		{
+			*active = idx;
+			return true;
+		}
+		false
+	}
+
 	pub fn close_pane(&mut self, pane_id: ObjectID) -> bool {
 		if self.root.remove_pane(pane_id) {
 			if !self.closed_panes.contains(&pane_id) {
@@ -158,6 +171,18 @@ impl DockArea {
 		self.closed_panes.retain(|&id| id != pane_id);
 		if !self.root.contains_pane(pane_id) {
 			self.root.dock_here(pane_id, zone);
+		}
+	}
+
+	pub fn save_layout(&self, name_for: impl FnMut(ObjectID) -> Option<String>) -> crate::DockLayout {
+		crate::DockLayout::from_dock_node(&self.root, &self.closed_panes, name_for)
+	}
+
+	pub fn restore_layout(&mut self, layout: &crate::DockLayout, id_for: impl FnMut(&str) -> Option<ObjectID>) {
+		let (root, closed) = layout.to_dock_node(id_for);
+		if !root.is_empty() {
+			self.root = root;
+			self.closed_panes = closed;
 		}
 	}
 
@@ -722,6 +747,9 @@ impl Widget for DockArea {
 						let pane_id = tab.pane_id;
 						let title = tab.title.clone();
 						if self.root.set_active_at(&path, i) {
+							if let Some(cb) = &self.on_pane_activated {
+								cb.call1(title.clone());
+							}
 							ctx.request_layout();
 							ctx.request_redraw();
 						}
@@ -808,13 +836,17 @@ impl Widget for DockArea {
 	}
 
 	fn is_method(&self, name: &str) -> bool {
-		matches!(name, "on_pane_closed" | "on_layout_changed")
+		matches!(name, "on_pane_closed" | "on_pane_activated" | "on_layout_changed")
 	}
 
 	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {
 		match method_name {
 			"on_pane_closed" => {
 				self.on_pane_closed = Some(callback);
+				true
+			}
+			"on_pane_activated" => {
+				self.on_pane_activated = Some(callback);
 				true
 			}
 			"on_layout_changed" => {
@@ -871,6 +903,11 @@ impl DockAreaBuilder {
 
 	pub fn on_pane_closed<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
 		self.inner.on_pane_closed = Some(MethodCallback::new(callback));
+		self
+	}
+
+	pub fn on_pane_activated<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_pane_activated = Some(MethodCallback::new(callback));
 		self
 	}
 

@@ -18,6 +18,7 @@ pub mod method;
 pub mod node;
 pub mod property;
 pub mod registry;
+pub mod shortcut;
 pub mod task;
 pub mod tree;
 pub mod widget;
@@ -34,6 +35,7 @@ pub use method::{ActionCallback, FromMethodArg, IntoMethod, MethodCallback, Meth
 pub use node::{Anchor, NodeData};
 pub use property::{parse_color, PropertyCtx, PropertyError, PropertyValue};
 pub use registry::{create_widget, register_global_widget, WidgetFactory, WidgetRegistry};
+pub use shortcut::{Modifiers, Shortcut, ShortcutRegistry};
 pub use nimbus_platform::ime::{ImeInputType, ImeState, utf16_to_utf8_offset, utf8_to_utf16_offset};
 pub use nimbus_render2d::Canvas2D;
 pub use task::{AppTask, IntoTask, Task, TaskQueue, TaskSender};

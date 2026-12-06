@@ -8,10 +8,12 @@
 
 
 pub mod area;
+pub mod layout;
 pub mod pane;
 pub mod tree;
 
 pub use area::{DockArea, DockAreaBuilder};
+pub use layout::{DockLayout, DockLayoutNode};
 pub use pane::{DockPane, DockPaneBuilder};
 pub use tree::{DockNode, DockPath, DockSplitAxis, DockZone};
 

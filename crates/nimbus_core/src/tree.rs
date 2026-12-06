@@ -21,6 +21,7 @@ use crate::event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Mes
 use crate::id::ObjectID;
 use crate::layout::{BoxConstraints, LayoutCtx};
 use crate::node::NodeData;
+use crate::shortcut::{Modifiers, Shortcut, ShortcutRegistry};
 use crate::task::{IntoTask, Task, TaskQueue};
 use crate::widget::Widget;
 
@@ -36,6 +37,8 @@ pub struct UiTree {
 	pub needs_layout: bool,
 	pub needs_redraw: bool,
 	pub task_queue: TaskQueue,
+	pub shortcuts: ShortcutRegistry,
+	pub modifiers: Modifiers,
 }
 
 impl UiTree {
@@ -51,7 +54,21 @@ impl UiTree {
 			needs_layout: true,
 			needs_redraw: true,
 			task_queue: TaskQueue::new(),
+			shortcuts: ShortcutRegistry::new(),
+			modifiers: Modifiers::default(),
 		}
+	}
+
+	pub fn register_shortcut(&mut self, shortcut: Shortcut, handler: impl Fn() + Send + Sync + 'static) {
+		self.shortcuts.register(shortcut, handler);
+	}
+
+	pub fn register_shortcut_str(&mut self, spec: &str, handler: impl Fn() + Send + Sync + 'static) -> bool {
+		self.shortcuts.register_str(spec, handler)
+	}
+
+	pub fn clear_shortcuts(&mut self) {
+		self.shortcuts.clear();
 	}
 
 
@@ -888,6 +905,27 @@ impl UiTree {
 	pub fn dispatch_key(&mut self, event: &InputEvent) -> bool {
 		let mut redraw_requested = false;
 		let mut layout_requested = false;
+
+		if let InputEvent::Key { key_name, pressed, .. } = event {
+			let is_mod = self.modifiers.update_from_key_name(key_name, *pressed);
+			if !is_mod && *pressed {
+				let has_modifier = self.modifiers.ctrl || self.modifiers.alt || self.modifiers.super_key;
+				let allow_shortcut = has_modifier || self.focused_node.is_none();
+				if allow_shortcut && let Some(handler) = self.shortcuts.match_handler(self.modifiers, key_name) {
+					handler();
+					if !self.task_queue.is_empty() && self.process_tasks() {
+						redraw_requested = true;
+					}
+					if layout_requested {
+						self.needs_layout = true;
+					}
+					if redraw_requested {
+						self.needs_redraw = true;
+					}
+					return true;
+				}
+			}
+		}
 
 		if self.drag_session.as_ref().is_some_and(|s| s.active)
 			&& matches!(event, InputEvent::Key { key_name, pressed: true, .. } if key_name == "Escape")
