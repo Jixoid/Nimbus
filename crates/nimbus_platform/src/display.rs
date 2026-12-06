@@ -25,6 +25,36 @@ pub enum WindowStyle {
 }
 
 #[derive(Clone, Debug)]
+pub struct WindowIcon {
+	pub rgba: Vec<u8>,
+	pub width: u32,
+	pub height: u32,
+}
+
+impl WindowIcon {
+	pub fn from_rgba(rgba: Vec<u8>, width: u32, height: u32) -> Result<Self, String> {
+		let expected = (width as usize)
+			.checked_mul(height as usize)
+			.and_then(|n| n.checked_mul(4))
+			.ok_or_else(|| "WindowIcon dimensions overflow".to_string())?;
+		if width == 0 || height == 0 || rgba.len() != expected {
+			return Err(format!(
+				"WindowIcon invalid buffer: got {} bytes for {}x{}",
+				rgba.len(),
+				width,
+				height
+			));
+		}
+		Ok(Self { rgba, width, height })
+	}
+
+	pub(crate) fn to_winit(&self) -> Result<winit::window::Icon, String> {
+		winit::window::Icon::from_rgba(self.rgba.clone(), self.width, self.height)
+			.map_err(|e| format!("Failed to create winit window icon: {e}"))
+	}
+}
+
+#[derive(Clone, Debug)]
 pub struct DisplayOptions<'a> {
 	pub title: &'a str,
 	pub width: u32,
@@ -32,6 +62,8 @@ pub struct DisplayOptions<'a> {
 	pub vsync: bool,
 	pub style: WindowStyle,
 	pub resizable: bool,
+	pub icon: Option<&'a WindowIcon>,
+	pub app_id: Option<&'a str>,
 }
 
 pub struct Display {
@@ -55,6 +87,8 @@ impl Display {
 				vsync,
 				style: WindowStyle::Native,
 				resizable: true,
+				icon: None,
+				app_id: None,
 			},
 		)
 	}
@@ -65,6 +99,21 @@ impl Display {
 			.with_inner_size(LogicalSize::new(options.width, options.height))
 			.with_resizable(options.resizable)
 			.with_transparent(cfg!(target_os = "linux"));
+
+		if let Some(icon) = options.icon {
+			match icon.to_winit() {
+				Ok(winit_icon) => attributes = attributes.with_window_icon(Some(winit_icon)),
+				Err(e) => nimbus_log!("WindowIcon ignored: {e}"),
+			}
+		}
+
+		#[cfg(target_os = "linux")]
+		if let Some(app_id) = options.app_id {
+			use winit::platform::wayland::WindowAttributesExtWayland;
+			use winit::platform::x11::WindowAttributesExtX11;
+			attributes = WindowAttributesExtWayland::with_name(attributes, app_id, "");
+			attributes = WindowAttributesExtX11::with_name(attributes, app_id, app_id);
+		}
 
 		if options.style == WindowStyle::Frameless {
 			#[cfg(target_os = "macos")]
@@ -174,6 +223,11 @@ impl Display {
 
 	pub fn set_title(&self, title: &str) {
 		self.window.set_title(title);
+	}
+
+	pub fn set_window_icon(&self, icon: Option<&WindowIcon>) {
+		let winit_icon = icon.and_then(|i| i.to_winit().ok());
+		self.window.set_window_icon(winit_icon);
 	}
 
 	pub fn drag_window(&self) {

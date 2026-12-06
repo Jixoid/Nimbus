@@ -15,7 +15,7 @@ use winit::window::{ResizeDirection, WindowId};
 
 use nimbus_except::*;
 use nimbus_math::{Color, Rect, Vec2, Vec4};
-use nimbus_platform::{Display, DisplayOptions, WindowStyle};
+use nimbus_platform::{Display, DisplayOptions, WindowIcon, WindowStyle};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Uploader};
 
@@ -37,6 +37,8 @@ pub struct WindowBuilder {
 	style: WindowStyle,
 	resizable: bool,
 	shadow_margin: f32,
+	icon: Option<WindowIcon>,
+	app_id: Option<String>,
 }
 
 impl WindowBuilder {
@@ -49,6 +51,8 @@ impl WindowBuilder {
 			style: WindowStyle::Native,
 			resizable: true,
 			shadow_margin: DEFAULT_SHADOW_MARGIN,
+			icon: None,
+			app_id: None,
 		}
 	}
 
@@ -88,6 +92,16 @@ impl WindowBuilder {
 		self
 	}
 
+	pub fn icon(mut self, icon: WindowIcon) -> Self {
+		self.icon = Some(icon);
+		self
+	}
+
+	pub fn app_id(mut self, app_id: impl Into<String>) -> Self {
+		self.app_id = Some(app_id.into());
+		self
+	}
+
 	pub fn build(self) -> Window {
 		Window {
 			handle: WindowHandle::default(),
@@ -99,6 +113,8 @@ impl WindowBuilder {
 			style: self.style,
 			resizable: self.resizable,
 			shadow_margin: self.shadow_margin,
+			icon: self.icon,
+			app_id: self.app_id,
 			tree: UiTree::new(),
 			display: None,
 			canvas: None,
@@ -130,6 +146,8 @@ pub struct Window {
 	pub style: WindowStyle,
 	pub resizable: bool,
 	pub shadow_margin: f32,
+	pub icon: Option<WindowIcon>,
+	pub app_id: Option<String>,
 	pub tree: UiTree,
 	pub(crate) display: Option<Display>,
 	pub(crate) canvas: Option<Canvas2D>,
@@ -371,6 +389,13 @@ impl Window {
 		}
 	}
 
+	pub fn set_icon(&mut self, icon: Option<WindowIcon>) {
+		self.icon = icon;
+		if let Some(display) = &self.display {
+			display.set_window_icon(self.icon.as_ref());
+		}
+	}
+
 	pub fn close(&mut self) {
 		self.should_close = true;
 	}
@@ -474,6 +499,8 @@ impl Window {
 				vsync: self.vsync,
 				style: self.style,
 				resizable: self.resizable,
+				icon: self.icon.as_ref(),
+				app_id: self.app_id.as_deref(),
 			},
 		)?;
 		if self.style == WindowStyle::Frameless {

@@ -41,6 +41,6 @@ pub use nimbus_render2d::Canvas2D;
 pub use task::{AppTask, IntoTask, Task, TaskQueue, TaskSender};
 pub use tree::UiTree;
 pub use widget::{AsAny, Widget};
-pub use nimbus_platform::WindowStyle;
+pub use nimbus_platform::{WindowIcon, WindowStyle};
 pub use winit::window::ResizeDirection;
 pub use window::{Window, WindowBuilder};
