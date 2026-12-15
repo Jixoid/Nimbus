@@ -9,7 +9,7 @@ bitflags = "2.13.2"
 raw-window-handle = "0.6"
 nimbus_math = { path = "../nimbus_math" }
 nimbus_rhi = { path = "../nimbus_rhi" }
-nimbus_except = { path = "../nimbus_except" }
+nimbus_except = { path = "../nimbus_except", default-features = false }
 ash = "0.38"
 ash-window = "0.13"
 gpu-allocator = { version = "0.28", default-features = false, features = ["vulkan", "std"] }

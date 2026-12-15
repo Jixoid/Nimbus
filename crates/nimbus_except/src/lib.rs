@@ -7,13 +7,19 @@
 // Copyright Kadir Aydın
 
 
+#[cfg(feature = "log")]
 use std::io::Write;
+#[cfg(feature = "log")]
 use std::panic::Location;
+#[cfg(feature = "log")]
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
+#[cfg(feature = "log")]
 use std::sync::OnceLock;
+#[cfg(feature = "log")]
 use std::time::Instant;
 
+#[cfg(feature = "log")]
 use owo_colors::OwoColorize;
 
 
@@ -28,6 +34,7 @@ pub enum LogType {
 	Panic = 5,
 }
 
+#[cfg(feature = "log")]
 static BOOT: OnceLock<Instant> = OnceLock::new();
 
 static GLOBAL_LEVEL: AtomicU8 = AtomicU8::new(if cfg!(debug_assertions) {
@@ -37,6 +44,7 @@ static GLOBAL_LEVEL: AtomicU8 = AtomicU8::new(if cfg!(debug_assertions) {
 });
 
 pub fn start() {
+	#[cfg(feature = "log")]
 	BOOT.get_or_init(Instant::now);
 }
 
@@ -72,53 +80,62 @@ pub fn resolve_module_tag(module_path: &str) -> &'static str {
 }
 
 #[track_caller]
+#[cfg_attr(not(feature = "log"), inline(always))]
 pub fn log(typ: LogType, module_path: &'static str, args: std::fmt::Arguments) {
-	if (typ as u8) < GLOBAL_LEVEL.load(Ordering::Relaxed) {
-		return;
+	#[cfg(not(feature = "log"))]
+	{
+		let _ = (typ, module_path, args);
 	}
 
-	let loc = Location::caller();
-	let boot = BOOT.get_or_init(Instant::now);
-	let elapsed = boot.elapsed();
-	let total_ms = elapsed.as_millis();
-	let sec = total_ms / 1000;
-	let ms = total_ms % 1000;
+	#[cfg(feature = "log")]
+	{
+		if (typ as u8) < GLOBAL_LEVEL.load(Ordering::Relaxed) {
+			return;
+		}
 
-	let tag = resolve_module_tag(module_path);
-	let file_name = Path::new(loc.file()).file_name().and_then(|s| s.to_str()).unwrap_or(loc.file());
+		let loc = Location::caller();
+		let boot = BOOT.get_or_init(Instant::now);
+		let elapsed = boot.elapsed();
+		let total_ms = elapsed.as_millis();
+		let sec = total_ms / 1000;
+		let ms = total_ms % 1000;
 
-	let sym = match typ {
-		LogType::Verbose => 'V',
-		LogType::Log => 'L',
-		LogType::Display => 'D',
-		LogType::Warning => 'W',
-		LogType::Error => 'E',
-		LogType::Panic => 'P',
-	};
+		let tag = resolve_module_tag(module_path);
+		let file_name = Path::new(loc.file()).file_name().and_then(|s| s.to_str()).unwrap_or(loc.file());
 
-	let msg = if (typ as u8) >= (LogType::Warning as u8) {
-		format!(
-			"{sym} [{sec}.{ms:03}] @{tag} {args}\n\
-			├─> mod: {module_path}\n\
-			╰─> file: {file_name}:{line}:{column}",
-			line = loc.line(),
-			column = loc.column(),
-		)
-	} else {
-		format!("{sym} [{sec}.{ms:03}] @{tag} {args}")
-	};
+		let sym = match typ {
+			LogType::Verbose => 'V',
+			LogType::Log => 'L',
+			LogType::Display => 'D',
+			LogType::Warning => 'W',
+			LogType::Error => 'E',
+			LogType::Panic => 'P',
+		};
 
-	let stderr = std::io::stderr();
-	let mut lock = stderr.lock();
+		let msg = if (typ as u8) >= (LogType::Warning as u8) {
+			format!(
+				"{sym} [{sec}.{ms:03}] @{tag} {args}\n\
+				├─> mod: {module_path}\n\
+				╰─> file: {file_name}:{line}:{column}",
+				line = loc.line(),
+				column = loc.column(),
+			)
+		} else {
+			format!("{sym} [{sec}.{ms:03}] @{tag} {args}")
+		};
 
-	let msg = match typ {
-		LogType::Log | LogType::Verbose => msg.bold().bright_black().to_string(),
-		LogType::Display => msg.to_string(),
-		LogType::Warning => msg.bold().yellow().to_string(),
-		LogType::Error | LogType::Panic => msg.bold().red().to_string(),
-	};
+		let stderr = std::io::stderr();
+		let mut lock = stderr.lock();
 
-	writeln!(lock, "{msg}").unwrap()
+		let msg = match typ {
+			LogType::Log | LogType::Verbose => msg.bold().bright_black().to_string(),
+			LogType::Display => msg.to_string(),
+			LogType::Warning => msg.bold().yellow().to_string(),
+			LogType::Error | LogType::Panic => msg.bold().red().to_string(),
+		};
+
+		writeln!(lock, "{msg}").unwrap()
+	}
 }
 
 #[track_caller]
@@ -169,4 +186,32 @@ macro_rules! nimbus_verb {
 			$crate::log($crate::LogType::Verbose, module_path!(), format_args!($($arg)+))
 		}
 	};
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn logging_api_and_macros_work() {
+		start();
+		let prev = get_log_level();
+		set_log_level(LogType::Verbose);
+		assert_eq!(get_log_level(), LogType::Verbose);
+
+		nimbus_verb!("verbose {}", 1);
+		nimbus_log!("log {}", 2);
+		nimbus_disp!("display {}", 3);
+		nimbus_warn!("warning {}", 4);
+		nimbus_error!("error {}", 5);
+
+		set_log_level(prev);
+		assert_eq!(get_log_level(), prev);
+	}
+
+	#[test]
+	#[should_panic(expected = "test panic")]
+	fn nimbus_panic_always_panics() {
+		nimbus_panic!("test panic");
+	}
 }

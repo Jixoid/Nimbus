@@ -7,5 +7,5 @@ license.workspace = true
 [dependencies]
 nimbus_math = { path = "../nimbus_math" }
 nimbus_rhi = { path = "../nimbus_rhi" }
-nimbus_except = { path = "../nimbus_except" }
+nimbus_except = { path = "../nimbus_except", default-features = false }
 fontdue = "0.9"

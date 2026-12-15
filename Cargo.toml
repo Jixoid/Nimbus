@@ -12,10 +12,14 @@ members = [
   "crates/*"
 ]
 
+[features]
+default = ["log"]
+log = ["nimbus_except/log"]
+
 [dependencies]
 nimbus_core = { path = "crates/nimbus_core" }
 nimbus_ui = { path = "crates/nimbus_ui" }
-nimbus_except = { path = "crates/nimbus_except" }
+nimbus_except = { path = "crates/nimbus_except", default-features = false }
 nimbus_math = { path = "crates/nimbus_math" }
 nimbus_platform = { path = "crates/nimbus_platform" }
 nimbus_render2d = { path = "crates/nimbus_render2d" }

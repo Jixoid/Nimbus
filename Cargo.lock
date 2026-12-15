@@ -1341,6 +1341,7 @@ version = "0.1.0"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
+ "nimbus_platform",
  "nimbus_render2d",
  "nimbus_theme",
 ]

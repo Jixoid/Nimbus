@@ -9,4 +9,4 @@ nimbus_core = { path = "../nimbus_core" }
 nimbus_theme = { path = "../nimbus_theme" }
 nimbus_math = { path = "../nimbus_math" }
 nimbus_render2d = { path = "../nimbus_render2d" }
-nimbus_except = { path = "../nimbus_except" }
+nimbus_except = { path = "../nimbus_except", default-features = false }

@@ -4,5 +4,9 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[features]
+default = ["log"]
+log = ["dep:owo-colors"]
+
 [dependencies]
-owo-colors = "4.4.0"
+owo-colors = { version = "4.4.0", optional = true }
