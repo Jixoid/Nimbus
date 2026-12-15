@@ -19,6 +19,8 @@ pub enum ExternalMemoryHandle {
 	OpaqueFd(RawFd),
 	#[cfg(windows)]
 	OpaqueWin32(isize),
+	#[cfg(windows)]
+	D3D12Resource(isize),
 }
 
 

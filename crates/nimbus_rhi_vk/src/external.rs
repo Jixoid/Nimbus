@@ -67,7 +67,7 @@ impl ImportedExternalTexture {
 	) -> RhiResult<Self> {
 		let vk_dev = vk_device.device();
 		let vk_format = to_vk_format(format);
-		let handle_type = platform_handle_type();
+		let handle_type = import_handle_type(handle);
 
 		let mut ext_image_info = vk::ExternalMemoryImageCreateInfo::default().handle_types(handle_type);
 
@@ -101,11 +101,34 @@ impl ImportedExternalTexture {
 				.get_physical_device_memory_properties(vk_device.physical_device())
 		};
 
-		let mem_type_index =
-			find_memory_type(&mem_props, mem_reqs.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL).ok_or_else(|| {
-				unsafe { vk_dev.destroy_image(image, None) };
-				RhiError::ResourceCreation("No compatible DEVICE_LOCAL memory type for imported image".into())
-			})?;
+		#[cfg(unix)]
+		let handle_type_bits = u32::MAX;
+		#[cfg(windows)]
+		let handle_type_bits = match handle {
+			ExternalMemoryHandle::OpaqueWin32(_) => u32::MAX,
+			ExternalMemoryHandle::D3D12Resource(h) => {
+				let ext_win32 = ash::khr::external_memory_win32::Device::new(vk_device.instance(), vk_dev);
+				let mut props = vk::MemoryWin32HandlePropertiesKHR::default();
+				let res = unsafe { ext_win32.get_memory_win32_handle_properties(handle_type, h as vk::HANDLE, &mut props) };
+				if let Err(e) = res {
+					unsafe { vk_dev.destroy_image(image, None) };
+					return Err(RhiError::ResourceCreation(format!(
+						"D3D12 shared handle is not importable on this Vulkan device (different GPU?): {e}"
+					)));
+				}
+				props.memory_type_bits
+			}
+		};
+
+		let mem_type_index = find_memory_type(
+			&mem_props,
+			mem_reqs.memory_type_bits & handle_type_bits,
+			vk::MemoryPropertyFlags::DEVICE_LOCAL,
+		)
+		.ok_or_else(|| {
+			unsafe { vk_dev.destroy_image(image, None) };
+			RhiError::ResourceCreation("No compatible DEVICE_LOCAL memory type for imported image".into())
+		})?;
 
 		let mut dedicated_info = vk::MemoryDedicatedAllocateInfo::default().image(image);
 
@@ -118,13 +141,22 @@ impl ImportedExternalTexture {
 
 		#[cfg(windows)]
 		let mut import_win32_info = match handle {
-			ExternalMemoryHandle::OpaqueWin32(h) => vk::ImportMemoryWin32HandleInfoKHR::default()
-				.handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32)
+			ExternalMemoryHandle::OpaqueWin32(h) | ExternalMemoryHandle::D3D12Resource(h) => vk::ImportMemoryWin32HandleInfoKHR::default()
+				.handle_type(handle_type)
 				.handle(h as vk::HANDLE),
 		};
 
+		// D3D12 resources are sized by the driver; the exporter's allocation info may not match Vulkan's requirements.
+		#[cfg(windows)]
+		let allocation_size = match handle {
+			ExternalMemoryHandle::D3D12Resource(_) => mem_reqs.size,
+			ExternalMemoryHandle::OpaqueWin32(_) => allocation_size.max(mem_reqs.size),
+		};
+		#[cfg(unix)]
+		let allocation_size = allocation_size.max(mem_reqs.size);
+
 		let alloc_info = vk::MemoryAllocateInfo::default()
-			.allocation_size(allocation_size.max(mem_reqs.size))
+			.allocation_size(allocation_size)
 			.memory_type_index(mem_type_index)
 			.push_next(&mut dedicated_info);
 
@@ -513,6 +545,7 @@ impl ExportableImage {
 	pub fn export_win32_handle(&self, vk_device: &VkDevice) -> RhiResult<isize> {
 		match self.export_handle(vk_device)? {
 			ExternalMemoryHandle::OpaqueWin32(handle) => Ok(handle),
+			ExternalMemoryHandle::D3D12Resource(_) => Err(RhiError::BackendError("Unexpected D3D12 handle from Vulkan export".into())),
 		}
 	}
 
@@ -573,6 +606,18 @@ impl Drop for ExportableImage {
 	}
 }
 
+
+#[cfg(any(unix, windows))]
+fn import_handle_type(handle: ExternalMemoryHandle) -> vk::ExternalMemoryHandleTypeFlags {
+	match handle {
+		#[cfg(unix)]
+		ExternalMemoryHandle::OpaqueFd(_) => vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
+		#[cfg(windows)]
+		ExternalMemoryHandle::OpaqueWin32(_) => vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32,
+		#[cfg(windows)]
+		ExternalMemoryHandle::D3D12Resource(_) => vk::ExternalMemoryHandleTypeFlags::D3D12_RESOURCE,
+	}
+}
 
 #[cfg(any(unix, windows))]
 fn find_memory_type(mem_props: &vk::PhysicalDeviceMemoryProperties, type_filter: u32, required: vk::MemoryPropertyFlags) -> Option<u32> {

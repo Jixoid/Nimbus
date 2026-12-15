@@ -928,4 +928,10 @@ impl Device for VkDevice {
 			))
 		}
 	}
+	fn adapter_luid(&self) -> Option<[u8; 8]> {
+		let mut id_props = vk::PhysicalDeviceIDProperties::default();
+		let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut id_props);
+		unsafe { self.instance().get_physical_device_properties2(self.physical_device(), &mut props2) };
+		(id_props.device_luid_valid == vk::TRUE).then_some(id_props.device_luid)
+	}
 }
