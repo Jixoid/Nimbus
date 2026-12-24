@@ -11,8 +11,10 @@ pub mod atlas;
 pub mod canvas;
 pub mod font;
 pub mod shape;
+pub mod texture;
 
 pub use atlas::*;
 pub use canvas::*;
 pub use font::*;
 pub use shape::*;
+pub use texture::*;

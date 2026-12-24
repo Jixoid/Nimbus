@@ -29,6 +29,7 @@ use crate::window::Window;
 
 
 pub type PreRenderCallback = Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
+pub type PreRenderResourcesCallback = Box<dyn FnMut(&dyn Device, &dyn Allocator, &dyn CommandManager, &dyn Uploader, &mut Window) + 'static>;
 
 
 pub struct AppContext<'a> {
@@ -126,6 +127,7 @@ pub struct Application {
 	pub windows: SlotMap<WindowHandle, Window>,
 	pub task_queue: TaskQueue,
 	on_pre_render: Option<PreRenderCallback>,
+	on_pre_render_resources: Option<PreRenderResourcesCallback>,
 	follow_system_theme: bool,
 	theme_transition_duration: Duration,
 }
@@ -137,6 +139,7 @@ impl Application {
 			windows: SlotMap::with_key(),
 			task_queue: TaskQueue::new(),
 			on_pre_render: None,
+			on_pre_render_resources: None,
 			follow_system_theme: false,
 			theme_transition_duration: Duration::from_millis(220),
 		}
@@ -162,6 +165,14 @@ impl Application {
 		F: FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static,
 	{
 		self.on_pre_render = Some(Box::new(callback));
+	}
+
+	/// Like [`set_on_pre_render`](Self::set_on_pre_render), with what is needed to create and fill textures.
+	pub fn set_on_pre_render_with_resources<F>(&mut self, callback: F)
+	where
+		F: FnMut(&dyn Device, &dyn Allocator, &dyn CommandManager, &dyn Uploader, &mut Window) + 'static,
+	{
+		self.on_pre_render_resources = Some(Box::new(callback));
 	}
 
 	pub fn task_queue(&self) -> TaskQueue {
@@ -253,6 +264,7 @@ impl Application {
 			windows: self.windows,
 			task_queue: self.task_queue,
 			on_pre_render: self.on_pre_render,
+			on_pre_render_resources: self.on_pre_render_resources,
 			winit_map: HashMap::new(),
 			is_resumed: false,
 			device: None,
@@ -281,6 +293,7 @@ struct AppRunner {
 	windows: SlotMap<WindowHandle, Window>,
 	task_queue: TaskQueue,
 	on_pre_render: Option<PreRenderCallback>,
+	on_pre_render_resources: Option<PreRenderResourcesCallback>,
 	winit_map: HashMap<WindowId, WindowHandle>,
 	is_resumed: bool,
 	uploader: Option<Arc<dyn Uploader>>,
@@ -386,6 +399,7 @@ impl Drop for AppRunner {
 			device.wait_idle();
 		}
 		self.on_pre_render = None;
+		self.on_pre_render_resources = None;
 		self.windows.clear();
 		self.winit_map.clear();
 		self.uploader = None;
@@ -460,6 +474,9 @@ impl ApplicationHandler for AppRunner {
 					if let (Some(allocator), Some(cmd_manager), Some(uploader)) = (&self.allocator, &self.cmd_manager, &self.uploader) {
 						if let Some(cb) = &mut self.on_pre_render {
 							cb(device, cmd_manager.as_ref(), window);
+						}
+						if let Some(cb) = &mut self.on_pre_render_resources {
+							cb(device, allocator.as_ref(), cmd_manager.as_ref(), uploader.as_ref(), window);
 						}
 						let current_theme = self.theme.value();
 						window.render_frame(device, allocator.as_ref(), uploader.as_ref(), &current_theme);
@@ -568,6 +585,7 @@ mod tests {
 			windows: app.windows,
 			task_queue: app.task_queue,
 			on_pre_render: app.on_pre_render,
+			on_pre_render_resources: app.on_pre_render_resources,
 			winit_map: HashMap::new(),
 			is_resumed: false,
 			uploader: None,
