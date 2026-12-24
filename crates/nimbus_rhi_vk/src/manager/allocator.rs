@@ -13,8 +13,8 @@ use gpu_allocator::vulkan::{AllocationCreateDesc, AllocationScheme, Allocator as
 
 use nimbus_rhi::{
 	AllocationCreate, AllocationLocation, Allocator, AllocatorStatisticsHelper, Buffer, BufferBuilder, BufferUsage, Format, Image2,
-	Image2Builder, ImageTiling, ImageUsage, MsaaSamples, RhiError, RhiResult, Sampler2, Sampler2Builder, SamplerAddressMode, View2,
-	View2Builder,
+	Image2Builder, ImageTiling, ImageUsage, MsaaSamples, RhiError, RhiResult, Sampler2, Sampler2Builder, SamplerAddressMode, SamplerFilter,
+	View2, View2Builder,
 };
 
 use crate::convert::{
@@ -207,7 +207,9 @@ impl Allocator for VkAllocator {
 
 	fn try_alloc_sampler2(&self, desc: Sampler2Builder) -> RhiResult<Box<dyn Sampler2>> {
 		let is_clamp_to_border = desc.address_mode[0] == SamplerAddressMode::ClampToBorder;
-		let anisotropy = self.device.compat().caps.has_sampler_anisotropy && !is_clamp_to_border;
+		// Some drivers blend texels of a nearest sampler when anisotropy is on.
+		let is_linear = desc.mag_filter == SamplerFilter::Linear && desc.min_filter == SamplerFilter::Linear;
+		let anisotropy = self.device.compat().caps.has_sampler_anisotropy && !is_clamp_to_border && is_linear;
 		let border_color = if is_clamp_to_border {
 			vk::BorderColor::FLOAT_OPAQUE_WHITE
 		} else {
