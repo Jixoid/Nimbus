@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use nimbus_theme::{Monet, Theme, ThemeSubscription};
 use slotmap::SlotMap;
 use winit::application::ApplicationHandler;
@@ -221,7 +221,13 @@ impl Application {
 	}
 
 	fn run_with_event_loop(self, event_loop: EventLoop<()>) -> Result<(), String> {
-		event_loop.set_control_flow(ControlFlow::Poll);
+		event_loop.set_control_flow(ControlFlow::Wait);
+		let proxy = event_loop.create_proxy();
+		let waker = move || {
+			let _ = proxy.send_event(());
+		};
+		self.task_queue.set_waker(waker.clone());
+		nimbus_platform::ime::set_ime_waker(waker.clone());
 
 		let reduced_motion = Arc::new(AtomicBool::new(false));
 		let theme_sub = if self.follow_system_theme {
@@ -238,7 +244,9 @@ impl Application {
 		};
 
 		let mut runner = AppRunner {
+			waker: Some(Arc::new(waker)),
 			theme: Animated::new(self.theme),
+			theme_was_animating: false,
 			theme_anim_duration: self.theme_transition_duration,
 			reduced_motion,
 			_theme_sub: theme_sub,
@@ -264,7 +272,9 @@ impl Application {
 
 
 struct AppRunner {
+	waker: Option<Arc<dyn Fn() + Send + Sync>>,
 	theme: Animated<Theme>,
+	theme_was_animating: bool,
 	theme_anim_duration: Duration,
 	reduced_motion: Arc<AtomicBool>,
 	_theme_sub: Option<ThemeSubscription>,
@@ -298,6 +308,10 @@ impl AppRunner {
 
 		for (handle, window) in self.windows.iter_mut() {
 			if window.display.is_none() && !window.should_close {
+				if let Some(waker) = &self.waker {
+					let waker = Arc::clone(waker);
+					window.tree.task_queue.set_waker(move || waker());
+				}
 				match window.init_graphics(event_loop, device, allocator, pipeline_manager, cmd_manager) {
 					Ok(winit_id) => {
 						self.winit_map.insert(winit_id, handle);
@@ -474,11 +488,14 @@ impl ApplicationHandler for AppRunner {
 		self.collect_window_app_tasks();
 		self.process_app_tasks();
 
-		if self.theme.is_animating() {
+		// One frame more than the animation, for its end value.
+		let theme_animating = self.theme.is_animating();
+		if theme_animating || self.theme_was_animating {
 			for window in self.windows.values_mut() {
 				window.tree.needs_redraw = true;
 			}
 		}
+		self.theme_was_animating = theme_animating;
 
 		let has_ime = nimbus_platform::ime::has_pending_ime_events();
 		for window in self.windows.values_mut() {
@@ -500,10 +517,12 @@ impl ApplicationHandler for AppRunner {
 		for (handle, window) in self.windows.iter_mut() {
 			if window.should_close {
 				closed_windows.push((handle, window.winit_id));
-			} else if window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
+			} else if window.tree.wake_up(Instant::now()) || window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
 				window.request_redraw();
 			}
 		}
+		let wake_at = self.windows.values().filter_map(|w| w.tree.wake_at()).min();
+		event_loop.set_control_flow(wake_at.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
 
 		if !closed_windows.is_empty() {
 			if let Some(device) = &self.device {
@@ -540,7 +559,9 @@ mod tests {
 
 	fn make_runner(app: Application) -> AppRunner {
 		AppRunner {
+			waker: None,
 			theme: Animated::new(app.theme),
+			theme_was_animating: false,
 			theme_anim_duration: app.theme_transition_duration,
 			reduced_motion: Arc::new(AtomicBool::new(false)),
 			_theme_sub: None,

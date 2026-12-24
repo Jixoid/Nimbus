@@ -81,17 +81,25 @@ where
 	}
 }
 
+type Waker = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Clone, Default)]
 pub struct TaskQueue {
 	queue: Arc<Mutex<VecDeque<Task>>>,
+	waker: Arc<Mutex<Option<Waker>>>,
 }
 
 pub type TaskSender = TaskQueue;
 
 impl TaskQueue {
 	pub fn new() -> Self {
-		Self {
-			queue: Arc::new(Mutex::new(VecDeque::new())),
+		Self::default()
+	}
+
+	/// Called after every pushed task, so that a sleeping event loop runs it.
+	pub fn set_waker(&self, waker: impl Fn() + Send + Sync + 'static) {
+		if let Ok(mut guard) = self.waker.lock() {
+			*guard = Some(Arc::new(waker));
 		}
 	}
 
@@ -102,6 +110,10 @@ impl TaskQueue {
 	pub(crate) fn push_raw(&self, task: Task) {
 		if let Ok(mut guard) = self.queue.lock() {
 			guard.push_back(task);
+		}
+		let waker = self.waker.lock().ok().and_then(|guard| guard.clone());
+		if let Some(waker) = waker {
+			waker();
 		}
 	}
 

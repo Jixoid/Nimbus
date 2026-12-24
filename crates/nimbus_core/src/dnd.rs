@@ -33,10 +33,12 @@ pub enum DropEffect {
 }
 
 
+pub type DrawPreview = Arc<dyn Fn(&mut Canvas2D, &Theme, Vec2<f32>) + Send + Sync>;
+
 #[derive(Clone)]
 pub enum DragPreview {
 	Label(String),
-	Custom(Arc<dyn Fn(&mut Canvas2D, &Theme, Vec2<f32>) + Send + Sync>),
+	Custom(DrawPreview),
 	None,
 }
 

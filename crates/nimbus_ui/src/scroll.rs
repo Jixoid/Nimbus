@@ -19,6 +19,10 @@ use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_theme::{MonetRole, Theme};
 
 
+/// Space kept around a focused widget that scrolls into view.
+pub(crate) const REVEAL_MARGIN: f32 = 8.0;
+
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScrollState {
 	pub offset: f32,
@@ -103,6 +107,19 @@ impl ScrollState {
 		self.anim.set_target(new_target, Duration::from_millis(160), Easing::Decelerate);
 		self.offset = self.anim.value();
 		true
+	}
+
+	/// Scrolls the least that brings `start..end` of the content into view.
+	pub fn show(&mut self, start: f32, end: f32) -> bool {
+		let target = self.target_offset();
+		let to = if start < target || end - start > self.viewport_size {
+			start
+		} else if end > target + self.viewport_size {
+			end - self.viewport_size
+		} else {
+			return false;
+		};
+		self.apply_scroll(target - to)
 	}
 
 	pub fn apply_touch_scroll(&mut self, delta: f32) -> bool {
@@ -450,6 +467,16 @@ impl Widget for ScrollView {
 		}
 
 		resp
+	}
+
+	fn reveal(&mut self, ctx: &mut EventCtx, bounds: Rect<f32>, target: Rect<f32>) {
+		let y = target.y() - bounds.y() + self.scroll_y.offset;
+		let x = target.x() - bounds.x() + self.scroll_x.offset;
+		let shown_y = self.scrollable_y && self.scroll_y.show(y - REVEAL_MARGIN, y + target.height() + REVEAL_MARGIN);
+		let shown_x = self.scrollable_x && self.scroll_x.show(x - REVEAL_MARGIN, x + target.width() + REVEAL_MARGIN);
+		if shown_x || shown_y {
+			ctx.request_layout();
+		}
 	}
 
 	fn children_stretch(&self) -> Option<([f32; 2], [f32; 2])> {

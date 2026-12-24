@@ -169,8 +169,12 @@ impl Widget for Button {
 		));
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		if let InputEvent::Click { .. } = event
+		if event.is_activation()
 			&& let Some(cb) = &mut self.on_click
 		{
 			cb.call1(self.label.clone());

@@ -167,10 +167,7 @@ impl ComboBox {
 				combo.dropdown_id = Some(dd_id);
 				combo.open = true;
 			}
-			if let Some(node) = tree.nodes.get_mut(dd_id) {
-				node.focused = true;
-			}
-			tree.focused_node = Some(dd_id);
+			tree.set_focus(Some(dd_id));
 			tree.needs_layout = true;
 			tree.needs_redraw = true;
 		});
@@ -295,6 +292,10 @@ impl Widget for ComboBox {
 			1.4,
 			chevron_color,
 		);
+	}
+
+	fn focusable(&self) -> bool {
+		true
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
@@ -603,10 +604,7 @@ impl ComboDropdown {
 				combo.set_open_visual(false);
 			}
 			tree.remove(dd_id);
-			if let Some(node) = tree.nodes.get_mut(owner_id) {
-				node.focused = true;
-			}
-			tree.focused_node = Some(owner_id);
+			tree.set_focus(Some(owner_id));
 			tree.needs_redraw = true;
 		});
 	}

@@ -59,8 +59,20 @@ fn queue() -> &'static Mutex<Vec<ImeEvent>> {
 	IME_QUEUE.get_or_init(|| Mutex::new(Vec::new()))
 }
 
+type Waker = Box<dyn Fn() + Send + Sync>;
+
+static WAKER: Mutex<Option<Waker>> = Mutex::new(None);
+
+/// Called after every pushed event, so that a sleeping event loop sees it.
+pub fn set_ime_waker(waker: impl Fn() + Send + Sync + 'static) {
+	*WAKER.lock().unwrap() = Some(Box::new(waker));
+}
+
 pub fn push_ime_event(ev: ImeEvent) {
 	queue().lock().unwrap().push(ev);
+	if let Some(waker) = &*WAKER.lock().unwrap() {
+		waker();
+	}
 }
 
 pub fn drain_ime_events() -> Vec<ImeEvent> {

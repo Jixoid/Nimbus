@@ -8,7 +8,7 @@
 
 
 use std::any::Any;
-use nimbus_math::Vec2;
+use nimbus_math::{Rect, Vec2};
 use nimbus_platform::ime::ImeState;
 use nimbus_render2d::Canvas2D;
 
@@ -16,6 +16,7 @@ use crate::draw::DrawCtx;
 use crate::event::{Cursor, EventCtx, EventResponse, InputEvent};
 use crate::layout::{BoxConstraints, LayoutCtx};
 use crate::method::MethodCallback;
+use crate::shortcut::Shortcut;
 use crate::property::{PropertyCtx, PropertyError, PropertyValue};
 
 
@@ -69,9 +70,31 @@ pub trait Widget: AsAny + 'static {
 		self.ime_state().is_some()
 	}
 
+	/// Tab stops here.
+	fn focusable(&self) -> bool {
+		self.accepts_text_input()
+	}
+
+	/// A menu bar leaves the focus in the text field that its commands are for.
+	fn takes_focus_on_press(&self) -> bool {
+		true
+	}
+
+	/// A key goes to the focused widget, then to its parents until one of them handles it.
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		let _ = (ctx, event);
 		EventResponse::Ignored
+	}
+
+	/// Offered to every reachable widget when the focused widget and the registered shortcuts leave a key.
+	fn handle_shortcut(&mut self, ctx: &mut EventCtx, pressed: &Shortcut) -> EventResponse {
+		let _ = (ctx, pressed);
+		EventResponse::Ignored
+	}
+
+	/// Scrolls until `target`, the bounds of a focused descendant, is inside `bounds`.
+	fn reveal(&mut self, ctx: &mut EventCtx, bounds: Rect<f32>, target: Rect<f32>) {
+		let _ = (ctx, bounds, target);
 	}
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, ctx: &PropertyCtx) -> Result<(), PropertyError> {
@@ -136,8 +159,24 @@ impl Widget for Box<dyn Widget> {
 		(**self).accepts_text_input()
 	}
 
+	fn focusable(&self) -> bool {
+		(**self).focusable()
+	}
+
+	fn takes_focus_on_press(&self) -> bool {
+		(**self).takes_focus_on_press()
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		(**self).handle_event(ctx, event)
+	}
+
+	fn handle_shortcut(&mut self, ctx: &mut EventCtx, pressed: &Shortcut) -> EventResponse {
+		(**self).handle_shortcut(ctx, pressed)
+	}
+
+	fn reveal(&mut self, ctx: &mut EventCtx, bounds: Rect<f32>, target: Rect<f32>) {
+		(**self).reveal(ctx, bounds, target);
 	}
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, ctx: &PropertyCtx) -> Result<(), PropertyError> {

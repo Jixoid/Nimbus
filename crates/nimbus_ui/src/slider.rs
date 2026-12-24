@@ -135,7 +135,12 @@ impl Widget for Slider {
 		delta.x.abs() >= delta.y.abs()
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
+		self.last_bounds.set(ctx.bounds());
 		match event {
 			InputEvent::PointerButton {
 				button: MouseButton::Left,
@@ -188,6 +193,26 @@ impl Widget for Slider {
 				} else {
 					EventResponse::Ignored
 				}
+			}
+			InputEvent::Key {
+				key_name, pressed: true, ..
+			} => {
+				let step = self.step.filter(|s| *s > 0.0).unwrap_or((self.max - self.min) * 0.01);
+				let next = match key_name.as_str() {
+					"ArrowLeft" | "ArrowDown" => self.value - step,
+					"ArrowRight" | "ArrowUp" => self.value + step,
+					"PageDown" => self.value - step * 10.0,
+					"PageUp" => self.value + step * 10.0,
+					"Home" => self.min,
+					"End" => self.max,
+					_ => return EventResponse::Ignored,
+				};
+				self.value = next.clamp(self.min, self.max);
+				if let Some(cb) = &mut self.on_changed {
+					cb.call1(self.value);
+				}
+				ctx.request_redraw();
+				EventResponse::Handled
 			}
 			InputEvent::Click { position } => {
 				self.value = self.calculate_value_from_pos(position.x);

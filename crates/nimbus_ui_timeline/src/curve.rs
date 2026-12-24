@@ -127,7 +127,7 @@ impl CurveEditor {
 		Vec2::new(plot.x() + tx * plot.width(), plot.max.y - ty * plot.height())
 	}
 
-	fn from_screen(&self, plot: Rect<f32>, pos: Vec2<f32>) -> (f32, f32) {
+	fn to_curve(&self, plot: Rect<f32>, pos: Vec2<f32>) -> (f32, f32) {
 		let tx = (pos.x - plot.x()) / plot.width().max(1.0);
 		let ty = (plot.max.y - pos.y) / plot.height().max(1.0);
 		let t = self.time_min + tx * (self.time_max - self.time_min);
@@ -323,7 +323,7 @@ impl Widget for CurveEditor {
 				if let Some(drag) = self.drag {
 					match drag {
 						CurveDrag::Keyframe { track_idx, kf_idx } => {
-							let (mut t, v) = self.from_screen(plot, *position);
+							let (mut t, v) = self.to_curve(plot, *position);
 							t = t.max(0.0);
 							if self.snap && self.fps > 0.0 {
 								let step = 1.0 / self.fps;
@@ -342,7 +342,7 @@ impl Widget for CurveEditor {
 							}
 						}
 						CurveDrag::InTangent { track_idx, kf_idx } => {
-							let (t, v) = self.from_screen(plot, *position);
+							let (t, v) = self.to_curve(plot, *position);
 							if let Some(track) = self.tracks.get_mut(track_idx)
 								&& !track.locked
 								&& let Some(kf) = track.keyframes.get_mut(kf_idx)
@@ -355,7 +355,7 @@ impl Widget for CurveEditor {
 							}
 						}
 						CurveDrag::OutTangent { track_idx, kf_idx } => {
-							let (t, v) = self.from_screen(plot, *position);
+							let (t, v) = self.to_curve(plot, *position);
 							if let Some(track) = self.tracks.get_mut(track_idx)
 								&& !track.locked
 								&& let Some(kf) = track.keyframes.get_mut(kf_idx)

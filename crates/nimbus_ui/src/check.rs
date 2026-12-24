@@ -120,8 +120,12 @@ impl Widget for Check {
 		}
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		if let InputEvent::Click { .. } = event {
+		if event.is_activation() {
 			self.checked = !self.checked;
 			let (target, easing, dur) = if self.checked {
 				(1.0, Easing::BackOut, Duration::from_millis(160))

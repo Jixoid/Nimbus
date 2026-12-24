@@ -9,6 +9,9 @@
 
 use std::sync::Arc;
 
+use crate::id::ObjectID;
+use crate::task::{IntoTask, Task};
+
 
 /// Keyboard modifier state tracked by [`crate::UiTree`].
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -20,6 +23,16 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
+	/// The key of commands such as copy: Command on macOS, Ctrl elsewhere.
+	pub fn command(self) -> bool {
+		if cfg!(target_os = "macos") { self.super_key } else { self.ctrl }
+	}
+
+	/// Whether a key makes a command instead of typing its text. Ctrl and Alt together are AltGr.
+	pub fn blocks_text(self) -> bool {
+		self.super_key || self.ctrl != self.alt
+	}
+
 	pub fn update_from_key_name(&mut self, key_name: &str, pressed: bool) -> bool {
 		match key_name.to_ascii_lowercase().as_str() {
 			"control" | "ctrl" | "lcontrol" | "rcontrol" => {
@@ -34,7 +47,7 @@ impl Modifiers {
 				self.alt = pressed;
 				true
 			}
-			"super" | "meta" | "lsuper" | "rsuper" => {
+			"super" | "meta" | "cmd" | "lsuper" | "rsuper" => {
 				self.super_key = pressed;
 				true
 			}
@@ -50,32 +63,28 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
-	pub fn new(modifiers: Modifiers, key: impl Into<String>) -> Self {
+	pub fn new(modifiers: Modifiers, key: impl AsRef<str>) -> Self {
 		Self {
 			modifiers,
-			key: normalize_key_name(&key.into()),
+			key: normalize_key_name(key.as_ref()),
 		}
 	}
 
+	/// `Ctrl+Shift+S`, `F5`, `Ctrl++`.
 	pub fn parse(spec: &str) -> Option<Self> {
-		let mut mods = Modifiers::default();
-		let mut key: Option<String> = None;
-
-		for raw in spec.split('+') {
-			let part = raw.trim();
-			if part.is_empty() {
-				continue;
-			}
-			match part.to_ascii_lowercase().as_str() {
-				"ctrl" | "control" => mods.ctrl = true,
-				"shift" => mods.shift = true,
-				"alt" => mods.alt = true,
-				"super" | "meta" | "cmd" => mods.super_key = true,
-				_ => key = Some(normalize_key_name(part)),
+		let spec = spec.trim();
+		let (prefix, key) = match spec.strip_suffix('+') {
+			Some(rest) => (rest, "+"),
+			None => spec.rsplit_once('+').unwrap_or(("", spec)),
+		};
+		let mut modifiers = Modifiers::default();
+		for part in prefix.split('+').map(str::trim).filter(|part| !part.is_empty()) {
+			if !modifiers.update_from_key_name(part, true) {
+				return None;
 			}
 		}
-
-		key.map(|k| Self { modifiers: mods, key: k })
+		let key = key.trim();
+		(!key.is_empty() && !Modifiers::default().update_from_key_name(key, true)).then(|| Self::new(modifiers, key))
 	}
 
 	pub fn format(&self) -> String {
@@ -95,68 +104,100 @@ impl Shortcut {
 		parts.push(&self.key);
 		parts.join("+")
 	}
-}
 
-fn normalize_key_name(key: &str) -> String {
-	let trimmed = key.trim();
-	match trimmed.to_ascii_lowercase().as_str() {
-		"del" | "delete" => "Delete".to_string(),
-		"esc" | "escape" => "Escape".to_string(),
-		"ret" | "enter" | "return" => "Enter".to_string(),
-		"space" | " " => "Space".to_string(),
-		"backspace" => "Backspace".to_string(),
-		"tab" => "Tab".to_string(),
-		_ if trimmed.len() == 1 => trimmed.to_ascii_uppercase(),
-		_ => trimmed.to_string(),
+	/// Whether `pressed` triggers this shortcut. Shift only counts for a sign (`Ctrl++`, `?`) when the shortcut names it,
+	/// since a keyboard layout may need Shift to type the sign.
+	pub fn matches(&self, pressed: &Self) -> bool {
+		let mut modifiers = pressed.modifiers;
+		let mut chars = self.key.chars();
+		let is_sign = matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_alphanumeric());
+		if is_sign && !self.modifiers.shift {
+			modifiers.shift = false;
+		}
+		self.modifiers == modifiers && self.key == pressed.key
 	}
 }
 
-type ShortcutHandler = Arc<dyn Fn() + Send + Sync>;
+fn normalize_key_name(key: &str) -> String {
+	let trimmed = if key == " " { "space" } else { key.trim() };
+	let name = match trimmed.to_ascii_lowercase().as_str() {
+		"del" | "delete" => "Delete",
+		"ins" | "insert" => "Insert",
+		"esc" | "escape" => "Escape",
+		"ret" | "enter" | "return" => "Enter",
+		"space" => "Space",
+		"backspace" => "Backspace",
+		"tab" => "Tab",
+		"home" => "Home",
+		"end" => "End",
+		"up" | "arrowup" => "ArrowUp",
+		"down" | "arrowdown" => "ArrowDown",
+		"left" | "arrowleft" => "ArrowLeft",
+		"right" | "arrowright" => "ArrowRight",
+		"pgup" | "pageup" => "PageUp",
+		"pgdn" | "pagedown" => "PageDown",
+		"plus" => "+",
+		"minus" => "-",
+		// The dotted and the dotless i of a Turkish keyboard are the same shortcut.
+		"ı" | "İ" | "i" => "I",
+		_ => return trimmed.to_uppercase(),
+	};
+	name.to_string()
+}
+
+type ShortcutHandler = Arc<dyn Fn() -> Task + Send + Sync>;
+
+struct Entry {
+	owner: Option<ObjectID>,
+	shortcut: Shortcut,
+	handler: ShortcutHandler,
+}
 
 #[derive(Default)]
 pub struct ShortcutRegistry {
-	entries: Vec<(Shortcut, ShortcutHandler)>,
+	entries: Vec<Entry>,
 }
 
 impl ShortcutRegistry {
 	pub fn new() -> Self {
-		Self { entries: Vec::new() }
+		Self::default()
 	}
 
-	pub fn register(&mut self, shortcut: Shortcut, handler: impl Fn() + Send + Sync + 'static) {
-		let cb: ShortcutHandler = Arc::new(handler);
-		if let Some(existing) = self.entries.iter_mut().find(|(s, _)| *s == shortcut) {
-			existing.1 = cb;
-		} else {
-			self.entries.push((shortcut, cb));
-		}
+	/// Runs `task` when `shortcut` is pressed. With an `owner`, only while the focus is in that node.
+	pub fn register<M, F>(&mut self, owner: Option<ObjectID>, shortcut: Shortcut, task: F)
+	where
+		F: IntoTask<M> + Clone + Send + Sync + 'static,
+	{
+		self.entries.retain(|e| e.owner != owner || e.shortcut != shortcut);
+		self.entries.push(Entry {
+			owner,
+			shortcut,
+			handler: Arc::new(move || task.clone().into_task()),
+		});
 	}
 
-	pub fn register_str(&mut self, spec: &str, handler: impl Fn() + Send + Sync + 'static) -> bool {
-		if let Some(sc) = Shortcut::parse(spec) {
-			self.register(sc, handler);
-			true
-		} else {
-			false
-		}
-	}
-
-	pub fn unregister(&mut self, shortcut: &Shortcut) -> bool {
+	pub fn unregister(&mut self, owner: Option<ObjectID>, shortcut: &Shortcut) -> bool {
 		let before = self.entries.len();
-		self.entries.retain(|(s, _)| s != shortcut);
+		self.entries.retain(|e| e.owner != owner || e.shortcut != *shortcut);
 		self.entries.len() != before
+	}
+
+	pub fn remove_owner(&mut self, owner: ObjectID) {
+		self.entries.retain(|e| e.owner != Some(owner));
 	}
 
 	pub fn clear(&mut self) {
 		self.entries.clear();
 	}
 
-	pub fn match_handler(&self, modifiers: Modifiers, key_name: &str) -> Option<ShortcutHandler> {
-		let norm = normalize_key_name(key_name);
-		self.entries
+	/// The task of the innermost node of `focus_path`, which goes from the focused node to its root.
+	pub fn find(&self, pressed: &Shortcut, focus_path: &[ObjectID]) -> Option<Task> {
+		let of_owner = |owner| self.entries.iter().find(|e| e.owner == owner && e.shortcut.matches(pressed));
+		focus_path
 			.iter()
-			.find(|(s, _)| s.modifiers == modifiers && s.key.eq_ignore_ascii_case(&norm))
-			.map(|(_, h)| Arc::clone(h))
+			.find_map(|&id| of_owner(Some(id)))
+			.or_else(|| of_owner(None))
+			.map(|e| (e.handler)())
 	}
 }
 
@@ -164,25 +205,32 @@ impl ShortcutRegistry {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use std::sync::atomic::{AtomicUsize, Ordering};
+
+	fn parse(spec: &str) -> Shortcut {
+		Shortcut::parse(spec).unwrap()
+	}
 
 	#[test]
-	fn parses_and_dispatches_shortcuts() {
-		let hits = Arc::new(AtomicUsize::new(0));
-		let mut reg = ShortcutRegistry::new();
-		let h = Arc::clone(&hits);
-		assert!(reg.register_str("Ctrl+Shift+S", move || {
-			h.fetch_add(1, Ordering::SeqCst);
-		}));
+	fn parses_what_menus_show() {
+		for spec in ["Ctrl+Shift+S", "F5", "Ctrl++", "Alt+ArrowUp", "Delete"] {
+			assert_eq!(parse(spec).format(), spec);
+		}
+		assert_eq!(parse("ctrl + pgup").format(), "Ctrl+PageUp");
+		assert!(Shortcut::parse("Ctrl").is_none());
+		assert!(Shortcut::parse("").is_none());
+		assert!(Shortcut::parse("Strg+S").is_none());
+	}
 
-		let mods = Modifiers {
-			ctrl: true,
-			shift: true,
-			..Default::default()
-		};
-		let cb = reg.match_handler(mods, "s").expect("should match");
-		cb();
-		assert_eq!(hits.load(Ordering::SeqCst), 1);
-		assert!(reg.match_handler(Modifiers::default(), "s").is_none());
+	#[test]
+	fn shift_types_signs_but_changes_letters() {
+		assert!(parse("Ctrl++").matches(&parse("Ctrl+Shift++")));
+		assert!(!parse("Ctrl+S").matches(&parse("Ctrl+Shift+S")));
+		assert!(!parse("Ctrl+Shift+S").matches(&parse("Ctrl+S")));
+	}
+
+	#[test]
+	fn turkish_i() {
+		assert!(parse("Ctrl+I").matches(&parse("Ctrl+ı")));
+		assert!(parse("Ctrl+Shift+I").matches(&parse("Ctrl+Shift+İ")));
 	}
 }

@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+/// The text clipboard. A `system` clipboard falls back to text kept in the process where the platform has none.
+#[derive(Default)]
+pub struct Clipboard {
+	system: bool,
+	text: Option<String>,
+	#[cfg(not(target_os = "android"))]
+	handle: Option<arboard::Clipboard>,
+}
+
+impl Clipboard {
+	pub fn local() -> Self {
+		Self::default()
+	}
+
+	pub fn system() -> Self {
+		Self {
+			system: true,
+			..Self::default()
+		}
+	}
+
+	pub fn text(&mut self) -> Option<String> {
+		#[cfg(not(target_os = "android"))]
+		if let Some(handle) = self.handle() {
+			match handle.get_text() {
+				Ok(text) => return Some(text),
+				Err(arboard::Error::ContentNotAvailable) => return None,
+				Err(_) => {}
+			}
+		}
+		self.text.clone()
+	}
+
+	pub fn set_text(&mut self, text: impl Into<String>) {
+		let text = text.into();
+		#[cfg(not(target_os = "android"))]
+		if let Some(handle) = self.handle() {
+			let _ = handle.set_text(text.clone());
+		}
+		self.text = Some(text);
+	}
+
+	#[cfg(not(target_os = "android"))]
+	fn handle(&mut self) -> Option<&mut arboard::Clipboard> {
+		if self.system && self.handle.is_none() {
+			self.handle = arboard::Clipboard::new().ok();
+			self.system = self.handle.is_some();
+		}
+		self.handle.as_mut()
+	}
+}

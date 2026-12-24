@@ -23,6 +23,14 @@ pub struct BoxConstraints {
 }
 
 impl BoxConstraints {
+	/// Fixes the given sides, as far as the constraints allow.
+	pub fn tighten(self, width: Option<f32>, height: Option<f32>) -> Self {
+		let fix = |size: Option<f32>, min: f32, max: f32| size.map_or((min, max), |s| (s.clamp(min, max), s.clamp(min, max)));
+		let (min_width, max_width) = fix(width, self.min_width, self.max_width);
+		let (min_height, max_height) = fix(height, self.min_height, self.max_height);
+		Self::new(min_width, max_width, min_height, max_height)
+	}
+
 	pub fn new(min_width: f32, max_width: f32, min_height: f32, max_height: f32) -> Self {
 		Self {
 			min_width: min_width.max(0.0),

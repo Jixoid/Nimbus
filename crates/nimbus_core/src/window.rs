@@ -23,6 +23,7 @@ use crate::anim::{Animated, Easing, Interpolate};
 use crate::event::{ButtonState, Cursor, InputEvent, MouseButton};
 use crate::id::WindowHandle;
 use crate::task::{IntoTask, Task, TaskQueue};
+use crate::shortcut::Modifiers;
 use crate::tree::UiTree;
 
 
@@ -103,6 +104,8 @@ impl WindowBuilder {
 	}
 
 	pub fn build(self) -> Window {
+		let mut tree = UiTree::new();
+		tree.set_clipboard(nimbus_platform::Clipboard::system());
 		Window {
 			handle: WindowHandle::default(),
 			winit_id: None,
@@ -115,7 +118,7 @@ impl WindowBuilder {
 			shadow_margin: self.shadow_margin,
 			icon: self.icon,
 			app_id: self.app_id,
-			tree: UiTree::new(),
+			tree,
 			display: None,
 			canvas: None,
 			cmd_buffers: Vec::new(),
@@ -451,9 +454,7 @@ impl Window {
 	fn compute_csd_margin(style: WindowStyle, shadow_margin: f32, display: Option<&Display>) -> f32 {
 		#[cfg(target_os = "linux")]
 		{
-			if style == WindowStyle::Frameless
-				&& !display.is_some_and(|d| d.is_maximized() || d.is_fullscreen() || d.is_tiled())
-			{
+			if style == WindowStyle::Frameless && !display.is_some_and(|d| d.is_maximized() || d.is_fullscreen() || d.is_tiled()) {
 				shadow_margin
 			} else {
 				0.0
@@ -623,14 +624,25 @@ impl Window {
 				self.should_close = true;
 			}
 
+			WindowEvent::ModifiersChanged(modifiers) => {
+				let state = modifiers.state();
+				self.tree.modifiers = Modifiers {
+					ctrl: state.control_key(),
+					shift: state.shift_key(),
+					alt: state.alt_key(),
+					super_key: state.super_key(),
+				};
+			}
+
 			WindowEvent::Focused(focused) => {
+				if !*focused {
+					self.tree.modifiers = Modifiers::default();
+				}
 				if self.window_focused != *focused {
 					self.window_focused = *focused;
-					self.focus_anim.set_target(
-						if *focused { 1.0 } else { 0.0 },
-						Duration::from_millis(180),
-						Easing::EaseOut,
-					);
+					self
+						.focus_anim
+						.set_target(if *focused { 1.0 } else { 0.0 }, Duration::from_millis(180), Easing::EaseOut);
 					self.tree.needs_redraw = true;
 					redraw_needed = true;
 				}

@@ -12,8 +12,9 @@ Diğer diller: [en](README.md)
 - **Bildirimsel Arayüz (QDL):** Yerleşim, stil ve olay bağlamalarını tanımlamak için sade bir işaretleme dili.
 - **Dinamik Tema:** Açık ve koyu mod destekli Material 3 / Monet renk paletleri.
 - **Animasyon & Girdi:** Yay ve geçiş eğrisi animasyonları, esneyen overscroll ile dokunmatik kaydırma, sürükle-bırak ve işletim sistemi imleç desteği.
+- **Klavye & Metin:** Bütün metin ve sayı alanlarında seçim, pano, geri alma ve kelime kelime gezinme; Tab ile gezinme; liste, sekme ve menülerde ok tuşları; diyalogları kapatan Escape. Menü öğesinin `shortcut` değeri kendiliğinden çalışır; `UiTree::register_shortcut_str("Ctrl+K", |tree: &mut UiTree| ...)` başka kısayollar ekler, `register_shortcut_in` ise kısayolu pencerenin bir bölümüyle sınırlar.
 - **Bileşenler (`nimbus_ui`):**
-  - **Girdi & Kontroller:** `Button`, `Check`, `Radio`, `Switch`, `Slider`, `Interval`, `SpinBox`, `FloatSpinBox`, `Edit`, `ComboBox`, `DragSource`, `DropZone`.
+  - **Girdi & Kontroller:** `Button`, `Check`, `Radio`, `Switch`, `Slider`, `Interval`, `SpinBox`, `FloatSpinBox`, `Edit`, `TextArea`, `ComboBox`, `DragSource`, `DropZone`.
   - **Gezinme & Veri:** `Tabs`, `Choice`, `MenuBar`, `Popup`, `TreeView`, `Collapsible`.
   - **Geribildirim & Gösterim:** `Text`, `ProgressBar`, `MultiProgressBar`, `Spinner`, `Tooltip`, `Dialog`, `Toast`.
   - **Düzen & Konteynerler:** `HBox`, `VBox`, `Flow`, `Stack`, `Card`, `ScrollView`, `Spacer`, `Viewport`.
@@ -23,10 +24,11 @@ Diğer diller: [en](README.md)
 
 ## Demoyu Çalıştırma
 
-Masaüstü:
+Masaüstü, bütün bileşenler ve küçük bir not uygulaması:
 
 ```bash
 cargo run --example demo
+cargo run --example notes
 ```
 
 Android (Android SDK/NDK ve `cargo-ndk` gerektirir):
@@ -34,6 +36,12 @@ Android (Android SDK/NDK ve `cargo-ndk` gerektirir):
 ```bash
 cd examples/demo_android && ./build_apk.sh
 ```
+
+---
+
+## Geliştirme
+
+`cargo self-test` bütün çalışma alanında Clippy'yi ve testleri çalıştırır.
 
 ---
 

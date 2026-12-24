@@ -8,6 +8,7 @@
 
 
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 use nimbus_math::Rect;
 use nimbus_theme::Theme;
 use crate::ObjectID;
@@ -22,6 +23,7 @@ pub struct DrawCtx<'a> {
 	pub focused: bool,
 	pub(crate) redraw_requested: &'a Cell<bool>,
 	pub(crate) layout_requested: &'a Cell<bool>,
+	pub(crate) wake_at: &'a Cell<Option<Instant>>,
 }
 
 impl<'a> DrawCtx<'a> {
@@ -35,6 +37,14 @@ impl<'a> DrawCtx<'a> {
 		self.layout_requested.set(true);
 	}
 
+	/// Draws again after `delay`; the window sleeps until then.
+	pub fn request_redraw_after(&self, delay: Duration) {
+		let at = Instant::now() + delay;
+		if self.wake_at.get().is_none_or(|current| at < current) {
+			self.wake_at.set(Some(at));
+		}
+	}
+
 	#[inline]
 	pub fn with_bounds(&self, bounds: Rect<f32>) -> Self {
 		Self {
@@ -46,6 +56,7 @@ impl<'a> DrawCtx<'a> {
 			focused: self.focused,
 			redraw_requested: self.redraw_requested,
 			layout_requested: self.layout_requested,
+			wake_at: self.wake_at,
 		}
 	}
 }

@@ -7,11 +7,15 @@
 // Copyright Kadir Aydın
 
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use nimbus_math::Vec2;
+use nimbus_math::{Rect, Vec2};
+use nimbus_platform::Clipboard;
 use crate::dnd::{DragPayload, DropEffect};
 use crate::id::ObjectID;
+use crate::shortcut::Modifiers;
 use crate::property::PropertyValue;
 use crate::task::{IntoTask, TaskQueue};
 
@@ -140,6 +144,19 @@ pub enum InputEvent {
 	},
 }
 
+impl InputEvent {
+	/// A click, or the keys that press a focused button.
+	pub fn is_activation(&self) -> bool {
+		match self {
+			Self::Click { .. } => true,
+			Self::Key {
+				key_name, pressed: true, ..
+			} => matches!(key_name.as_str(), "Enter" | "Space" | " "),
+			_ => false,
+		}
+	}
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum EventResponse {
 	Ignored,
@@ -148,25 +165,62 @@ pub enum EventResponse {
 
 pub struct EventCtx<'a> {
 	pub(crate) node_id: ObjectID,
+	pub(crate) bounds: Rect<f32>,
 	pub(crate) redraw_requested: &'a mut bool,
 	pub(crate) layout_requested: &'a mut bool,
 	pub(crate) messages: Vec<Message>,
 	pub(crate) task_queue: TaskQueue,
 	pub(crate) pending_drag: Option<(Vec2<f32>, DragPayload)>,
 	pub(crate) drop_effect: Option<DropEffect>,
+	pub(crate) modifiers: Modifiers,
+	pub(crate) click_count: u32,
+	pub(crate) focus_visible: bool,
+	pub(crate) clipboard: Rc<RefCell<Clipboard>>,
 }
 
 impl<'a> EventCtx<'a> {
 	pub fn new(node_id: ObjectID, redraw_requested: &'a mut bool, layout_requested: &'a mut bool) -> Self {
 		Self {
 			node_id,
+			bounds: Rect::ZERO,
 			redraw_requested,
 			layout_requested,
 			messages: Vec::new(),
 			task_queue: TaskQueue::new(),
 			pending_drag: None,
 			drop_effect: None,
+			modifiers: Modifiers::default(),
+			click_count: 1,
+			focus_visible: false,
+			clipboard: Rc::default(),
 		}
+	}
+
+	/// Where the last layout put the widget.
+	pub fn bounds(&self) -> Rect<f32> {
+		self.bounds
+	}
+
+	pub fn modifiers(&self) -> Modifiers {
+		self.modifiers
+	}
+
+	/// 2 for the press and the click that end a double click, 3 for a triple click.
+	pub fn click_count(&self) -> u32 {
+		self.click_count
+	}
+
+	/// Whether the focus came from the keyboard.
+	pub fn focus_visible(&self) -> bool {
+		self.focus_visible
+	}
+
+	pub fn clipboard_text(&self) -> Option<String> {
+		self.clipboard.borrow_mut().text()
+	}
+
+	pub fn set_clipboard_text(&self, text: impl Into<String>) {
+		self.clipboard.borrow_mut().set_text(text);
 	}
 
 	pub fn begin_drag(&mut self, origin: Vec2<f32>, payload: DragPayload) {

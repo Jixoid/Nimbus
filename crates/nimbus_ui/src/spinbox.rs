@@ -11,11 +11,13 @@ use std::cell::Cell;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
 use nimbus_theme::MonetRole;
+
+use crate::text_editor::{LineStyle, TextEdit, TextEditor};
 
 
 const STEPPER_WIDTH: f32 = 28.0;
@@ -92,76 +94,15 @@ fn hit_stepper(box_bounds: Rect<f32>, pos: Vec2<f32>) -> StepperPart {
 	}
 }
 
-fn prev_char_boundary(s: &str, pos: usize) -> usize {
-	if pos == 0 {
-		return 0;
-	}
-	let mut p = pos.min(s.len()) - 1;
-	while p > 0 && !s.is_char_boundary(p) {
-		p -= 1;
-	}
-	p
-}
-
-fn next_char_boundary(s: &str, pos: usize) -> usize {
-	if pos >= s.len() {
-		return s.len();
-	}
-	let mut p = pos + 1;
-	while p < s.len() && !s.is_char_boundary(p) {
-		p += 1;
-	}
-	p
-}
-
-fn ensure_char_boundary(s: &str, pos: usize) -> usize {
-	let mut p = pos.min(s.len());
-	while p > 0 && !s.is_char_boundary(p) {
-		p -= 1;
-	}
-	p
-}
-
-fn char_index_at_x(text: &str, font_size: f32, target_x: f32) -> usize {
-	if target_x <= 0.0 || text.is_empty() {
-		return 0;
-	}
-	let fface = FontManager::default_font();
-	let mut last_w = 0.0;
-	let mut last_idx = 0;
-	for (idx, _) in text.char_indices() {
-		if idx == 0 {
-			continue;
-		}
-		let (w, _) = fface.measure_text(&text[..idx], font_size);
-		if target_x <= w {
-			let mid = last_w + (w - last_w) * 0.5;
-			return if target_x < mid { last_idx } else { idx };
-		}
-		last_w = w;
-		last_idx = idx;
-	}
-	let (total_w, _) = fface.measure_text(text, font_size);
-	if target_x <= total_w {
-		let mid = last_w + (total_w - last_w) * 0.5;
-		if target_x < mid { last_idx } else { text.len() }
-	} else {
-		text.len()
-	}
-}
-
 #[allow(clippy::too_many_arguments)]
 fn draw_spinbox_chrome(
 	ctx: &DrawCtx,
 	canvas: &mut Canvas2D,
 	title: &str,
 	display_text: &str,
-	editing: bool,
-	cursor_pos: usize,
-	selection_start: Option<usize>,
+	editor: Option<&TextEditor>,
 	scroll_x: &Cell<f32>,
-	font: Option<FontId>,
-	font_size: f32,
+	style: LineStyle,
 	corner_radius: Option<f32>,
 	hovered_part: StepperPart,
 	pressed_part: StepperPart,
@@ -217,7 +158,7 @@ fn draw_spinbox_chrome(
 		let notch_rect = Rect::new(box_bounds.x() + 10.0, box_bounds.y() - 1.0, title_w + 8.0, 3.0);
 		canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
 
-		let title_font = match font {
+		let title_font = match style.font {
 			Some(id) => Font::with_id(id, fface, 12.0),
 			None => Font::new(fface, 12.0),
 		};
@@ -239,66 +180,23 @@ fn draw_spinbox_chrome(
 	let text_area_w = (divider_x - box_bounds.x() - TEXT_PADDING * 2.0).max(0.0);
 	let view_clip = Rect::new(box_bounds.x() + TEXT_PADDING, box_bounds.y(), text_area_w, box_bounds.height());
 
-	let cursor_idx = ensure_char_boundary(display_text, cursor_pos);
-	let (cursor_offset, _) = canvas.measure_text(&display_text[..cursor_idx], font_size);
-	let (total_w, text_h) = canvas.measure_text(display_text, font_size);
-
-	let mut scroll = scroll_x.get();
-	if editing {
-		if cursor_offset < scroll {
-			scroll = cursor_offset;
-		} else if cursor_offset > scroll + text_area_w {
-			scroll = cursor_offset - text_area_w;
-		}
-	} else {
-		scroll = 0.0;
-	}
-	if total_w <= text_area_w {
-		scroll = 0.0;
-	}
-	scroll_x.set(scroll);
-
-	canvas.push_clip(view_clip);
-
-	let draw_x = box_bounds.x() + TEXT_PADDING - scroll;
-	let text_y = box_bounds.y() + (box_bounds.height() - text_h) * 0.5;
-
-	if editing && let Some(sel_start) = selection_start {
-		let sel_start = ensure_char_boundary(display_text, sel_start);
-		if sel_start != cursor_idx {
-			let start_pos = sel_start.min(cursor_idx);
-			let end_pos = sel_start.max(cursor_idx);
-			let (sel_start_x, _) = canvas.measure_text(&display_text[..start_pos], font_size);
-			let (sel_end_x, _) = canvas.measure_text(&display_text[..end_pos], font_size);
-			let sel_rect = Rect::new(
-				draw_x + sel_start_x,
-				box_bounds.y() + 6.0,
-				sel_end_x - sel_start_x,
-				(box_bounds.height() - 12.0).max(0.0),
-			);
-			canvas.draw(RectShape::new(sel_rect, monet[MonetRole::PrimaryContainer]).radius(2.0));
+	match editor {
+		Some(editor) => editor.draw_line(ctx, canvas, view_clip, &style, scroll_x),
+		None => {
+			scroll_x.set(0.0);
+			let (_, height) = canvas.measure_text(display_text, style.font_size);
+			let position = Vec2::new(view_clip.x(), view_clip.center().y - height * 0.5);
+			canvas.push_clip(view_clip);
+			canvas.draw(TextShape::new(
+				display_text,
+				style.font(),
+				style.font_size,
+				position,
+				monet[MonetRole::OnSurface],
+			));
+			canvas.pop_clip();
 		}
 	}
-
-	let text_font = match font {
-		Some(id) => Font::with_id(id, fface, font_size),
-		None => Font::new(fface, font_size),
-	};
-	canvas.draw(TextShape::new(
-		display_text,
-		text_font,
-		font_size,
-		Vec2::new(draw_x, text_y),
-		monet[MonetRole::OnSurface],
-	));
-
-	if ctx.focused && editing {
-		let cursor_x = draw_x + cursor_offset;
-		let cursor_rect = Rect::new(cursor_x, box_bounds.y() + 8.0, 1.5, (box_bounds.height() - 16.0).max(0.0));
-		canvas.draw(RectShape::new(cursor_rect, monet[MonetRole::Primary]));
-	}
-
-	canvas.pop_clip();
 }
 
 
@@ -318,9 +216,7 @@ pub struct SpinBox {
 	pub on_changed: Option<MethodCallback>,
 	pub on_submit: Option<MethodCallback>,
 
-	buffer: String,
-	cursor_pos: usize,
-	selection_start: Option<usize>,
+	editor: TextEditor,
 	scroll_x: Cell<f32>,
 	last_bounds: Cell<Rect<f32>>,
 	hovered_part: StepperPart,
@@ -334,6 +230,8 @@ pub struct SpinBox {
 	focused: bool,
 	editing: bool,
 	dirty: bool,
+	/// The value that Escape goes back to.
+	value_before: i64,
 }
 
 impl Default for SpinBox {
@@ -351,9 +249,7 @@ impl Default for SpinBox {
 			corner_radius: None,
 			on_changed: None,
 			on_submit: None,
-			buffer: "0".to_string(),
-			cursor_pos: 1,
-			selection_start: None,
+			editor: TextEditor::default(),
 			scroll_x: Cell::new(0.0),
 			last_bounds: Cell::new(Rect::ZERO),
 			hovered_part: StepperPart::None,
@@ -367,6 +263,7 @@ impl Default for SpinBox {
 			focused: false,
 			editing: false,
 			dirty: false,
+			value_before: 0,
 		}
 	}
 }
@@ -385,35 +282,53 @@ impl SpinBox {
 	pub fn set_value(&mut self, value: i64) {
 		let clamped = value.clamp(self.min, self.max);
 		self.value = clamped;
-		self.buffer = clamped.to_string();
-		self.cursor_pos = self.buffer.len();
-		self.selection_start = None;
+		self.show_value();
 		self.dirty = false;
 	}
 
 	fn display_text(&self) -> String {
 		if self.focused && self.editing {
-			self.buffer.clone()
+			self.editor.text().to_string()
 		} else {
 			format!("{}{}{}", self.prefix, self.value, self.suffix)
 		}
 	}
 
-	fn delete_selection(&mut self) -> bool {
-		if let Some(start) = self.selection_start {
-			let cursor = ensure_char_boundary(&self.buffer, self.cursor_pos);
-			let start = ensure_char_boundary(&self.buffer, start);
-			if start != cursor {
-				let min = start.min(cursor);
-				let max = start.max(cursor);
-				self.buffer.drain(min..max);
-				self.cursor_pos = min;
-				self.selection_start = None;
-				return true;
+	fn style(&self) -> LineStyle {
+		LineStyle {
+			font: self.font,
+			font_size: self.font_size,
+			mask: None,
+		}
+	}
+
+	fn position_at(&self, x: f32) -> usize {
+		let bounds = box_bounds_for(self.last_bounds.get(), !self.title.is_empty());
+		let area = Rect::new(bounds.x() + TEXT_PADDING, bounds.y(), bounds.width(), bounds.height());
+		self.editor.position_at(x, area, &self.style(), self.scroll_x.get())
+	}
+
+	fn show_value(&mut self) {
+		self.editor = TextEditor::new(self.value.to_string());
+	}
+
+	fn begin_edit(&mut self) {
+		self.editing = true;
+		self.value_before = self.value;
+		self.show_value();
+		self.editor.select_all();
+	}
+
+	fn cancel_edit(&mut self) {
+		self.editing = false;
+		self.dirty = false;
+		if self.value != self.value_before {
+			self.value = self.value_before;
+			if let Some(cb) = &mut self.on_changed {
+				cb.call1(self.value);
 			}
 		}
-		self.selection_start = None;
-		false
+		self.show_value();
 	}
 
 	fn apply_step(&mut self, delta_steps: i64) -> bool {
@@ -424,9 +339,7 @@ impl SpinBox {
 			.clamp(self.min, self.max);
 		if next != self.value {
 			self.value = next;
-			self.buffer = next.to_string();
-			self.cursor_pos = self.buffer.len();
-			self.selection_start = None;
+			self.show_value();
 			self.dirty = true;
 			if let Some(cb) = &mut self.on_changed {
 				cb.call1(self.value);
@@ -438,21 +351,17 @@ impl SpinBox {
 	}
 
 	fn commit_buffer(&mut self, fire_submit: bool) {
-		let trimmed = self.buffer.trim();
+		let trimmed = self.editor.text().trim();
 		if let Ok(parsed) = trimmed.parse::<i64>() {
 			let clamped = parsed.clamp(self.min, self.max);
 			let changed = clamped != self.value;
 			self.value = clamped;
-			self.buffer = clamped.to_string();
-			self.cursor_pos = self.buffer.len();
-			self.selection_start = None;
+			self.show_value();
 			if changed && let Some(cb) = &mut self.on_changed {
 				cb.call1(self.value);
 			}
 		} else {
-			self.buffer = self.value.to_string();
-			self.cursor_pos = self.buffer.len();
-			self.selection_start = None;
+			self.show_value();
 		}
 
 		if fire_submit {
@@ -464,7 +373,7 @@ impl SpinBox {
 	}
 
 	fn sync_live_parse(&mut self) {
-		if let Ok(parsed) = self.buffer.trim().parse::<i64>() {
+		if let Ok(parsed) = self.editor.text().trim().parse::<i64>() {
 			let clamped = parsed.clamp(self.min, self.max);
 			if clamped != self.value {
 				self.value = clamped;
@@ -489,12 +398,9 @@ impl Widget for SpinBox {
 			canvas,
 			&self.title,
 			&display,
-			ctx.focused && self.editing,
-			self.cursor_pos,
-			self.selection_start,
+			(ctx.focused && self.editing).then_some(&self.editor),
 			&self.scroll_x,
-			self.font,
-			self.font_size,
+			self.style(),
 			self.corner_radius,
 			self.hovered_part,
 			self.pressed_part,
@@ -505,17 +411,21 @@ impl Widget for SpinBox {
 		!self.editing && self.scrub_candidate && delta.x.abs() > delta.y.abs()
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		let bounds = self.last_bounds.get();
+		let bounds = ctx.bounds();
+		self.last_bounds.set(bounds);
 		let box_bounds = box_bounds_for(bounds, !self.title.is_empty());
 
 		match event {
 			InputEvent::FocusGained => {
 				self.focused = true;
-				self.editing = false;
-				self.buffer = self.value.to_string();
-				self.cursor_pos = self.buffer.len();
-				self.selection_start = None;
+				if ctx.focus_visible() {
+					self.begin_edit();
+				}
 				ctx.request_redraw();
 				EventResponse::Handled
 			}
@@ -527,7 +437,6 @@ impl Widget for SpinBox {
 				self.scrub_candidate = false;
 				self.scrub_active = false;
 				self.pressed_part = StepperPart::None;
-				self.selection_start = None;
 				let should_submit = self.dirty;
 				self.commit_buffer(should_submit);
 				ctx.request_redraw();
@@ -576,8 +485,7 @@ impl Widget for SpinBox {
 								.clamp(self.min, self.max);
 							if next != self.value {
 								self.value = next;
-								self.buffer = next.to_string();
-								self.cursor_pos = self.buffer.len();
+								self.show_value();
 								self.dirty = true;
 								if let Some(cb) = &mut self.on_changed {
 									cb.call1(self.value);
@@ -591,8 +499,7 @@ impl Widget for SpinBox {
 					}
 				}
 				if self.is_dragging_text {
-					let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
-					self.cursor_pos = char_index_at_x(&self.buffer, self.font_size, local_x);
+					self.editor.move_to(self.position_at(position.x), true);
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
@@ -626,11 +533,9 @@ impl Widget for SpinBox {
 								self.scrub_last_x = position.x;
 								self.scrub_accum = 0.0;
 							} else {
-								self.is_dragging_text = true;
-								let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
-								let idx = char_index_at_x(&self.buffer, self.font_size, local_x);
-								self.cursor_pos = idx;
-								self.selection_start = Some(idx);
+								self.is_dragging_text = ctx.click_count() == 1;
+								let position = self.position_at(position.x);
+								self.editor.press(position, ctx.click_count(), ctx.modifiers().shift);
 							}
 							ctx.request_redraw();
 							EventResponse::Handled
@@ -665,19 +570,12 @@ impl Widget for SpinBox {
 							}
 						} else {
 							// Plain click without horizontal drag enters text-editing mode
-							self.editing = true;
-							self.buffer = self.value.to_string();
-							let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
-							self.cursor_pos = char_index_at_x(&self.buffer, self.font_size, local_x);
-							self.selection_start = None;
+							self.begin_edit();
 						}
 						handled = true;
 					}
 					if self.is_dragging_text {
 						self.is_dragging_text = false;
-						if self.selection_start == Some(self.cursor_pos) {
-							self.selection_start = None;
-						}
 						handled = true;
 					}
 					if handled {
@@ -698,117 +596,51 @@ impl Widget for SpinBox {
 				EventResponse::Handled
 			}
 
-			InputEvent::Key { key_name, text, pressed } => {
-				if !pressed {
-					return EventResponse::Ignored;
-				}
-				self.editing = true;
+			InputEvent::Key {
+				key_name,
+				text,
+				pressed: true,
+			} => {
 				match key_name.as_str() {
-					"ArrowUp" => {
-						self.apply_step(1);
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"ArrowDown" => {
-						self.apply_step(-1);
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"ArrowLeft" => {
-						self.cursor_pos = prev_char_boundary(&self.buffer, self.cursor_pos);
-						self.selection_start = None;
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"ArrowRight" => {
-						self.cursor_pos = next_char_boundary(&self.buffer, self.cursor_pos);
-						self.selection_start = None;
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"Home" => {
-						self.cursor_pos = 0;
-						self.selection_start = None;
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"End" => {
-						self.cursor_pos = self.buffer.len();
-						self.selection_start = None;
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"Backspace" => {
-						let mut changed = self.delete_selection();
-						if !changed && self.cursor_pos > 0 {
-							let prev = prev_char_boundary(&self.buffer, self.cursor_pos);
-							self.buffer.drain(prev..self.cursor_pos);
-							self.cursor_pos = prev;
-							changed = true;
+					"ArrowUp" | "ArrowDown" => {
+						self.apply_step(if key_name == "ArrowUp" { 1 } else { -1 });
+						if self.editing {
+							self.editor.select_all();
 						}
-						if changed {
-							self.dirty = true;
-							self.sync_live_parse();
-						}
-						ctx.request_redraw();
-						EventResponse::Handled
 					}
-					"Delete" => {
-						let mut changed = self.delete_selection();
-						if !changed && self.cursor_pos < self.buffer.len() {
-							let next = next_char_boundary(&self.buffer, self.cursor_pos);
-							self.buffer.drain(self.cursor_pos..next);
-							changed = true;
-						}
-						if changed {
-							self.dirty = true;
-							self.sync_live_parse();
-						}
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"Enter" => {
+					"Enter" if self.editing => {
 						self.commit_buffer(true);
-						ctx.request_redraw();
-						EventResponse::Handled
+						self.begin_edit();
 					}
+					"Enter" => self.begin_edit(),
+					"Escape" if self.editing => self.cancel_edit(),
 					_ => {
-						if let Some(txt) = text {
-							let allow_minus = self.min < 0;
-							let mut inserted = false;
-							for ch in txt.chars() {
-								if ch.is_ascii_digit() {
-									self.delete_selection();
-									self.cursor_pos = ensure_char_boundary(&self.buffer, self.cursor_pos);
-									self.buffer.insert(self.cursor_pos, ch);
-									self.cursor_pos += ch.len_utf8();
-									inserted = true;
-								} else if ch == '-' && allow_minus {
-									self.delete_selection();
-									if self.cursor_pos == 0 && !self.buffer.starts_with('-') {
-										self.buffer.insert(0, '-');
-										self.cursor_pos = 1;
-										inserted = true;
-									}
-								}
-							}
-							if inserted {
-								self.dirty = true;
-								self.sync_live_parse();
-								ctx.request_redraw();
-								return EventResponse::Handled;
-							}
+						if !self.editing {
+							self.show_value();
+							self.editor.select_all();
 						}
-						EventResponse::Ignored
+						let min = self.min;
+						let accept = |before: &str, c: char| c.is_ascii_digit() || (c == '-' && min < 0 && before.is_empty());
+						let edit = self.editor.handle_key(ctx, key_name, text.as_deref(), accept);
+						if edit == TextEdit::Ignored {
+							return EventResponse::Ignored;
+						}
+						if !self.editing {
+							self.editing = true;
+							self.value_before = self.value;
+						}
+						if edit == TextEdit::Changed {
+							self.dirty = true;
+							self.sync_live_parse();
+						}
 					}
 				}
+				ctx.request_redraw();
+				EventResponse::Handled
 			}
 
 			InputEvent::ImeSetSelection { start_utf16, end_utf16 } if self.editing => {
-				let start = utf16_to_utf8_offset(&self.buffer, *start_utf16);
-				let end = utf16_to_utf8_offset(&self.buffer, *end_utf16);
-				self.cursor_pos = end;
-				self.selection_start = if start != end { Some(start) } else { None };
+				self.editor.set_ime_selection(*start_utf16, *end_utf16);
 				ctx.request_redraw();
 				EventResponse::Handled
 			}
@@ -877,14 +709,7 @@ impl Widget for SpinBox {
 		if !self.editing {
 			return None;
 		}
-		let end = utf8_to_utf16_offset(&self.buffer, self.cursor_pos);
-		let start = self.selection_start.map(|s| utf8_to_utf16_offset(&self.buffer, s)).unwrap_or(end);
-		Some(ImeState {
-			input_type: ImeInputType::Integer,
-			text: self.buffer.clone(),
-			sel_start: start,
-			sel_end: end,
-		})
+		Some(self.editor.ime_state(ImeInputType::Integer))
 	}
 }
 
@@ -1003,9 +828,7 @@ pub struct FloatSpinBox {
 	pub on_changed: Option<MethodCallback>,
 	pub on_submit: Option<MethodCallback>,
 
-	buffer: String,
-	cursor_pos: usize,
-	selection_start: Option<usize>,
+	editor: TextEditor,
 	scroll_x: Cell<f32>,
 	last_bounds: Cell<Rect<f32>>,
 	hovered_part: StepperPart,
@@ -1019,6 +842,8 @@ pub struct FloatSpinBox {
 	focused: bool,
 	editing: bool,
 	dirty: bool,
+	/// The value that Escape goes back to.
+	value_before: f64,
 }
 
 impl Default for FloatSpinBox {
@@ -1037,9 +862,7 @@ impl Default for FloatSpinBox {
 			corner_radius: None,
 			on_changed: None,
 			on_submit: None,
-			buffer: "0.00".to_string(),
-			cursor_pos: 4,
-			selection_start: None,
+			editor: TextEditor::default(),
 			scroll_x: Cell::new(0.0),
 			last_bounds: Cell::new(Rect::ZERO),
 			hovered_part: StepperPart::None,
@@ -1053,6 +876,7 @@ impl Default for FloatSpinBox {
 			focused: false,
 			editing: false,
 			dirty: false,
+			value_before: 0.0,
 		}
 	}
 }
@@ -1085,35 +909,53 @@ impl FloatSpinBox {
 			0.0f64.clamp(self.min, self.max)
 		};
 		self.value = clamped;
-		self.buffer = self.format_value(clamped);
-		self.cursor_pos = self.buffer.len();
-		self.selection_start = None;
+		self.show_value();
 		self.dirty = false;
 	}
 
 	fn display_text(&self) -> String {
 		if self.focused && self.editing {
-			self.buffer.clone()
+			self.editor.text().to_string()
 		} else {
 			format!("{}{}{}", self.prefix, self.format_value(self.value), self.suffix)
 		}
 	}
 
-	fn delete_selection(&mut self) -> bool {
-		if let Some(start) = self.selection_start {
-			let cursor = ensure_char_boundary(&self.buffer, self.cursor_pos);
-			let start = ensure_char_boundary(&self.buffer, start);
-			if start != cursor {
-				let min = start.min(cursor);
-				let max = start.max(cursor);
-				self.buffer.drain(min..max);
-				self.cursor_pos = min;
-				self.selection_start = None;
-				return true;
+	fn style(&self) -> LineStyle {
+		LineStyle {
+			font: self.font,
+			font_size: self.font_size,
+			mask: None,
+		}
+	}
+
+	fn position_at(&self, x: f32) -> usize {
+		let bounds = box_bounds_for(self.last_bounds.get(), !self.title.is_empty());
+		let area = Rect::new(bounds.x() + TEXT_PADDING, bounds.y(), bounds.width(), bounds.height());
+		self.editor.position_at(x, area, &self.style(), self.scroll_x.get())
+	}
+
+	fn show_value(&mut self) {
+		self.editor = TextEditor::new(self.format_value(self.value));
+	}
+
+	fn begin_edit(&mut self) {
+		self.editing = true;
+		self.value_before = self.value;
+		self.show_value();
+		self.editor.select_all();
+	}
+
+	fn cancel_edit(&mut self) {
+		self.editing = false;
+		self.dirty = false;
+		if self.value != self.value_before {
+			self.value = self.value_before;
+			if let Some(cb) = &mut self.on_changed {
+				cb.call1(self.value);
 			}
 		}
-		self.selection_start = None;
-		false
+		self.show_value();
 	}
 
 	fn apply_step(&mut self, delta_steps: f64) -> bool {
@@ -1121,9 +963,7 @@ impl FloatSpinBox {
 		let next = self.round_to_decimals((self.value + step * delta_steps).clamp(self.min, self.max));
 		if (next - self.value).abs() > f64::EPSILON {
 			self.value = next;
-			self.buffer = self.format_value(next);
-			self.cursor_pos = self.buffer.len();
-			self.selection_start = None;
+			self.show_value();
 			self.dirty = true;
 			if let Some(cb) = &mut self.on_changed {
 				cb.call1(self.value);
@@ -1135,23 +975,19 @@ impl FloatSpinBox {
 	}
 
 	fn commit_buffer(&mut self, fire_submit: bool) {
-		let normalized = self.buffer.trim().replace(',', ".");
+		let normalized = self.editor.text().trim().replace(',', ".");
 		if let Ok(parsed) = normalized.parse::<f64>()
 			&& parsed.is_finite()
 		{
 			let clamped = self.round_to_decimals(parsed.clamp(self.min, self.max));
 			let changed = (clamped - self.value).abs() > f64::EPSILON;
 			self.value = clamped;
-			self.buffer = self.format_value(clamped);
-			self.cursor_pos = self.buffer.len();
-			self.selection_start = None;
+			self.show_value();
 			if changed && let Some(cb) = &mut self.on_changed {
 				cb.call1(self.value);
 			}
 		} else {
-			self.buffer = self.format_value(self.value);
-			self.cursor_pos = self.buffer.len();
-			self.selection_start = None;
+			self.show_value();
 		}
 
 		if fire_submit {
@@ -1163,7 +999,7 @@ impl FloatSpinBox {
 	}
 
 	fn sync_live_parse(&mut self) {
-		let normalized = self.buffer.trim().replace(',', ".");
+		let normalized = self.editor.text().trim().replace(',', ".");
 		if let Ok(parsed) = normalized.parse::<f64>()
 			&& parsed.is_finite()
 		{
@@ -1191,12 +1027,9 @@ impl Widget for FloatSpinBox {
 			canvas,
 			&self.title,
 			&display,
-			ctx.focused && self.editing,
-			self.cursor_pos,
-			self.selection_start,
+			(ctx.focused && self.editing).then_some(&self.editor),
 			&self.scroll_x,
-			self.font,
-			self.font_size,
+			self.style(),
 			self.corner_radius,
 			self.hovered_part,
 			self.pressed_part,
@@ -1207,17 +1040,21 @@ impl Widget for FloatSpinBox {
 		!self.editing && self.scrub_candidate && delta.x.abs() > delta.y.abs()
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		let bounds = self.last_bounds.get();
+		let bounds = ctx.bounds();
+		self.last_bounds.set(bounds);
 		let box_bounds = box_bounds_for(bounds, !self.title.is_empty());
 
 		match event {
 			InputEvent::FocusGained => {
 				self.focused = true;
-				self.editing = false;
-				self.buffer = self.format_value(self.value);
-				self.cursor_pos = self.buffer.len();
-				self.selection_start = None;
+				if ctx.focus_visible() {
+					self.begin_edit();
+				}
 				ctx.request_redraw();
 				EventResponse::Handled
 			}
@@ -1229,7 +1066,6 @@ impl Widget for FloatSpinBox {
 				self.scrub_candidate = false;
 				self.scrub_active = false;
 				self.pressed_part = StepperPart::None;
-				self.selection_start = None;
 				let should_submit = self.dirty;
 				self.commit_buffer(should_submit);
 				ctx.request_redraw();
@@ -1275,8 +1111,7 @@ impl Widget for FloatSpinBox {
 							let next = self.round_to_decimals((self.value + step * whole_steps).clamp(self.min, self.max));
 							if (next - self.value).abs() > f64::EPSILON {
 								self.value = next;
-								self.buffer = self.format_value(next);
-								self.cursor_pos = self.buffer.len();
+								self.show_value();
 								self.dirty = true;
 								if let Some(cb) = &mut self.on_changed {
 									cb.call1(self.value);
@@ -1290,8 +1125,7 @@ impl Widget for FloatSpinBox {
 					}
 				}
 				if self.is_dragging_text {
-					let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
-					self.cursor_pos = char_index_at_x(&self.buffer, self.font_size, local_x);
+					self.editor.move_to(self.position_at(position.x), true);
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
@@ -1325,11 +1159,9 @@ impl Widget for FloatSpinBox {
 								self.scrub_last_x = position.x;
 								self.scrub_accum = 0.0;
 							} else {
-								self.is_dragging_text = true;
-								let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
-								let idx = char_index_at_x(&self.buffer, self.font_size, local_x);
-								self.cursor_pos = idx;
-								self.selection_start = Some(idx);
+								self.is_dragging_text = ctx.click_count() == 1;
+								let position = self.position_at(position.x);
+								self.editor.press(position, ctx.click_count(), ctx.modifiers().shift);
 							}
 							ctx.request_redraw();
 							EventResponse::Handled
@@ -1364,19 +1196,12 @@ impl Widget for FloatSpinBox {
 							}
 						} else {
 							// Plain click without horizontal drag enters text-editing mode
-							self.editing = true;
-							self.buffer = self.format_value(self.value);
-							let local_x = position.x - box_bounds.x() - TEXT_PADDING + self.scroll_x.get();
-							self.cursor_pos = char_index_at_x(&self.buffer, self.font_size, local_x);
-							self.selection_start = None;
+							self.begin_edit();
 						}
 						handled = true;
 					}
 					if self.is_dragging_text {
 						self.is_dragging_text = false;
-						if self.selection_start == Some(self.cursor_pos) {
-							self.selection_start = None;
-						}
 						handled = true;
 					}
 					if handled {
@@ -1397,125 +1222,56 @@ impl Widget for FloatSpinBox {
 				EventResponse::Handled
 			}
 
-			InputEvent::Key { key_name, text, pressed } => {
-				if !pressed {
-					return EventResponse::Ignored;
-				}
-				self.editing = true;
+			InputEvent::Key {
+				key_name,
+				text,
+				pressed: true,
+			} => {
 				match key_name.as_str() {
-					"ArrowUp" => {
-						self.apply_step(1.0);
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"ArrowDown" => {
-						self.apply_step(-1.0);
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"ArrowLeft" => {
-						self.cursor_pos = prev_char_boundary(&self.buffer, self.cursor_pos);
-						self.selection_start = None;
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"ArrowRight" => {
-						self.cursor_pos = next_char_boundary(&self.buffer, self.cursor_pos);
-						self.selection_start = None;
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"Home" => {
-						self.cursor_pos = 0;
-						self.selection_start = None;
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"End" => {
-						self.cursor_pos = self.buffer.len();
-						self.selection_start = None;
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"Backspace" => {
-						let mut changed = self.delete_selection();
-						if !changed && self.cursor_pos > 0 {
-							let prev = prev_char_boundary(&self.buffer, self.cursor_pos);
-							self.buffer.drain(prev..self.cursor_pos);
-							self.cursor_pos = prev;
-							changed = true;
+					"ArrowUp" | "ArrowDown" => {
+						self.apply_step(if key_name == "ArrowUp" { 1.0 } else { -1.0 });
+						if self.editing {
+							self.editor.select_all();
 						}
-						if changed {
-							self.dirty = true;
-							self.sync_live_parse();
-						}
-						ctx.request_redraw();
-						EventResponse::Handled
 					}
-					"Delete" => {
-						let mut changed = self.delete_selection();
-						if !changed && self.cursor_pos < self.buffer.len() {
-							let next = next_char_boundary(&self.buffer, self.cursor_pos);
-							self.buffer.drain(self.cursor_pos..next);
-							changed = true;
-						}
-						if changed {
-							self.dirty = true;
-							self.sync_live_parse();
-						}
-						ctx.request_redraw();
-						EventResponse::Handled
-					}
-					"Enter" => {
+					"Enter" if self.editing => {
 						self.commit_buffer(true);
-						ctx.request_redraw();
-						EventResponse::Handled
+						self.begin_edit();
 					}
+					"Enter" => self.begin_edit(),
+					"Escape" if self.editing => self.cancel_edit(),
 					_ => {
-						if let Some(txt) = text {
-							let allow_minus = self.min < 0.0;
-							let mut inserted = false;
-							for ch in txt.chars() {
-								if ch.is_ascii_digit() {
-									self.delete_selection();
-									self.cursor_pos = ensure_char_boundary(&self.buffer, self.cursor_pos);
-									self.buffer.insert(self.cursor_pos, ch);
-									self.cursor_pos += ch.len_utf8();
-									inserted = true;
-								} else if (ch == '.' || ch == ',') && self.decimals > 0 {
-									self.delete_selection();
-									if !self.buffer.contains('.') {
-										self.cursor_pos = ensure_char_boundary(&self.buffer, self.cursor_pos);
-										self.buffer.insert(self.cursor_pos, '.');
-										self.cursor_pos += 1;
-										inserted = true;
-									}
-								} else if ch == '-' && allow_minus {
-									self.delete_selection();
-									if self.cursor_pos == 0 && !self.buffer.starts_with('-') {
-										self.buffer.insert(0, '-');
-										self.cursor_pos = 1;
-										inserted = true;
-									}
-								}
-							}
-							if inserted {
-								self.dirty = true;
-								self.sync_live_parse();
-								ctx.request_redraw();
-								return EventResponse::Handled;
-							}
+						if !self.editing {
+							self.show_value();
+							self.editor.select_all();
 						}
-						EventResponse::Ignored
+						let min = self.min;
+						let decimals = self.decimals;
+						let accept = |before: &str, c: char| {
+							c.is_ascii_digit()
+								|| (c == '-' && min < 0.0 && before.is_empty())
+								|| (matches!(c, '.' | ',') && decimals > 0 && !before.contains(['.', ',']))
+						};
+						let edit = self.editor.handle_key(ctx, key_name, text.as_deref(), accept);
+						if edit == TextEdit::Ignored {
+							return EventResponse::Ignored;
+						}
+						if !self.editing {
+							self.editing = true;
+							self.value_before = self.value;
+						}
+						if edit == TextEdit::Changed {
+							self.dirty = true;
+							self.sync_live_parse();
+						}
 					}
 				}
+				ctx.request_redraw();
+				EventResponse::Handled
 			}
 
 			InputEvent::ImeSetSelection { start_utf16, end_utf16 } if self.editing => {
-				let start = utf16_to_utf8_offset(&self.buffer, *start_utf16);
-				let end = utf16_to_utf8_offset(&self.buffer, *end_utf16);
-				self.cursor_pos = end;
-				self.selection_start = if start != end { Some(start) } else { None };
+				self.editor.set_ime_selection(*start_utf16, *end_utf16);
 				ctx.request_redraw();
 				EventResponse::Handled
 			}
@@ -1593,14 +1349,7 @@ impl Widget for FloatSpinBox {
 		if !self.editing {
 			return None;
 		}
-		let end = utf8_to_utf16_offset(&self.buffer, self.cursor_pos);
-		let start = self.selection_start.map(|s| utf8_to_utf16_offset(&self.buffer, s)).unwrap_or(end);
-		Some(ImeState {
-			input_type: ImeInputType::Decimal,
-			text: self.buffer.clone(),
-			sel_start: start,
-			sel_end: end,
-		})
+		Some(self.editor.ime_state(ImeInputType::Decimal))
 	}
 }
 

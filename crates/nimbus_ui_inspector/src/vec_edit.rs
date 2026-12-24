@@ -12,11 +12,12 @@ use std::time::Instant;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget, utf16_to_utf8_offset, utf8_to_utf16_offset,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2, Vec3, Vec4};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
 use nimbus_theme::MonetRole;
+use nimbus_ui::{LineStyle, TextEdit, TextEditor};
 
 
 pub(crate) const AXIS_COLORS: [Color; 4] = [
@@ -55,9 +56,8 @@ pub struct VecEdit<const N: usize> {
 
 	hovered_axis: Option<usize>,
 	editing_axis: Option<usize>,
-	edit_buffer: String,
-	cursor: usize,
-	selection_anchor: Option<usize>,
+	editor: TextEditor,
+	scroll_x: Cell<f32>,
 	scrub: Option<ScrubState>,
 	last_click: Option<(Instant, usize)>,
 	last_bounds: Cell<Rect<f32>>,
@@ -80,9 +80,8 @@ impl<const N: usize> Default for VecEdit<N> {
 			on_changed: None,
 			hovered_axis: None,
 			editing_axis: None,
-			edit_buffer: String::new(),
-			cursor: 0,
-			selection_anchor: None,
+			editor: TextEditor::default(),
+			scroll_x: Cell::new(0.0),
 			scrub: None,
 			last_click: None,
 			last_bounds: Cell::new(Rect::ZERO),
@@ -147,60 +146,44 @@ impl<const N: usize> VecEdit<N> {
 
 	fn begin_edit(&mut self, axis: usize) {
 		self.editing_axis = Some(axis);
-		self.edit_buffer = format!("{:.*}", self.decimals, self.values[axis]);
-		let len = self.edit_buffer.chars().count();
-		self.cursor = len;
-		self.selection_anchor = Some(0);
+		self.editor = TextEditor::new(format!("{:.*}", self.decimals, self.values[axis]));
+		self.editor.select_all();
 	}
 
 	fn commit_edit(&mut self) {
-		if let Some(axis) = self.editing_axis.take() {
-			if let Ok(parsed) = self.edit_buffer.trim().parse::<f32>() {
-				let clamped = self.clamp_val(parsed);
-				if self.uniform {
-					self.values = [clamped; N];
-				} else {
-					self.values[axis] = clamped;
-				}
-				self.emit_changed();
+		if let Some(axis) = self.editing_axis.take()
+			&& let Ok(parsed) = self.editor.text().trim().parse::<f32>()
+		{
+			let clamped = self.clamp_val(parsed);
+			if self.uniform {
+				self.values = [clamped; N];
+			} else {
+				self.values[axis] = clamped;
 			}
-			self.edit_buffer.clear();
-			self.cursor = 0;
-			self.selection_anchor = None;
+			self.emit_changed();
 		}
 	}
 
 	fn cancel_edit(&mut self) {
 		self.editing_axis = None;
-		self.edit_buffer.clear();
-		self.cursor = 0;
-		self.selection_anchor = None;
 	}
 
-	fn char_to_byte(s: &str, char_idx: usize) -> usize {
-		s.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(s.len())
-	}
-
-	fn selection_range(&self) -> Option<(usize, usize)> {
-		let anchor = self.selection_anchor?;
-		if anchor == self.cursor {
-			None
-		} else {
-			Some((anchor.min(self.cursor), anchor.max(self.cursor)))
+	fn style(&self) -> LineStyle {
+		LineStyle {
+			font: self.font,
+			font_size: self.font_size,
+			mask: None,
 		}
 	}
 
-	fn delete_selection(&mut self) -> bool {
-		if let Some((start, end)) = self.selection_range() {
-			let b0 = Self::char_to_byte(&self.edit_buffer, start);
-			let b1 = Self::char_to_byte(&self.edit_buffer, end);
-			self.edit_buffer.replace_range(b0..b1, "");
-			self.cursor = start;
-			self.selection_anchor = None;
-			true
-		} else {
-			false
-		}
+	fn text_rect(segment: Rect<f32>) -> Rect<f32> {
+		let letter_w = AXIS_LETTER_W.min(segment.width() * 0.30);
+		Rect::new(
+			segment.x() + letter_w + 2.0,
+			segment.y() + 2.0,
+			(segment.width() - letter_w - 8.0).max(0.0),
+			(segment.height() - 4.0).max(0.0),
+		)
 	}
 
 	fn format_value(&self, v: f32) -> String {
@@ -320,62 +303,32 @@ impl<const N: usize> Widget for VecEdit<N> {
 			));
 
 			// Value text + selection + accurate caret
-			let text_area = Rect::new(
-				seg.x() + letter_w + 2.0,
-				seg.y() + 2.0,
-				(seg.width() - letter_w - 8.0).max(0.0),
-				(seg.height() - 4.0).max(0.0),
-			);
-			let display = if seg_editing {
-				self.edit_buffer.clone()
-			} else {
-				self.format_value(self.values[i])
-			};
-
-			canvas.push_clip(text_area);
-			let (_, th) = canvas.measure_text(&display, self.font_size);
-			let text_pos = Vec2::new(text_area.x(), text_area.center().y - th * 0.5);
-
-			if seg_editing && let Some((s0, s1)) = self.selection_range() {
-				let b0 = Self::char_to_byte(&self.edit_buffer, s0);
-				let b1 = Self::char_to_byte(&self.edit_buffer, s1);
-				let (x0_off, _) = canvas.measure_text(&self.edit_buffer[..b0], self.font_size);
-				let (x1_off, _) = canvas.measure_text(&self.edit_buffer[..b1], self.font_size);
-				let sel_h = (th + 4.0).min(text_area.height() - 2.0).max(10.0);
-				let sel_rect = Rect::new(
-					text_pos.x + x0_off,
-					text_area.center().y - sel_h * 0.5,
-					(x1_off - x0_off).max(2.0),
-					sel_h,
-				);
-				canvas.draw(RectShape::new(sel_rect, monet[MonetRole::PrimaryContainer]).radius(theme.radius.xsmall.min(3.0)));
+			let text_area = Self::text_rect(*seg);
+			if seg_editing {
+				self.editor.draw_line(ctx, canvas, text_area, &self.style(), &self.scroll_x);
+				continue;
 			}
-
+			let display = self.format_value(self.values[i]);
+			let (_, th) = canvas.measure_text(&display, self.font_size);
+			canvas.push_clip(text_area);
 			canvas.draw(TextShape::new(
 				&display,
 				font,
 				self.font_size,
-				text_pos,
+				Vec2::new(text_area.x(), text_area.center().y - th * 0.5),
 				monet[MonetRole::OnSurface],
 			));
-
-			if seg_editing {
-				let cb = Self::char_to_byte(&self.edit_buffer, self.cursor);
-				let (cx_off, _) = canvas.measure_text(&self.edit_buffer[..cb], self.font_size);
-				let caret_x = (text_pos.x + cx_off).min(text_area.max.x - 1.5);
-				let caret_h = (th + 2.0).min(text_area.height() - 4.0).max(10.0);
-				canvas.draw(RectShape::new(
-					Rect::new(caret_x, text_area.center().y - caret_h * 0.5, 1.5, caret_h),
-					monet[MonetRole::Primary],
-				));
-			}
-
 			canvas.pop_clip();
 		}
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		let bounds = self.last_bounds.get();
+		let bounds = ctx.bounds();
+		self.last_bounds.set(bounds);
 		let segments = self.segment_rects(bounds);
 
 		match event {
@@ -510,43 +463,9 @@ impl<const N: usize> Widget for VecEdit<N> {
 				let Some(axis) = self.editing_axis else {
 					return EventResponse::Ignored;
 				};
-				let char_len = self.edit_buffer.chars().count();
-
 				match key_name.as_str() {
-					"ArrowLeft" => {
-						if let Some((s0, _)) = self.selection_range() {
-							self.cursor = s0;
-							self.selection_anchor = None;
-						} else if self.cursor > 0 {
-							self.cursor -= 1;
-						}
-						ctx.request_redraw();
-						return EventResponse::Handled;
-					}
-					"ArrowRight" => {
-						if let Some((_, s1)) = self.selection_range() {
-							self.cursor = s1;
-							self.selection_anchor = None;
-						} else if self.cursor < char_len {
-							self.cursor += 1;
-						}
-						ctx.request_redraw();
-						return EventResponse::Handled;
-					}
-					"Home" => {
-						self.cursor = 0;
-						self.selection_anchor = None;
-						ctx.request_redraw();
-						return EventResponse::Handled;
-					}
-					"End" => {
-						self.cursor = char_len;
-						self.selection_anchor = None;
-						ctx.request_redraw();
-						return EventResponse::Handled;
-					}
 					"ArrowUp" => {
-						let base = self.edit_buffer.trim().parse::<f32>().unwrap_or(self.values[axis]);
+						let base = self.editor.text().trim().parse::<f32>().unwrap_or(self.values[axis]);
 						let nv = self.clamp_val(base + self.step);
 						if self.uniform {
 							self.values = [nv; N];
@@ -559,7 +478,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 						return EventResponse::Handled;
 					}
 					"ArrowDown" => {
-						let base = self.edit_buffer.trim().parse::<f32>().unwrap_or(self.values[axis]);
+						let base = self.editor.text().trim().parse::<f32>().unwrap_or(self.values[axis]);
 						let nv = self.clamp_val(base - self.step);
 						if self.uniform {
 							self.values = [nv; N];
@@ -571,30 +490,19 @@ impl<const N: usize> Widget for VecEdit<N> {
 						ctx.request_redraw();
 						return EventResponse::Handled;
 					}
-					"Backspace" => {
-						if !self.delete_selection() && self.cursor > 0 {
-							let b0 = Self::char_to_byte(&self.edit_buffer, self.cursor - 1);
-							let b1 = Self::char_to_byte(&self.edit_buffer, self.cursor);
-							self.edit_buffer.replace_range(b0..b1, "");
-							self.cursor -= 1;
-						}
-						ctx.request_redraw();
-						return EventResponse::Handled;
-					}
-					"Delete" => {
-						if !self.delete_selection() && self.cursor < char_len {
-							let b0 = Self::char_to_byte(&self.edit_buffer, self.cursor);
-							let b1 = Self::char_to_byte(&self.edit_buffer, self.cursor + 1);
-							self.edit_buffer.replace_range(b0..b1, "");
-						}
-						ctx.request_redraw();
-						return EventResponse::Handled;
-					}
 					"Tab" => {
+						let next = if ctx.modifiers().shift {
+							axis.checked_sub(1)
+						} else {
+							Some(axis + 1)
+						};
 						self.commit_edit();
-						let next = (axis + 1) % N;
-						self.begin_edit(next);
 						ctx.request_redraw();
+						// Past the last axis Tab leaves the field.
+						let Some(next) = next.filter(|&next| next < N) else {
+							return EventResponse::Ignored;
+						};
+						self.begin_edit(next);
 						return EventResponse::Handled;
 					}
 					"Enter" => {
@@ -608,23 +516,12 @@ impl<const N: usize> Widget for VecEdit<N> {
 						return EventResponse::Handled;
 					}
 					_ => {
-						if let Some(txt) = text {
-							let mut inserted = false;
-							for ch in txt.chars() {
-								if ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+') {
-									if !inserted {
-										self.delete_selection();
-										inserted = true;
-									}
-									let b = Self::char_to_byte(&self.edit_buffer, self.cursor);
-									self.edit_buffer.insert(b, ch);
-									self.cursor += 1;
-								}
-							}
-							if inserted {
-								ctx.request_redraw();
-								return EventResponse::Handled;
-							}
+						let accept = |before: &str, c: char| {
+							c.is_ascii_digit() || (c == '.' && !before.contains('.')) || (matches!(c, '-' | '+') && before.is_empty())
+						};
+						if self.editor.handle_key(ctx, key_name, text.as_deref(), accept) != TextEdit::Ignored {
+							ctx.request_redraw();
+							return EventResponse::Handled;
 						}
 					}
 				}
@@ -632,12 +529,13 @@ impl<const N: usize> Widget for VecEdit<N> {
 			}
 
 			InputEvent::ImeSetSelection { start_utf16, end_utf16 } if self.editing_axis.is_some() => {
-				let start_b = utf16_to_utf8_offset(&self.edit_buffer, *start_utf16);
-				let end_b = utf16_to_utf8_offset(&self.edit_buffer, *end_utf16);
-				let start_ch = self.edit_buffer[..start_b].chars().count();
-				let end_ch = self.edit_buffer[..end_b].chars().count();
-				self.cursor = end_ch;
-				self.selection_anchor = if start_ch != end_ch { Some(start_ch) } else { None };
+				self.editor.set_ime_selection(*start_utf16, *end_utf16);
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
+			InputEvent::FocusGained if ctx.focus_visible() => {
+				self.begin_edit(if ctx.modifiers().shift { N - 1 } else { 0 });
 				ctx.request_redraw();
 				EventResponse::Handled
 			}
@@ -665,24 +563,8 @@ impl<const N: usize> Widget for VecEdit<N> {
 	}
 
 	fn ime_state(&self) -> Option<ImeState> {
-		if self.editing_axis.is_none() {
-			return None;
-		}
-		let end_b = Self::char_to_byte(&self.edit_buffer, self.cursor);
-		let end = utf8_to_utf16_offset(&self.edit_buffer, end_b);
-		let start = self
-			.selection_anchor
-			.map(|c| {
-				let b = Self::char_to_byte(&self.edit_buffer, c);
-				utf8_to_utf16_offset(&self.edit_buffer, b)
-			})
-			.unwrap_or(end);
-		Some(ImeState {
-			input_type: ImeInputType::Decimal,
-			text: self.edit_buffer.clone(),
-			sel_start: start,
-			sel_end: end,
-		})
+		self.editing_axis?;
+		Some(self.editor.ime_state(ImeInputType::Decimal))
 	}
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {

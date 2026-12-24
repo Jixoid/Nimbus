@@ -241,6 +241,7 @@ impl DockArea {
 		None
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	fn collect_layout_recursive(
 		node: &DockNode,
 		rect: Rect<f32>,

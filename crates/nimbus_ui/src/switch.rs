@@ -141,8 +141,12 @@ impl Widget for Switch {
 		}
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		if let InputEvent::Click { .. } = event {
+		if event.is_activation() {
 			self.checked = !self.checked;
 			let target = if self.checked { 1.0 } else { 0.0 };
 			self.progress.set_target_spring(target, Spring::INTERACTIVE);

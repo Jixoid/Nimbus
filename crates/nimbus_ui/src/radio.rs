@@ -123,10 +123,12 @@ impl Widget for Radio {
 		}
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		if let InputEvent::Click { .. } = event
-			&& !self.checked
-		{
+		if event.is_activation() && !self.checked {
 			self.checked = true;
 			self.progress.set_target(1.0, Duration::from_millis(160), Easing::BackOut);
 			ctx.dispatch_message(

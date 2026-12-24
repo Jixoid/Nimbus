@@ -195,7 +195,12 @@ impl Widget for Tabs {
 		}
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
+		self.last_bounds.set(ctx.bounds());
 		match event {
 			InputEvent::PointerButton {
 				button: MouseButton::Left,
@@ -236,6 +241,22 @@ impl Widget for Tabs {
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
+			}
+
+			InputEvent::Key {
+				key_name, pressed: true, ..
+			} if matches!(key_name.as_str(), "ArrowLeft" | "ArrowRight") && !ctx.modifiers().blocks_text() => {
+				let current = self.tab_id.max(0) as usize;
+				let next = if key_name == "ArrowRight" {
+					current + 1
+				} else {
+					current.wrapping_sub(1)
+				};
+				if next < self.tabs.len() {
+					self.set_tab(next, true, true);
+					ctx.request_redraw();
+				}
+				return EventResponse::Handled;
 			}
 
 			InputEvent::PointerCancel => {

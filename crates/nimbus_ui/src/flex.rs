@@ -14,7 +14,7 @@ use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_theme::{DColor, MonetRole};
 
-use crate::scroll::ScrollState;
+use crate::scroll::{REVEAL_MARGIN, ScrollState};
 
 
 // VBox
@@ -26,6 +26,9 @@ pub struct VBox {
 	pub border_width: f32,
 	pub border_color: Option<DColor>,
 	pub shadow_blur: f32,
+	/// Fixed instead of measured from the children.
+	pub width: Option<f32>,
+	pub height: Option<f32>,
 	pub scrollable: bool,
 	pub scroll: ScrollState,
 	last_bounds: Cell<Rect<f32>>,
@@ -41,6 +44,8 @@ impl Default for VBox {
 			border_width: 0.0,
 			border_color: None,
 			shadow_blur: 0.0,
+			width: None,
+			height: None,
 			scrollable: false,
 			scroll: ScrollState::new(),
 			last_bounds: Cell::new(Rect::ZERO),
@@ -51,6 +56,7 @@ impl Default for VBox {
 
 impl Widget for VBox {
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+		let constraints = constraints.tighten(self.width, self.height);
 		let children = ctx.children();
 		let pad = self.padding * 2.0;
 		let avail_w = if constraints.max_width.is_finite() {
@@ -201,6 +207,13 @@ impl Widget for VBox {
 		}
 	}
 
+	fn reveal(&mut self, ctx: &mut EventCtx, bounds: Rect<f32>, target: Rect<f32>) {
+		let start = target.y() - bounds.y() + self.scroll.offset;
+		if self.scrollable && self.scroll.show(start - REVEAL_MARGIN, start + target.height() + REVEAL_MARGIN) {
+			ctx.request_layout();
+		}
+	}
+
 	fn children_stretch(&self) -> Option<([f32; 2], [f32; 2])> {
 		if self.scrollable {
 			self.scroll.stretch_transform(self.last_bounds.get(), true)
@@ -211,6 +224,8 @@ impl Widget for VBox {
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
+			"width" => self.width = Some(value.expect_f32()?.max(0.0)),
+			"height" => self.height = Some(value.expect_f32()?.max(0.0)),
 			"scrollable" => self.scrollable = value.expect_bool()?,
 			"spacing" => self.spacing = value.expect_f32()?,
 			"paddings" => self.padding = value.expect_f32()?,
@@ -287,6 +302,16 @@ impl VBoxBuilder {
 		self
 	}
 
+	pub fn width(mut self, width: f32) -> Self {
+		self.inner.width = Some(width);
+		self
+	}
+
+	pub fn height(mut self, height: f32) -> Self {
+		self.inner.height = Some(height);
+		self
+	}
+
 	pub fn scrollable(mut self, scrollable: bool) -> Self {
 		self.inner.scrollable = scrollable;
 		self
@@ -313,6 +338,9 @@ pub struct HBox {
 	pub border_width: f32,
 	pub border_color: Option<DColor>,
 	pub shadow_blur: f32,
+	/// Fixed instead of measured from the children.
+	pub width: Option<f32>,
+	pub height: Option<f32>,
 	pub scrollable: bool,
 	pub scroll: ScrollState,
 	last_bounds: Cell<Rect<f32>>,
@@ -328,6 +356,8 @@ impl Default for HBox {
 			border_width: 0.0,
 			border_color: None,
 			shadow_blur: 0.0,
+			width: None,
+			height: None,
 			scrollable: false,
 			scroll: ScrollState::new(),
 			last_bounds: Cell::new(Rect::ZERO),
@@ -338,6 +368,7 @@ impl Default for HBox {
 
 impl Widget for HBox {
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+		let constraints = constraints.tighten(self.width, self.height);
 		let children = ctx.children();
 		let pad = self.padding * 2.0;
 		let avail_w = if constraints.max_width.is_finite() {
@@ -488,6 +519,13 @@ impl Widget for HBox {
 		}
 	}
 
+	fn reveal(&mut self, ctx: &mut EventCtx, bounds: Rect<f32>, target: Rect<f32>) {
+		let start = target.x() - bounds.x() + self.scroll.offset;
+		if self.scrollable && self.scroll.show(start - REVEAL_MARGIN, start + target.width() + REVEAL_MARGIN) {
+			ctx.request_layout();
+		}
+	}
+
 	fn children_stretch(&self) -> Option<([f32; 2], [f32; 2])> {
 		if self.scrollable {
 			self.scroll.stretch_transform(self.last_bounds.get(), false)
@@ -498,6 +536,8 @@ impl Widget for HBox {
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
+			"width" => self.width = Some(value.expect_f32()?.max(0.0)),
+			"height" => self.height = Some(value.expect_f32()?.max(0.0)),
 			"scrollable" => self.scrollable = value.expect_bool()?,
 			"spacing" => self.spacing = value.expect_f32()?,
 			"paddings" => self.padding = value.expect_f32()?,
@@ -571,6 +611,16 @@ impl HBoxBuilder {
 
 	pub fn shadow_blur(mut self, blur: f32) -> Self {
 		self.inner.shadow_blur = blur;
+		self
+	}
+
+	pub fn width(mut self, width: f32) -> Self {
+		self.inner.width = Some(width);
+		self
+	}
+
+	pub fn height(mut self, height: f32) -> Self {
+		self.inner.height = Some(height);
 		self
 	}
 

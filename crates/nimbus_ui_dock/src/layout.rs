@@ -35,11 +35,7 @@ pub struct DockLayout {
 }
 
 impl DockLayout {
-	pub fn from_dock_node(
-		root: &DockNode,
-		closed: &[ObjectID],
-		mut name_for: impl FnMut(ObjectID) -> Option<String>,
-	) -> Self {
+	pub fn from_dock_node(root: &DockNode, closed: &[ObjectID], mut name_for: impl FnMut(ObjectID) -> Option<String>) -> Self {
 		let root_layout = Self::capture_node(root, &mut name_for);
 		let closed_panes = closed.iter().filter_map(|&id| name_for(id)).collect();
 		Self {
@@ -123,7 +119,7 @@ impl DockLayout {
 
 	fn write_node(node: &DockLayoutNode, out: &mut String) {
 		match node {
-			DockLayoutNode::Empty => out.push_str("E"),
+			DockLayoutNode::Empty => out.push('E'),
 			DockLayoutNode::Tabs { panes, active } => {
 				out.push_str(&format!("T({active}:"));
 				for (i, p) in panes.iter().enumerate() {
@@ -161,12 +157,7 @@ impl DockLayout {
 		let mut closed_panes = Vec::new();
 		for line in lines {
 			if let Some(c) = line.trim().strip_prefix("CLOSED:") {
-				closed_panes = c
-					.split(',')
-					.map(str::trim)
-					.filter(|s| !s.is_empty())
-					.map(String::from)
-					.collect();
+				closed_panes = c.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
 			}
 		}
 		Some(Self { root, closed_panes })

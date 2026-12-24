@@ -1,0 +1,2 @@
+[alias]
+self-test = "run --package nimbus_self_test --"

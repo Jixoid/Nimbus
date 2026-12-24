@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+root qstd::vbox {
+  spacing: 8
+  paddings: 12
+  color: "monet(SurfaceContainerLow)"
+
+  node qstd::menubar {
+    anchor: "top-fill"
+    items: [
+      {
+        text: "File",
+        items: [
+          { text: "New Note", shortcut: "Ctrl+N", action: "new" },
+          { text: "Save", shortcut: "Ctrl+S", action: "save" },
+          "-",
+          { text: "Delete Note...", shortcut: "Ctrl+D", action: "delete" }
+        ]
+      },
+      {
+        text: "View",
+        items: [
+          { text: "Find", shortcut: "Ctrl+F", action: "find" },
+          { text: "Larger Text", shortcut: "Ctrl++", action: "larger" },
+          { text: "Smaller Text", shortcut: "Ctrl+-", action: "smaller" }
+        ]
+      }
+    ]
+    on_action: "OnMenu"
+  }
+
+  node qstd::hbox {
+    anchor: "fill"
+    spacing: 8
+    color: "transparent"
+
+    node qstd::vbox {
+      anchor: "left-fill"
+      width: 220
+      spacing: 8
+      color: "transparent"
+
+      node qstd::edit "search" {
+        anchor: "top-fill"
+        placeholder: "Search"
+        on_changed: "OnSearch"
+      }
+
+      node qstd::treeview "list" {
+        anchor: "fill"
+        draggable: false
+        on_selected: "OnSelect"
+      }
+    }
+
+    node qstd::vbox {
+      anchor: "fill"
+      spacing: 8
+      color: "transparent"
+
+      node qstd::edit "title" {
+        anchor: "top-fill"
+        placeholder: "Title"
+        font_size: 18
+        on_changed: "OnTitle"
+      }
+
+      node qstd::text_area "body" {
+        anchor: "fill"
+        placeholder: "Write something..."
+        on_changed: "OnBody"
+      }
+    }
+  }
+}

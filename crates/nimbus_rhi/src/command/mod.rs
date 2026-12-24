@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+#[allow(clippy::module_inception)]
 mod command;
 mod record_compute;
 mod record_graphics;

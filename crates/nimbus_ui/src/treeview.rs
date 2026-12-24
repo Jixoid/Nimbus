@@ -8,7 +8,6 @@
 
 
 use std::cell::Cell;
-use std::time::Instant;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DragPayload, DragPreview, DrawCtx, DropEffect, EventCtx, EventResponse, InputEvent, IntoMethod,
@@ -135,7 +134,6 @@ pub struct TreeView {
 	hovered_row: Option<usize>,
 	pressed_row: Option<(TreePath, bool)>,
 	drop_target_path: Option<TreePath>,
-	last_click: Option<(Instant, TreePath)>,
 	last_bounds: Cell<Rect<f32>>,
 }
 
@@ -164,7 +162,6 @@ impl Default for TreeView {
 			hovered_row: None,
 			pressed_row: None,
 			drop_target_path: None,
-			last_click: None,
 			last_bounds: Cell::new(Rect::ZERO),
 		}
 	}
@@ -308,6 +305,65 @@ impl TreeView {
 		}
 		let idx = (rel_y / self.row_height).floor() as usize;
 		if idx < self.visible_rows.len() { Some(idx) } else { None }
+	}
+
+	fn select(&mut self, path: TreePath) {
+		self.selected = Some(path.clone());
+		if let Some(item) = self.item_at(&path)
+			&& let Some(cb) = &self.on_selected
+		{
+			cb.call2(item.id.clone(), item.label.clone());
+		}
+	}
+
+	fn handle_key(&mut self, ctx: &mut EventCtx, key_name: &str) -> EventResponse {
+		if ctx.modifiers().blocks_text() || self.visible_rows.is_empty() {
+			return EventResponse::Ignored;
+		}
+		let last = self.visible_rows.len() - 1;
+		let page = (self.last_bounds.get().height() / self.row_height).max(1.0) as usize;
+		let current = self.visible_rows.iter().position(|row| Some(&row.path) == self.selected.as_ref());
+		let row = current.map(|i| self.visible_rows[i].clone());
+		let to = match key_name {
+			"ArrowDown" => current.map_or(0, |i| i + 1),
+			"ArrowUp" => current.map_or(last, |i| i.saturating_sub(1)),
+			"PageDown" => current.map_or(0, |i| i + page),
+			"PageUp" => current.map_or(0, |i| i.saturating_sub(page)),
+			"Home" => 0,
+			"End" => last,
+			"ArrowRight" | "ArrowLeft" | "Enter" | "Space" | " " => {
+				let Some(row) = row else { return EventResponse::Ignored };
+				let toggles = match key_name {
+					"ArrowRight" => row.has_children && !row.expanded,
+					"ArrowLeft" => row.has_children && row.expanded,
+					_ => row.has_children,
+				};
+				if toggles {
+					self.toggle_expanded(&row.path);
+					ctx.request_layout();
+					return EventResponse::Handled;
+				}
+				match (key_name, current) {
+					("ArrowRight", Some(i)) if row.has_children => i + 1,
+					("ArrowLeft", Some(i)) if row.path.len() > 1 => {
+						let parent = &row.path[..row.path.len() - 1];
+						self.visible_rows.iter().position(|r| r.path == parent).unwrap_or(i)
+					}
+					("ArrowLeft" | "ArrowRight", _) => return EventResponse::Handled,
+					_ => return EventResponse::Ignored,
+				}
+			}
+			_ => return EventResponse::Ignored,
+		};
+		let to = to.min(last);
+		if current != Some(to) {
+			self.select(self.visible_rows[to].path.clone());
+		}
+		let top = self.padding + to as f32 * self.row_height;
+		self.scroll.show(top - self.padding, top + self.row_height + self.padding);
+		ctx.request_layout();
+		ctx.request_redraw();
+		EventResponse::Handled
 	}
 
 	fn chevron_rect(&self, bounds: Rect<f32>, row_idx: usize, depth: usize) -> Rect<f32> {
@@ -505,8 +561,13 @@ impl Widget for TreeView {
 		canvas.pop_clip();
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		let bounds = self.last_bounds.get();
+		let bounds = ctx.bounds();
+		self.last_bounds.set(bounds);
 
 		if let InputEvent::PointerScroll { .. } = event {
 			return self.scroll.handle_event(ctx, event, bounds, true);
@@ -521,6 +582,10 @@ impl Widget for TreeView {
 				}
 				EventResponse::Ignored
 			}
+
+			InputEvent::Key {
+				key_name, pressed: true, ..
+			} => self.handle_key(ctx, key_name),
 
 			InputEvent::PointerLeft => {
 				if self.hovered_row.is_some() {
@@ -586,20 +651,8 @@ impl Widget for TreeView {
 							return EventResponse::Handled;
 						}
 
-						self.selected = Some(row.path.clone());
-						if let Some(item) = self.item_at(&row.path)
-							&& let Some(cb) = &self.on_selected
-						{
-							cb.call2(item.id.clone(), item.label.clone());
-						}
-
-						let now = Instant::now();
-						let is_double = self
-							.last_click
-							.as_ref()
-							.is_some_and(|(prev_t, prev_p)| now.duration_since(*prev_t).as_millis() < 350 && prev_p == &row.path);
-						self.last_click = Some((now, row.path.clone()));
-						if is_double && row.has_children {
+						self.select(row.path.clone());
+						if ctx.click_count() == 2 && row.has_children {
 							self.toggle_expanded(&row.path);
 							ctx.request_layout();
 						}

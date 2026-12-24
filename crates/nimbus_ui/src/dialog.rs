@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use nimbus_core::{
 	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, ObjectID,
-	PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
+	PropertyCtx, PropertyError, PropertyValue, Shortcut, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -125,6 +125,15 @@ impl Dialog {
 		} else {
 			self.progress.snap_to(target);
 		}
+	}
+
+	fn close(&mut self, ctx: &mut EventCtx) {
+		self.set_open(false, true);
+		if let Some(cb) = &self.on_close {
+			cb.call0();
+		}
+		ctx.request_layout();
+		ctx.request_redraw();
 	}
 
 	pub fn is_visible(&self) -> bool {
@@ -458,23 +467,13 @@ impl Widget for Dialog {
 					let close_rect = self.close_button_rect(card_rect);
 					if close_rect.contains_point(*position) {
 						self.close_hovered = false;
-						self.set_open(false, true);
-						if let Some(cb) = &self.on_close {
-							cb.call0();
-						}
-						ctx.request_layout();
-						ctx.request_redraw();
+						self.close(ctx);
 						return EventResponse::Handled;
 					}
 				}
 
 				if self.close_on_backdrop && !card_rect.contains_point(*position) {
-					self.set_open(false, true);
-					if let Some(cb) = &self.on_close {
-						cb.call0();
-					}
-					ctx.request_layout();
-					ctx.request_redraw();
+					self.close(ctx);
 					return EventResponse::Handled;
 				}
 
@@ -487,9 +486,7 @@ impl Widget for Dialog {
 			// Consume mouse button events on the backdrop or close button,
 			// without stealing press/click ownership from child widgets inside the dialog card.
 			InputEvent::PointerButton { position, .. } => {
-				if !card_rect.contains_point(*position)
-					|| (self.closable && self.close_button_rect(card_rect).contains_point(*position))
-				{
+				if !card_rect.contains_point(*position) || (self.closable && self.close_button_rect(card_rect).contains_point(*position)) {
 					EventResponse::Handled
 				} else {
 					EventResponse::Ignored
@@ -498,6 +495,15 @@ impl Widget for Dialog {
 
 			_ => EventResponse::Ignored,
 		}
+	}
+
+	/// Escape closes, wherever the focus is.
+	fn handle_shortcut(&mut self, ctx: &mut EventCtx, pressed: &Shortcut) -> EventResponse {
+		if !self.is_visible() || !self.closable || pressed.key != "Escape" {
+			return EventResponse::Ignored;
+		}
+		self.close(ctx);
+		EventResponse::Handled
 	}
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
@@ -698,13 +704,7 @@ mod tests {
 		let clicked = Arc::new(AtomicBool::new(false));
 		let clicked_cb = clicked.clone();
 
-		let dialog_id = tree.insert_root(
-			Dialog::builder()
-				.title("Confirm")
-				.open(true)
-				.close_on_backdrop(true)
-				.build(),
-		);
+		let dialog_id = tree.insert_root(Dialog::builder().title("Confirm").open(true).close_on_backdrop(true).build());
 		let btn_id = tree.insert_child(
 			dialog_id,
 			Button::builder()

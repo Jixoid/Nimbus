@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use nimbus_core::{
 	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
-	PropertyValue, Widget,
+	PropertyValue, Shortcut, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -51,6 +51,22 @@ impl PopupItem {
 	pub fn disabled(mut self) -> Self {
 		self.disabled = true;
 		self
+	}
+
+	/// The enabled item, here or in a submenu, that `pressed` triggers.
+	pub(crate) fn find_shortcut(&self, pressed: &Shortcut) -> Option<&PopupItem> {
+		self.items.iter().filter(|item| !item.disabled).find_map(|item| {
+			let own = item.shortcut.as_deref().and_then(Shortcut::parse);
+			if own.is_some_and(|shortcut| shortcut.matches(pressed)) {
+				Some(item)
+			} else {
+				item.find_shortcut(pressed)
+			}
+		})
+	}
+
+	fn is_selectable(&self) -> bool {
+		!self.disabled && self.text != "-"
 	}
 
 	pub fn has_submenu(&self) -> bool {
@@ -171,6 +187,65 @@ impl Popup {
 			ctx.request_redraw();
 			ctx.request_layout();
 		}
+	}
+
+	fn activate(&mut self, index: usize, ctx: &mut EventCtx) -> EventResponse {
+		let Some(item) = self.current_items().get(index).filter(|item| item.is_selectable()) else {
+			return EventResponse::Ignored;
+		};
+		if item.has_submenu() {
+			self.navigate_to(index, ctx);
+		} else {
+			let text = item.text.clone();
+			self.selected_index = Some(index);
+			if let Some(cb) = &mut self.on_selected {
+				cb.call2(index, text);
+			}
+			ctx.request_redraw();
+		}
+		EventResponse::Handled
+	}
+
+	fn hover_next(&mut self, forward: bool) {
+		let items = self.current_items();
+		let count = items.len();
+		let start = self.hovered_index.unwrap_or(if forward { count.wrapping_sub(1) } else { 0 });
+		let next = (1..=count)
+			.map(|i| {
+				if forward {
+					start.wrapping_add(i) % count
+				} else {
+					(start + count - i) % count
+				}
+			})
+			.find(|&i| items[i].is_selectable());
+		self.hovered_index = next;
+	}
+
+	fn handle_key(&mut self, ctx: &mut EventCtx, key_name: &str) -> EventResponse {
+		let hovered_menu = self
+			.hovered_index
+			.filter(|&i| self.current_items().get(i).is_some_and(PopupItem::has_submenu));
+		match key_name {
+			"ArrowDown" => self.hover_next(true),
+			"ArrowUp" => self.hover_next(false),
+			"Enter" | "Space" | " " => {
+				return self.hovered_index.map_or(EventResponse::Ignored, |index| self.activate(index, ctx));
+			}
+			"ArrowRight" => {
+				let Some(index) = hovered_menu else { return EventResponse::Ignored };
+				self.activate(index, ctx);
+				self.hover_next(true);
+			}
+			"ArrowLeft" if !self.nav_stack.is_empty() => {
+				let from = self.nav_stack.last().copied();
+				self.navigate_back(ctx);
+				self.hovered_index = from;
+			}
+			_ => return EventResponse::Ignored,
+		}
+		ctx.request_redraw();
+		EventResponse::Handled
 	}
 
 	pub fn navigate_back(&mut self, ctx: &mut EventCtx) {
@@ -569,6 +644,10 @@ impl Widget for Popup {
 				}
 			}
 
+			InputEvent::Key {
+				key_name, pressed: true, ..
+			} => return self.handle_key(ctx, key_name),
+
 			InputEvent::Click { position } => {
 				// Back button in header clicked
 				if is_sub_level && header_rect.contains_point(*position) {
@@ -578,25 +657,7 @@ impl Widget for Popup {
 
 				// Item clicked
 				if let Some(idx) = self.item_at_pos(*position) {
-					let curr = self.current_items();
-					if let Some(item) = curr.get(idx)
-						&& !item.disabled
-						&& item.text != "-"
-					{
-						if item.has_submenu() {
-							// Drill down into submenu with animation
-							self.navigate_to(idx, ctx);
-							return EventResponse::Handled;
-						} else {
-							let item_text = item.text.clone();
-							self.selected_index = Some(idx);
-							if let Some(cb) = &mut self.on_selected {
-								cb.call2(idx, item_text);
-							}
-							ctx.request_redraw();
-							return EventResponse::Handled;
-						}
-					}
+					return self.activate(idx, ctx);
 				}
 			}
 

@@ -7,13 +7,17 @@
 // Copyright Kadir Aydın
 
 
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use nimbus_theme::Theme;
+use nimbus_platform::Clipboard;
+use nimbus_theme::{MonetRole, Theme};
 use slotmap::{SecondaryMap, SlotMap};
-use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::Canvas2D;
+use nimbus_math::{Color, Rect, Vec2};
+use nimbus_render2d::{Canvas2D, RectShape};
 
 use crate::dnd::{DRAG_THRESHOLD_PX, DragPayload, DragSession, DropEffect};
 use crate::draw::DrawCtx;
@@ -39,7 +43,23 @@ pub struct UiTree {
 	pub task_queue: TaskQueue,
 	pub shortcuts: ShortcutRegistry,
 	pub modifiers: Modifiers,
+	/// Whether the focused node shows a ring: after Tab, not after a press.
+	pub focus_visible: bool,
+	clipboard: Rc<RefCell<Clipboard>>,
+	last_press: Option<Press>,
+	wake_at: Cell<Option<Instant>>,
 }
+
+struct Press {
+	button: MouseButton,
+	at: Instant,
+	position: Vec2<f32>,
+	count: u32,
+}
+
+const FOCUS_RING_GAP: f32 = 3.0;
+const MULTI_CLICK_TIME: Duration = Duration::from_millis(400);
+const MULTI_CLICK_DISTANCE: f32 = 5.0;
 
 impl UiTree {
 	pub fn new() -> Self {
@@ -56,15 +76,44 @@ impl UiTree {
 			task_queue: TaskQueue::new(),
 			shortcuts: ShortcutRegistry::new(),
 			modifiers: Modifiers::default(),
+			focus_visible: false,
+			clipboard: Rc::new(RefCell::new(Clipboard::local())),
+			last_press: None,
+			wake_at: Cell::new(None),
 		}
 	}
 
-	pub fn register_shortcut(&mut self, shortcut: Shortcut, handler: impl Fn() + Send + Sync + 'static) {
-		self.shortcuts.register(shortcut, handler);
+	pub fn set_clipboard(&mut self, clipboard: Clipboard) {
+		*self.clipboard.borrow_mut() = clipboard;
 	}
 
-	pub fn register_shortcut_str(&mut self, spec: &str, handler: impl Fn() + Send + Sync + 'static) -> bool {
-		self.shortcuts.register_str(spec, handler)
+	/// Runs `task`, anything a task queue takes, when `shortcut` is pressed anywhere in the window.
+	pub fn register_shortcut<M, F>(&mut self, shortcut: Shortcut, task: F)
+	where
+		F: IntoTask<M> + Clone + Send + Sync + 'static,
+	{
+		self.shortcuts.register(None, shortcut, task);
+	}
+
+	/// `false` if `spec` names no shortcut.
+	pub fn register_shortcut_str<M, F>(&mut self, spec: &str, task: F) -> bool
+	where
+		F: IntoTask<M> + Clone + Send + Sync + 'static,
+	{
+		let shortcut = Shortcut::parse(spec);
+		let parsed = shortcut.is_some();
+		if let Some(shortcut) = shortcut {
+			self.register_shortcut(shortcut, task);
+		}
+		parsed
+	}
+
+	/// A shortcut that works while the focus is in `owner`, before the ones of the window. It goes away with the node.
+	pub fn register_shortcut_in<M, F>(&mut self, owner: ObjectID, shortcut: Shortcut, task: F)
+	where
+		F: IntoTask<M> + Clone + Send + Sync + 'static,
+	{
+		self.shortcuts.register(Some(owner), shortcut, task);
 	}
 
 	pub fn clear_shortcuts(&mut self) {
@@ -201,6 +250,7 @@ impl UiTree {
 		self.roots.retain(|&r| r != id);
 		self.nodes.remove(id);
 		self.widgets.remove(id);
+		self.shortcuts.remove_owner(id);
 
 		if self.hovered_node == Some(id) {
 			self.hovered_node = None;
@@ -503,6 +553,7 @@ impl UiTree {
 	// Draw Pass
 
 	pub fn draw(&self, canvas: &mut Canvas2D, theme: &Theme) -> (bool, bool) {
+		self.wake_at.set(None);
 		let redraw_requested = std::cell::Cell::new(false);
 		let layout_requested = std::cell::Cell::new(false);
 		for &root_id in &self.roots {
@@ -537,6 +588,7 @@ impl UiTree {
 				focused: node.focused,
 				redraw_requested,
 				layout_requested,
+				wake_at: &self.wake_at,
 			};
 			widget.draw(&ctx, canvas);
 			widget.should_draw_children()
@@ -575,8 +627,22 @@ impl UiTree {
 				focused: node.focused,
 				redraw_requested,
 				layout_requested,
+				wake_at: &self.wake_at,
 			};
 			widget.draw_foreground(&ctx, canvas);
+			if node.focused && self.focus_visible && !widget.accepts_text_input() {
+				let b = node.bounds;
+				let ring = Rect::new(
+					b.x() - FOCUS_RING_GAP,
+					b.y() - FOCUS_RING_GAP,
+					b.width() + FOCUS_RING_GAP * 2.0,
+					b.height() + FOCUS_RING_GAP * 2.0,
+				);
+				let ring = RectShape::new(ring, Color::TRANSPARENT)
+					.border(theme.monet[MonetRole::OnSurface], theme.stroke.thick)
+					.radius(theme.radius.large.min(ring.height() * 0.5));
+				canvas.draw(ring);
+			}
 		}
 
 		if let Some(overlay_id) = node.overlay {
@@ -584,6 +650,149 @@ impl UiTree {
 			self.draw_node(overlay_id, canvas, theme, redraw_requested, layout_requested);
 			canvas.pop_clip();
 		}
+	}
+
+
+	/// When to draw again although nothing happens.
+	pub(crate) fn wake_at(&self) -> Option<Instant> {
+		self.wake_at.get()
+	}
+
+	/// Takes the wake-up time if it has passed.
+	pub(crate) fn wake_up(&mut self, now: Instant) -> bool {
+		let due = self.wake_at.get().is_some_and(|at| at <= now);
+		if due {
+			self.wake_at.set(None);
+		}
+		due
+	}
+
+
+	// Focus
+
+	pub fn set_focus(&mut self, id: Option<ObjectID>) {
+		let mut redraw_requested = true;
+		let mut layout_requested = false;
+		self.move_focus(id, &mut redraw_requested, &mut layout_requested);
+	}
+
+	/// Moves the focus to the next or the previous widget that Tab stops at.
+	pub fn focus_next(&mut self, forward: bool) -> bool {
+		let mut order = Vec::new();
+		for &root in &self.roots {
+			self.collect_reachable(root, &mut order);
+		}
+		let start = self.focused_node.and_then(|id| order.iter().position(|&n| n == id));
+		let len = order.len();
+		let next = (0..len)
+			.map(|i| match (forward, start) {
+				(true, Some(s)) => (s + 1 + i) % len,
+				(true, None) => i,
+				(false, Some(s)) => (s + len - 1 - i) % len,
+				(false, None) => len - 1 - i,
+			})
+			.map(|i| order[i])
+			.find(|&id| self.widgets.get(id).and_then(|w| w.as_ref()).is_some_and(|w| w.focusable()));
+		let Some(next) = next else {
+			return false;
+		};
+		self.focus_visible = true;
+		self.set_focus(Some(next));
+		self.reveal(next);
+		true
+	}
+
+	/// Scrolls the parents of `id` until it is in view.
+	pub fn reveal(&mut self, id: ObjectID) {
+		let target = self.bounds(id);
+		let mut parent = self.parent(id);
+		while let Some(p) = parent {
+			let bounds = self.bounds(p);
+			self.with_widget(p, &mut false, &mut false, |widget, ctx| widget.reveal(ctx, bounds, target));
+			parent = self.parent(p);
+		}
+	}
+
+	fn move_focus(&mut self, id: Option<ObjectID>, redraw_requested: &mut bool, layout_requested: &mut bool) {
+		let previous = self.focused_node;
+		if previous == id {
+			return;
+		}
+		*redraw_requested = true;
+		if let Some(previous) = previous {
+			if let Some(node) = self.nodes.get_mut(previous) {
+				node.focused = false;
+			}
+			self.focused_node = None;
+			self.send_event(previous, &InputEvent::FocusLost, redraw_requested, layout_requested);
+		}
+		if let Some(id) = id
+			&& let Some(node) = self.nodes.get_mut(id)
+		{
+			node.focused = true;
+			self.focused_node = Some(id);
+			self.send_event(id, &InputEvent::FocusGained, redraw_requested, layout_requested);
+		}
+	}
+
+	/// The nodes a user can get to, parents first. An overlay hides what it covers.
+	fn collect_reachable(&self, id: ObjectID, out: &mut Vec<ObjectID>) {
+		let Some(node) = self.nodes.get(id) else { return };
+		if !node.visible || !node.enabled {
+			return;
+		}
+		if let Some(overlay) = node.overlay
+			&& self.nodes.get(overlay).is_some_and(|ov| ov.visible && ov.enabled)
+		{
+			self.collect_reachable(overlay, out);
+			return;
+		}
+		out.push(id);
+		for &child in &node.children {
+			self.collect_reachable(child, out);
+		}
+	}
+
+	fn focus_path(&self) -> Vec<ObjectID> {
+		std::iter::successors(self.focused_node, |&id| self.parent(id)).collect()
+	}
+
+	fn run_shortcut(&mut self, pressed: &Shortcut, redraw_requested: &mut bool, layout_requested: &mut bool) -> bool {
+		if let Some(task) = self.shortcuts.find(pressed, &self.focus_path()) {
+			self.task_queue.push_raw(task);
+			return true;
+		}
+		let mut order = Vec::new();
+		for &root in &self.roots {
+			self.collect_reachable(root, &mut order);
+		}
+		order.into_iter().any(|id| {
+			let response = self.with_widget(id, redraw_requested, layout_requested, |widget, ctx| {
+				widget.handle_shortcut(ctx, pressed)
+			});
+			response == Some(EventResponse::Handled)
+		})
+	}
+
+	fn count_press(&mut self, button: MouseButton, position: Vec2<f32>) -> u32 {
+		let at = Instant::now();
+		let count = match &self.last_press {
+			Some(last)
+				if last.button == button
+					&& at.duration_since(last.at) < MULTI_CLICK_TIME
+					&& (position - last.position).length() < MULTI_CLICK_DISTANCE =>
+			{
+				last.count % 3 + 1
+			}
+			_ => 1,
+		};
+		self.last_press = Some(Press {
+			button,
+			at,
+			position,
+			count,
+		});
+		count
 	}
 
 
@@ -757,6 +966,8 @@ impl UiTree {
 
 		match state {
 			ButtonState::Pressed => {
+				self.count_press(button, pos);
+				self.focus_visible = false;
 				let hit = self.hit_test(pos);
 				let mut handled_target = None;
 				let mut curr = hit;
@@ -779,28 +990,15 @@ impl UiTree {
 				}
 
 				let target_opt = handled_target.or(hit);
-				let prev_focused = self.focused_node;
-				if let Some(prev) = prev_focused
-					&& target_opt != Some(prev)
-				{
-					if let Some(node) = self.nodes.get_mut(prev) {
-						node.focused = false;
-					}
-					self.focused_node = None;
-					self.send_event(prev, &InputEvent::FocusLost, &mut redraw_requested, &mut layout_requested);
-					redraw_requested = true;
+				let widget = target_opt.and_then(|id| self.widgets.get(id)).and_then(|w| w.as_ref());
+				if widget.is_none_or(|w| w.takes_focus_on_press()) {
+					self.move_focus(target_opt, &mut redraw_requested, &mut layout_requested);
 				}
 				if let Some(target) = target_opt {
 					if let Some(node) = self.nodes.get_mut(target) {
-						node.pressed = true;
-						node.focused = true;
+						node.pressed = button == MouseButton::Left;
 					}
 					self.pressed_node = Some(target);
-					self.focused_node = Some(target);
-
-					if prev_focused != Some(target) {
-						self.send_event(target, &InputEvent::FocusGained, &mut redraw_requested, &mut layout_requested);
-					}
 					redraw_requested = true;
 				}
 			}
@@ -873,7 +1071,7 @@ impl UiTree {
 						&mut layout_requested,
 					);
 
-					if self.hit_test(pos) == Some(target) {
+					if button == MouseButton::Left && self.hit_test(pos) == Some(target) {
 						self.send_event(
 							target,
 							&InputEvent::Click { position: pos },
@@ -906,27 +1104,6 @@ impl UiTree {
 		let mut redraw_requested = false;
 		let mut layout_requested = false;
 
-		if let InputEvent::Key { key_name, pressed, .. } = event {
-			let is_mod = self.modifiers.update_from_key_name(key_name, *pressed);
-			if !is_mod && *pressed {
-				let has_modifier = self.modifiers.ctrl || self.modifiers.alt || self.modifiers.super_key;
-				let allow_shortcut = has_modifier || self.focused_node.is_none();
-				if allow_shortcut && let Some(handler) = self.shortcuts.match_handler(self.modifiers, key_name) {
-					handler();
-					if !self.task_queue.is_empty() && self.process_tasks() {
-						redraw_requested = true;
-					}
-					if layout_requested {
-						self.needs_layout = true;
-					}
-					if redraw_requested {
-						self.needs_redraw = true;
-					}
-					return true;
-				}
-			}
-		}
-
 		if self.drag_session.as_ref().is_some_and(|s| s.active)
 			&& matches!(event, InputEvent::Key { key_name, pressed: true, .. } if key_name == "Escape")
 		{
@@ -943,8 +1120,31 @@ impl UiTree {
 			return true;
 		}
 
-		if let Some(target) = self.focused_node {
-			self.send_event(target, event, &mut redraw_requested, &mut layout_requested);
+		let pressed = match event {
+			InputEvent::Key { key_name, pressed, .. } if !self.modifiers.update_from_key_name(key_name, *pressed) && *pressed => {
+				Some(Shortcut::new(self.modifiers, key_name))
+			}
+			_ => None,
+		};
+		// A text field has its own commands and takes plain characters; elsewhere a shortcut with a modifier comes first.
+		let shortcut_first = self.modifiers.blocks_text() && !self.focused_accepts_text_input();
+		let mut handled = shortcut_first
+			&& pressed
+				.as_ref()
+				.is_some_and(|p| self.run_shortcut(p, &mut redraw_requested, &mut layout_requested));
+		if !handled {
+			handled = self
+				.focus_path()
+				.into_iter()
+				.any(|id| self.send_event(id, event, &mut redraw_requested, &mut layout_requested) == EventResponse::Handled);
+		}
+		if let Some(pressed) = pressed.filter(|_| !handled) {
+			if !shortcut_first {
+				handled = self.run_shortcut(&pressed, &mut redraw_requested, &mut layout_requested);
+			}
+			if !handled && pressed.key == "Tab" && !self.modifiers.blocks_text() {
+				redraw_requested |= self.focus_next(!self.modifiers.shift);
+			}
 		}
 
 		if !self.task_queue.is_empty() && self.process_tasks() {
@@ -1388,22 +1588,40 @@ impl UiTree {
 		redraw_requested: &mut bool,
 		layout_requested: &mut bool,
 	) -> (EventResponse, Option<DropEffect>) {
-		let mut widget = match self.widgets.get_mut(id).and_then(|w| w.take()) {
-			Some(w) => w,
-			None => return (EventResponse::Ignored, None),
-		};
+		let mut drop_effect = None;
+		let response = self.with_widget(id, redraw_requested, layout_requested, |widget, ctx| {
+			let response = widget.handle_event(ctx, event);
+			drop_effect = ctx.drop_effect;
+			response
+		});
+		(response.unwrap_or(EventResponse::Ignored), drop_effect)
+	}
+
+	fn with_widget<R>(
+		&mut self,
+		id: ObjectID,
+		redraw_requested: &mut bool,
+		layout_requested: &mut bool,
+		f: impl FnOnce(&mut Box<dyn Widget>, &mut EventCtx) -> R,
+	) -> Option<R> {
+		let mut widget = self.widgets.get_mut(id).and_then(|w| w.take())?;
 
 		let mut ctx = EventCtx {
 			node_id: id,
+			bounds: self.bounds(id),
 			redraw_requested,
 			layout_requested,
 			messages: Vec::new(),
 			task_queue: self.task_queue.clone(),
 			pending_drag: None,
 			drop_effect: None,
+			modifiers: self.modifiers,
+			click_count: self.last_press.as_ref().map_or(1, |p| p.count),
+			focus_visible: self.focus_visible,
+			clipboard: self.clipboard.clone(),
 		};
 
-		let resp = widget.handle_event(&mut ctx, event);
+		let result = f(&mut widget, &mut ctx);
 		self.widgets.insert(id, Some(widget));
 
 		if let Some((origin, payload)) = ctx.pending_drag {
@@ -1417,8 +1635,6 @@ impl UiTree {
 				effect: DropEffect::None,
 			});
 		}
-
-		let drop_effect = ctx.drop_effect;
 
 		if !ctx.messages.is_empty() {
 			self.process_messages(ctx.messages);
@@ -1434,7 +1650,7 @@ impl UiTree {
 		if *redraw_requested {
 			self.needs_redraw = true;
 		}
-		(resp, drop_effect)
+		Some(result)
 	}
 
 	pub fn process_messages(&mut self, initial_messages: Vec<Message>) {
@@ -1464,12 +1680,17 @@ impl UiTree {
 				if let Some(mut target_widget) = self.widgets.get_mut(target_id).and_then(|w| w.take()) {
 					let mut target_ctx = EventCtx {
 						node_id: target_id,
+						bounds: self.bounds(target_id),
 						redraw_requested: &mut redraw,
 						layout_requested: &mut layout,
 						messages: Vec::new(),
 						task_queue: self.task_queue.clone(),
 						pending_drag: None,
 						drop_effect: None,
+						modifiers: self.modifiers,
+						click_count: 1,
+						focus_visible: self.focus_visible,
+						clipboard: self.clipboard.clone(),
 					};
 
 					let _ = target_widget.handle_message(&mut target_ctx, &msg.name, &msg.payload);

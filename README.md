@@ -12,8 +12,9 @@ Other languages: [tr](README.tr.md)
 - **Declarative UI (QDL):** Simple markup for defining layouts, styles, and callbacks.
 - **Dynamic Theming:** Material 3 / Monet tonal palettes with light and dark mode support.
 - **Animations & Input:** Spring and easing animations, touch scrolling with stretch overscroll, drag & drop, and OS cursor support.
+- **Keyboard & Text:** Selection, clipboard, undo, and word movement in every text and number field; Tab navigation; arrow keys in lists, tabs, and menus; Escape closes dialogs. The `shortcut` of a menu item works by itself; `UiTree::register_shortcut_str("Ctrl+K", |tree: &mut UiTree| ...)` adds others, and `register_shortcut_in` limits one to a part of the window.
 - **Components (`nimbus_ui`):**
-  - **Inputs & Controls:** `Button`, `Check`, `Radio`, `Switch`, `Slider`, `Interval`, `SpinBox`, `FloatSpinBox`, `Edit`, `ComboBox`, `DragSource`, `DropZone`.
+  - **Inputs & Controls:** `Button`, `Check`, `Radio`, `Switch`, `Slider`, `Interval`, `SpinBox`, `FloatSpinBox`, `Edit`, `TextArea`, `ComboBox`, `DragSource`, `DropZone`.
   - **Navigation & Data:** `Tabs`, `Choice`, `MenuBar`, `Popup`, `TreeView`, `Collapsible`.
   - **Feedback & Display:** `Text`, `ProgressBar`, `MultiProgressBar`, `Spinner`, `Tooltip`, `Dialog`, `Toast`.
   - **Layout & Containers:** `HBox`, `VBox`, `Flow`, `Stack`, `Card`, `ScrollView`, `Spacer`, `Viewport`.
@@ -23,10 +24,11 @@ Other languages: [tr](README.tr.md)
 
 ## Running the Demo
 
-Desktop:
+Desktop, all widgets and a small notes application:
 
 ```bash
 cargo run --example demo
+cargo run --example notes
 ```
 
 Android (requires Android SDK/NDK and `cargo-ndk`):
@@ -34,6 +36,12 @@ Android (requires Android SDK/NDK and `cargo-ndk`):
 ```bash
 cd examples/demo_android && ./build_apk.sh
 ```
+
+---
+
+## Development
+
+`cargo self-test` runs Clippy and the tests of the whole workspace.
 
 ---
 

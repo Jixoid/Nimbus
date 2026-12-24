@@ -12,6 +12,7 @@ use crate::{Allocator, AsAny, Format, Image2};
 
 /// Image2 View Object
 pub trait View2: AsAny + Send + Sync {
+	#[allow(clippy::new_ret_no_self)]
 	fn new(image: &dyn Image2, format: Format) -> View2Builder<'_>
 	where
 		Self: Sized,

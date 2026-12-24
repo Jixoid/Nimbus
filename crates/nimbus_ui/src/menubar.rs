@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, ObjectID,
-	PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
+	PropertyCtx, PropertyError, PropertyValue, Shortcut, UiTree, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -156,16 +156,14 @@ impl MenuBar {
 				tree.remove(old_id);
 			}
 
-			let overlay = MenuPopupOverlay::new(bar_id, bar_bounds, rects, items, index, font, font_size);
+			let mut overlay = MenuPopupOverlay::new(bar_id, bar_bounds, rects, items, index, font, font_size);
+			overlay.return_focus = tree.focused_node;
 			let ov_id = tree.insert_root(overlay);
 			if let Some(bar) = tree.get_widget_mut::<MenuBar>(bar_id) {
 				bar.overlay_id = Some(ov_id);
 				bar.active_index = Some(index);
 			}
-			if let Some(node) = tree.nodes.get_mut(ov_id) {
-				node.focused = true;
-			}
-			tree.focused_node = Some(ov_id);
+			tree.set_focus(Some(ov_id));
 			tree.needs_layout = true;
 			tree.needs_redraw = true;
 		});
@@ -251,7 +249,8 @@ impl Widget for MenuBar {
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		let bounds = self.last_bounds.get();
+		let bounds = ctx.bounds();
+		self.last_bounds.set(bounds);
 
 		match event {
 			InputEvent::PointerMoved { position } => {
@@ -313,6 +312,21 @@ impl Widget for MenuBar {
 
 			_ => EventResponse::Ignored,
 		}
+	}
+
+	fn takes_focus_on_press(&self) -> bool {
+		false
+	}
+
+	/// Runs the item that shows the pressed shortcut.
+	fn handle_shortcut(&mut self, _ctx: &mut EventCtx, pressed: &Shortcut) -> EventResponse {
+		for menu in self.items.iter().filter(|menu| !menu.disabled) {
+			if let Some(item) = menu.find_shortcut(pressed) {
+				self.fire_action(item.action.clone().unwrap_or_else(|| item.text.clone()), menu.text.clone());
+				return EventResponse::Handled;
+			}
+		}
+		EventResponse::Ignored
 	}
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
@@ -417,6 +431,7 @@ impl From<MenuBarBuilder> for MenuBar {
 
 struct MenuPopupOverlay {
 	owner_id: ObjectID,
+	return_focus: Option<ObjectID>,
 	bar_bounds: Rect<f32>,
 	item_rects: Vec<Rect<f32>>,
 	menus: Vec<PopupItem>,
@@ -425,7 +440,6 @@ struct MenuPopupOverlay {
 	popup_size: Vec2<f32>,
 	pressed_bar_index: Option<usize>,
 	selected_leaf: Rc<RefCell<Option<(usize, String)>>>,
-	last_window_bounds: Cell<Rect<f32>>,
 }
 
 impl MenuPopupOverlay {
@@ -443,6 +457,7 @@ impl MenuPopupOverlay {
 
 		Self {
 			owner_id,
+			return_focus: None,
 			bar_bounds,
 			item_rects,
 			menus,
@@ -451,7 +466,6 @@ impl MenuPopupOverlay {
 			popup_size: Vec2::new(180.0, 120.0),
 			pressed_bar_index: None,
 			selected_leaf,
-			last_window_bounds: Cell::new(Rect::ZERO),
 		}
 	}
 
@@ -523,7 +537,10 @@ impl MenuPopupOverlay {
 	fn dismiss(&self, ctx: &mut EventCtx, action: Option<(String, String)>) {
 		let ov_id = ctx.node_id();
 		let owner_id = self.owner_id;
+		let return_focus = self.return_focus;
 		ctx.push_task(move |tree: &mut UiTree| {
+			tree.remove(ov_id);
+			tree.set_focus(return_focus);
 			if let Some(bar) = tree.get_widget_mut::<MenuBar>(owner_id) {
 				bar.active_index = None;
 				bar.overlay_id = None;
@@ -531,7 +548,6 @@ impl MenuPopupOverlay {
 					bar.fire_action(act, menu_title);
 				}
 			}
-			tree.remove(ov_id);
 			tree.needs_redraw = true;
 		});
 	}
@@ -562,14 +578,13 @@ impl Widget for MenuPopupOverlay {
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
-		self.last_window_bounds.set(ctx.bounds);
 		let rect = self.popup_rect(ctx.bounds);
 		let popup_ctx = ctx.with_bounds(rect);
 		self.popup.draw(&popup_ctx, canvas);
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		let win = self.last_window_bounds.get();
+		let win = ctx.bounds();
 		let prect = self.popup_rect(win);
 
 		match event {
@@ -669,11 +684,24 @@ impl Widget for MenuPopupOverlay {
 			InputEvent::Key {
 				key_name, pressed: true, ..
 			} => {
+				*self.selected_leaf.borrow_mut() = None;
 				if key_name == "Escape" {
 					self.dismiss(ctx, None);
-					return EventResponse::Handled;
+				} else if self.popup.handle_event(ctx, event) == EventResponse::Handled {
+					if let Some((idx, text)) = self.selected_leaf.borrow_mut().take() {
+						let action = self.resolve_selected_action(idx, text);
+						self.dismiss(ctx, Some(action));
+					}
+				} else if matches!(key_name.as_str(), "ArrowLeft" | "ArrowRight") {
+					let count = self.menus.len();
+					let step = if key_name == "ArrowRight" { 1 } else { count - 1 };
+					let opens = |i: &usize| !self.menus[*i].disabled && self.menus[*i].has_submenu();
+					let next = (1..count).map(|i| (self.active_index + i * step) % count).find(opens);
+					if let Some(next) = next {
+						self.switch_menu(ctx, next);
+					}
 				}
-				EventResponse::Ignored
+				EventResponse::Handled
 			}
 
 			_ => {

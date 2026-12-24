@@ -8,6 +8,7 @@
 
 
 mod barrier;
+#[allow(clippy::module_inception)]
 mod command;
 
 pub use barrier::*;

@@ -7,10 +7,12 @@
 // Copyright Kadir Aydın
 
 
+pub mod clipboard;
 pub mod dialog;
 pub mod display;
 pub mod ime;
 
+pub use clipboard::*;
 pub use dialog::*;
 pub use display::*;
 pub use ime::*;
