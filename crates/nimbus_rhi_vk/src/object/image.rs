@@ -9,14 +9,15 @@
 
 use std::sync::{Arc, Mutex};
 use ash::vk;
-use gpu_allocator::vulkan::{Allocation, Allocator};
+use gpu_allocator::vulkan::Allocation;
 
 use nimbus_rhi::{Format, Image2};
 
+use crate::manager::DeviceInner;
+
 
 pub struct Image2Inner {
-	device: ash::Device,
-	allocator: Option<Arc<Mutex<Allocator>>>,
+	device: Arc<DeviceInner>,
 	handle: vk::Image,
 	allocation: Option<Allocation>,
 	width: u32,
@@ -31,12 +32,12 @@ impl Drop for Image2Inner {
 	fn drop(&mut self) {
 		if self.handle != vk::Image::null() {
 			unsafe {
-				self.device.destroy_image(self.handle, None);
+				self.device.device().destroy_image(self.handle, None);
 			}
 			self.handle = vk::Image::null();
 		}
-		if let (Some(allocator), Some(alloc)) = (&self.allocator, self.allocation.take()) {
-			let mut lock = allocator.lock().unwrap();
+		if let Some(alloc) = self.allocation.take() {
+			let mut lock = self.device.allocator().lock().unwrap();
 			let _ = lock.free(alloc);
 		}
 	}
@@ -51,19 +52,10 @@ unsafe impl Send for VkImage2 {}
 unsafe impl Sync for VkImage2 {}
 
 impl VkImage2 {
-	pub fn new(
-		device: &ash::Device,
-		allocator: Arc<Mutex<Allocator>>,
-		handle: vk::Image,
-		allocation: Allocation,
-		width: u32,
-		height: u32,
-		format: Format,
-	) -> Self {
+	pub fn new(device: &Arc<DeviceInner>, handle: vk::Image, allocation: Allocation, width: u32, height: u32, format: Format) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(Image2Inner {
 				device: device.clone(),
-				allocator: Some(allocator),
 				handle,
 				allocation: Some(allocation),
 				width,
@@ -73,11 +65,10 @@ impl VkImage2 {
 		}
 	}
 
-	pub fn new_unowned(device: &ash::Device, handle: vk::Image, width: u32, height: u32, format: Format) -> Self {
+	pub fn new_unowned(device: &Arc<DeviceInner>, handle: vk::Image, width: u32, height: u32, format: Format) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(Image2Inner {
 				device: device.clone(),
-				allocator: None,
 				handle,
 				allocation: None,
 				width,

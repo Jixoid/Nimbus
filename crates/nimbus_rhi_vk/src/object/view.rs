@@ -12,9 +12,11 @@ use ash::vk;
 
 use nimbus_rhi::View2;
 
+use crate::manager::DeviceInner;
+
 
 pub struct View2Inner {
-	device: ash::Device,
+	device: Arc<DeviceInner>,
 	handle: vk::ImageView,
 }
 
@@ -25,7 +27,7 @@ impl Drop for View2Inner {
 	fn drop(&mut self) {
 		if self.handle != vk::ImageView::null() {
 			unsafe {
-				self.device.destroy_image_view(self.handle, None);
+				self.device.device().destroy_image_view(self.handle, None);
 			}
 			self.handle = vk::ImageView::null();
 		}
@@ -41,7 +43,7 @@ unsafe impl Send for VkView2 {}
 unsafe impl Sync for VkView2 {}
 
 impl VkView2 {
-	pub fn new(device: &ash::Device, handle: vk::ImageView) -> Self {
+	pub fn new(device: &Arc<DeviceInner>, handle: vk::ImageView) -> Self {
 		Self {
 			inner: Arc::new(View2Inner {
 				device: device.clone(),

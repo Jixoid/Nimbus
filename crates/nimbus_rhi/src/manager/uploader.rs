@@ -9,12 +9,17 @@
 
 use std::debug_assert_matches;
 
-use crate::{Buffer, Image2, TransferTime};
+use crate::{Buffer, Image2, RhiResult, TransferTime};
 
 
 pub trait Uploader: Send + Sync {
 	fn upload_buffer(&self, desc: UploadBufferBuilder);
-	fn upload_image2(&self, desc: UploadImage2Builder);
+	fn try_upload_image2(&self, desc: UploadImage2Builder) -> RhiResult<()>;
+
+	#[track_caller]
+	fn upload_image2(&self, desc: UploadImage2Builder) {
+		self.try_upload_image2(desc).expect("RHI: failed to upload image2");
+	}
 }
 
 
@@ -57,6 +62,10 @@ impl<'a> UploadImage2Builder<'a> {
 
 	pub fn upload(self, uploader: &dyn Uploader) {
 		uploader.upload_image2(self);
+	}
+
+	pub fn try_upload(self, uploader: &dyn Uploader) -> RhiResult<()> {
+		uploader.try_upload_image2(self)
 	}
 
 

@@ -13,7 +13,7 @@ use crate::FontId;
 use nimbus_except::*;
 use nimbus_rhi::{
 	AllocationCreate, AllocationLocation, Allocator, Device, Format, Image2, Image2Builder, ImageTiling, ImageUsage, MsaaSamples, Sampler2,
-	Sampler2Builder, SamplerAddressMode, SamplerFilter, TransferTime, UploadImage2Builder, Uploader, View2, View2Builder,
+	Sampler2Builder, SamplerAddressMode, SamplerFilter, TextureSlot, TransferTime, UploadImage2Builder, Uploader, View2, View2Builder,
 };
 
 
@@ -28,12 +28,13 @@ pub struct CachedGlyph {
 }
 
 pub struct GlyphAtlas {
+	// Dropped first: it waits for the GPU.
+	slot: Box<dyn TextureSlot>,
 	image: Box<dyn Image2>,
 	#[allow(dead_code)]
 	view: Box<dyn View2>,
 	#[allow(dead_code)]
 	sampler: Box<dyn Sampler2>,
-	texture_id: u32,
 	width: u32,
 	height: u32,
 	cursor_x: u32,
@@ -58,16 +59,18 @@ impl GlyphAtlas {
 
 		let sampler = Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(allocator);
 
-		let texture_id = device.write_texture_descriptor(view.as_ref(), sampler.as_ref());
-		nimbus_verb!("GlyphAtlas created ({}x{}) with texture_id={}", ATLAS_SIZE, ATLAS_SIZE, texture_id);
+		let slot = device
+			.create_texture_slot(view.as_ref(), sampler.as_ref())
+			.expect("RHI: failed to create the glyph atlas slot");
+		nimbus_verb!("GlyphAtlas created ({}x{}) with texture_id={}", ATLAS_SIZE, ATLAS_SIZE, slot.id());
 
 		let cpu_buffer = vec![0u8; (ATLAS_SIZE * ATLAS_SIZE) as usize];
 
 		Self {
+			slot,
 			image,
 			view,
 			sampler,
-			texture_id,
 			width: ATLAS_SIZE,
 			height: ATLAS_SIZE,
 			cursor_x: 1,
@@ -80,7 +83,7 @@ impl GlyphAtlas {
 	}
 
 	pub fn texture_id(&self) -> u32 {
-		self.texture_id
+		self.slot.id()
 	}
 
 	pub fn get_or_cache(&mut self, font_id: FontId, ch: char, size_px: u32, font: &fontdue::Font) -> Option<CachedGlyph> {

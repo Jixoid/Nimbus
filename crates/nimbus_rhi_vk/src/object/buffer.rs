@@ -10,14 +10,15 @@
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use ash::vk;
-use gpu_allocator::vulkan::{Allocation, Allocator};
+use gpu_allocator::vulkan::Allocation;
 
 use nimbus_rhi::{Buffer, RhiError, RhiResult};
 
+use crate::manager::DeviceInner;
+
 
 pub struct BufferInner {
-	device: ash::Device,
-	allocator: Option<Arc<Mutex<Allocator>>>,
+	device: Arc<DeviceInner>,
 	handle: vk::Buffer,
 	allocation: Option<Allocation>,
 	size: u64,
@@ -31,12 +32,12 @@ impl Drop for BufferInner {
 	fn drop(&mut self) {
 		if self.handle != vk::Buffer::null() {
 			unsafe {
-				self.device.destroy_buffer(self.handle, None);
+				self.device.device().destroy_buffer(self.handle, None);
 			}
 			self.handle = vk::Buffer::null();
 		}
-		if let (Some(allocator), Some(alloc)) = (&self.allocator, self.allocation.take()) {
-			let mut lock = allocator.lock().unwrap();
+		if let Some(alloc) = self.allocation.take() {
+			let mut lock = self.device.allocator().lock().unwrap();
 			let _ = lock.free(alloc);
 		}
 	}
@@ -50,18 +51,10 @@ unsafe impl Send for VkBuffer {}
 unsafe impl Sync for VkBuffer {}
 
 impl VkBuffer {
-	pub fn new(
-		device: &ash::Device,
-		allocator: Arc<Mutex<Allocator>>,
-		handle: vk::Buffer,
-		allocation: Allocation,
-		size: u64,
-		device_address: u64,
-	) -> Self {
+	pub fn new(device: &Arc<DeviceInner>, handle: vk::Buffer, allocation: Allocation, size: u64, device_address: u64) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(BufferInner {
 				device: device.clone(),
-				allocator: Some(allocator),
 				handle,
 				allocation: Some(allocation),
 				size,
@@ -70,11 +63,10 @@ impl VkBuffer {
 		}
 	}
 
-	pub fn new_unowned(device: &ash::Device, handle: vk::Buffer, size: u64, device_address: u64) -> Self {
+	pub fn new_unowned(device: &Arc<DeviceInner>, handle: vk::Buffer, size: u64, device_address: u64) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(BufferInner {
 				device: device.clone(),
-				allocator: None,
 				handle,
 				allocation: None,
 				size,

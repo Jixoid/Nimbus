@@ -12,9 +12,11 @@ use ash::vk;
 
 use nimbus_rhi::Sampler2;
 
+use crate::manager::DeviceInner;
+
 
 pub struct Sampler2Inner {
-	device: ash::Device,
+	device: Arc<DeviceInner>,
 	handle: vk::Sampler,
 }
 
@@ -25,7 +27,7 @@ impl Drop for Sampler2Inner {
 	fn drop(&mut self) {
 		if self.handle != vk::Sampler::null() {
 			unsafe {
-				self.device.destroy_sampler(self.handle, None);
+				self.device.device().destroy_sampler(self.handle, None);
 			}
 			self.handle = vk::Sampler::null();
 		}
@@ -41,7 +43,7 @@ unsafe impl Send for VkSampler2 {}
 unsafe impl Sync for VkSampler2 {}
 
 impl VkSampler2 {
-	pub fn new(device: &ash::Device, handle: vk::Sampler) -> Self {
+	pub fn new(device: &Arc<DeviceInner>, handle: vk::Sampler) -> Self {
 		Self {
 			inner: Arc::new(Sampler2Inner {
 				device: device.clone(),

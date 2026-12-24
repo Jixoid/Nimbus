@@ -223,7 +223,12 @@ impl ImportedExternalTexture {
 				vk_device.update_raw_texture_descriptor(id, view, sampler);
 				id
 			}
-			None => vk_device.write_raw_texture_descriptor(view, sampler),
+			None => vk_device.write_raw_texture_descriptor(view, sampler).inspect_err(|_| unsafe {
+				vk_dev.destroy_sampler(sampler, None);
+				vk_dev.destroy_image_view(view, None);
+				vk_dev.destroy_image(image, None);
+				vk_dev.free_memory(memory, None);
+			})?,
 		};
 
 		Ok(Self {

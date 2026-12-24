@@ -16,7 +16,7 @@ use raw_window_handle::{DisplayHandle, WindowHandle};
 use nimbus_except::*;
 use nimbus_rhi::{
 	Allocator, Buffer, CommandManager, Device, ExternalMemoryHandle, Format, ImportedTexture, Queue, QueueGroup, RenderTarget,
-	RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain, View2,
+	RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain, TextureSlot, View2,
 };
 
 #[cfg(any(unix, windows))]
@@ -32,7 +32,65 @@ pub struct VkBindlessHeap {
 	pub layout: vk::DescriptorSetLayout,
 	pub pool: vk::DescriptorPool,
 	pub set: vk::DescriptorSet,
-	pub next_id: Mutex<u32>,
+	pub slots: Mutex<SlotPool>,
+}
+
+/// Gives out the indices of the bindless texture array.
+#[derive(Debug)]
+pub struct SlotPool {
+	next: u32,
+	capacity: u32,
+	free: Vec<u32>,
+}
+
+impl SlotPool {
+	pub fn new(capacity: u32) -> Self {
+		Self {
+			next: 0,
+			capacity,
+			free: Vec::new(),
+		}
+	}
+
+	pub fn acquire(&mut self) -> Option<u32> {
+		if let Some(id) = self.free.pop() {
+			return Some(id);
+		}
+		if self.next == self.capacity {
+			return None;
+		}
+		self.next += 1;
+		Some(self.next - 1)
+	}
+
+	pub fn release(&mut self, id: u32) {
+		debug_assert!(id < self.next && !self.free.contains(&id), "texture slot {id} is not in use");
+		self.free.push(id);
+	}
+}
+
+pub struct VkTextureSlot {
+	device: VkDevice,
+	id: u32,
+}
+
+impl TextureSlot for VkTextureSlot {
+	fn id(&self) -> u32 {
+		self.id
+	}
+
+	fn update(&self, view: &dyn View2, sampler: &dyn Sampler2) {
+		Device::update_texture_descriptor(&self.device, self.id, view, sampler);
+	}
+}
+
+impl Drop for VkTextureSlot {
+	fn drop(&mut self) {
+		self.device.wait_idle();
+		if let Some(heap) = &self.device.inner.bindless_heap {
+			heap.slots.lock().unwrap().release(self.id);
+		}
+	}
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -49,6 +107,7 @@ pub struct DeviceCapabilities {
 	pub has_shader_int64: bool,
 	pub has_depth_clamp: bool,
 	pub has_sampler_anisotropy: bool,
+	pub max_image_dimension_2d: u32,
 }
 
 impl DeviceCapabilities {
@@ -106,6 +165,10 @@ impl DeviceInner {
 
 	pub fn allocator(&self) -> &Arc<Mutex<GpuAllocator>> {
 		self.allocator.as_ref().expect("VkDevice allocator already destroyed")
+	}
+
+	pub fn compat(&self) -> &Arc<DeviceCompat> {
+		&self.compat
 	}
 
 	pub fn bindless_layout(&self) -> Option<vk::DescriptorSetLayout> {
@@ -448,6 +511,7 @@ impl VkDevice {
 			has_shader_int64: sup_f10.shader_int64 == vk::TRUE,
 			has_depth_clamp: sup_f10.depth_clamp == vk::TRUE,
 			has_sampler_anisotropy: sup_f10.sampler_anisotropy == vk::TRUE,
+			max_image_dimension_2d: props.limits.max_image_dimension2_d,
 		};
 
 		let mut features12 = vk::PhysicalDeviceVulkan12Features::default();
@@ -671,7 +735,7 @@ impl VkDevice {
 			layout: bindless_layout,
 			pool: bindless_pool,
 			set: bindless_sets[0],
-			next_id: Mutex::new(0),
+			slots: Mutex::new(SlotPool::new(MAX_BINDLESS_TEXTURES)),
 		};
 
 		let main_q = Queue::new(queue_family);
@@ -751,7 +815,7 @@ impl VkDevice {
 	}
 
 	pub fn create_allocator(&self) -> VkAllocator {
-		VkAllocator::new(self.inner.device(), self.inner.allocator().clone(), self.inner.compat.clone())
+		VkAllocator::new(self.inner.clone())
 	}
 
 	pub fn create_pipeline_manager(&self) -> VkPipelineManager {
@@ -797,7 +861,7 @@ impl VkDevice {
 		)
 	}
 
-	pub fn write_texture_descriptor(&self, view: &VkView2, sampler: &VkSampler2) -> u32 {
+	pub fn write_texture_descriptor(&self, view: &VkView2, sampler: &VkSampler2) -> RhiResult<u32> {
 		self.write_raw_texture_descriptor(view.handle(), sampler.handle())
 	}
 
@@ -805,17 +869,14 @@ impl VkDevice {
 		self.update_raw_texture_descriptor(id, view.handle(), sampler.handle());
 	}
 
-	pub fn write_raw_texture_descriptor(&self, view: vk::ImageView, sampler: vk::Sampler) -> u32 {
-		if let Some(heap) = &self.inner.bindless_heap {
-			let mut lock = heap.next_id.lock().unwrap();
-			let id = *lock;
-			*lock += 1;
-			drop(lock);
-			self.update_raw_texture_descriptor(id, view, sampler);
-			id
-		} else {
-			0
-		}
+	pub fn write_raw_texture_descriptor(&self, view: vk::ImageView, sampler: vk::Sampler) -> RhiResult<u32> {
+		let Some(heap) = &self.inner.bindless_heap else {
+			return Ok(0);
+		};
+		let id = heap.slots.lock().unwrap().acquire();
+		let id = id.ok_or_else(|| RhiError::ResourceCreation("All bindless texture slots are in use".into()))?;
+		self.update_raw_texture_descriptor(id, view, sampler);
+		Ok(id)
 	}
 
 	pub fn update_raw_texture_descriptor(&self, id: u32, view: vk::ImageView, sampler: vk::Sampler) {
@@ -894,7 +955,17 @@ impl Device for VkDevice {
 			.as_any()
 			.downcast_ref::<VkSampler2>()
 			.expect("Invalid Sampler2 backend type");
-		VkDevice::write_texture_descriptor(self, vk_view, vk_sampler)
+		VkDevice::write_texture_descriptor(self, vk_view, vk_sampler).expect("RHI: failed to write texture descriptor")
+	}
+
+	fn create_texture_slot(&self, view: &dyn View2, sampler: &dyn Sampler2) -> RhiResult<Box<dyn TextureSlot>> {
+		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
+		let vk_sampler = sampler
+			.as_any()
+			.downcast_ref::<VkSampler2>()
+			.expect("Invalid Sampler2 backend type");
+		let id = VkDevice::write_texture_descriptor(self, vk_view, vk_sampler)?;
+		Ok(Box::new(VkTextureSlot { device: self.clone(), id }))
 	}
 
 	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2) {
@@ -933,5 +1004,23 @@ impl Device for VkDevice {
 		let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut id_props);
 		unsafe { self.instance().get_physical_device_properties2(self.physical_device(), &mut props2) };
 		(id_props.device_luid_valid == vk::TRUE).then_some(id_props.device_luid)
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn slots_are_reused_and_limited() {
+		let mut pool = SlotPool::new(2);
+		assert_eq!(pool.acquire(), Some(0));
+		assert_eq!(pool.acquire(), Some(1));
+		assert_eq!(pool.acquire(), None);
+
+		pool.release(0);
+		assert_eq!(pool.acquire(), Some(0));
+		assert_eq!(pool.acquire(), None);
 	}
 }

@@ -71,6 +71,16 @@ impl QueueGroup {
 }
 
 
+/// A place in the bindless texture array. Dropping it waits for the GPU and lets another texture take the id,
+/// so drop it before the view and the sampler, and stop drawing the id first.
+pub trait TextureSlot: Send + Sync {
+	fn id(&self) -> u32;
+
+	/// The GPU must not be using the slot.
+	fn update(&self, view: &dyn View2, sampler: &dyn Sampler2);
+}
+
+
 /// Device
 pub trait Device: AsAny + Send + Sync {
 	fn wait_idle(&self);
@@ -89,6 +99,9 @@ pub trait Device: AsAny + Send + Sync {
 	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>>;
 	fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<Box<dyn Swapchain>>;
 
+	fn create_texture_slot(&self, view: &dyn View2, sampler: &dyn Sampler2) -> RhiResult<Box<dyn TextureSlot>>;
+
+	/// Takes an id that is never given back; see [`create_texture_slot`](Self::create_texture_slot) for one that is.
 	fn write_texture_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32;
 	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2);
 

@@ -20,31 +20,25 @@ use nimbus_rhi::{
 use crate::convert::{
 	to_vk_address_mode, to_vk_buffer_usage, to_vk_filter, to_vk_format, to_vk_image_tiling, to_vk_image_usage, to_vk_sample_count,
 };
-use crate::manager::DeviceCompat;
+use crate::manager::DeviceInner;
 use crate::object::{VkBuffer, VkImage2, VkSampler2, VkView2};
 
 
 #[derive(Clone)]
 pub struct VkAllocator {
-	device: ash::Device,
-	allocator: Arc<Mutex<GpuAllocator>>,
-	compat: Arc<DeviceCompat>,
+	device: Arc<DeviceInner>,
 }
 
 unsafe impl Send for VkAllocator {}
 unsafe impl Sync for VkAllocator {}
 
 impl VkAllocator {
-	pub fn new(device: &ash::Device, allocator: Arc<Mutex<GpuAllocator>>, compat: Arc<DeviceCompat>) -> Self {
-		Self {
-			device: device.clone(),
-			allocator,
-			compat,
-		}
+	pub fn new(device: Arc<DeviceInner>) -> Self {
+		Self { device }
 	}
 
 	pub fn allocator(&self) -> &Arc<Mutex<GpuAllocator>> {
-		&self.allocator
+		self.device.allocator()
 	}
 }
 
@@ -63,11 +57,12 @@ impl Allocator for VkAllocator {
 		let buffer = unsafe {
 			self
 				.device
+				.device()
 				.create_buffer(&buffer_info, None)
 				.map_err(|e| RhiError::ResourceCreation(format!("Failed to create buffer: {e}")))?
 		};
 
-		let requirements = unsafe { self.device.get_buffer_memory_requirements(buffer) };
+		let requirements = unsafe { self.device.device().get_buffer_memory_requirements(buffer) };
 
 		let mem_location = match location {
 			AllocationLocation::PreferHost => gpu_allocator::MemoryLocation::CpuToGpu,
@@ -92,25 +87,27 @@ impl Allocator for VkAllocator {
 			allocation_scheme: AllocationScheme::GpuAllocatorManaged,
 		};
 
-		let allocation = self
-			.allocator
-			.lock()
-			.unwrap()
-			.allocate(&alloc_desc)
-			.map_err(|_| RhiError::OutOfMemory)?;
+		let allocation = match self.device.allocator().lock().unwrap().allocate(&alloc_desc) {
+			Ok(allocation) => allocation,
+			Err(_) => {
+				unsafe { self.device.device().destroy_buffer(buffer, None) };
+				return Err(RhiError::OutOfMemory);
+			}
+		};
 
 		unsafe {
 			self
 				.device
+				.device()
 				.bind_buffer_memory(buffer, allocation.memory(), allocation.offset())
 				.map_err(|e| RhiError::BackendError(format!("Failed to bind buffer memory: {e}")))?;
 		}
 
 		let device_address = if usage.contains(BufferUsage::DeviceAddress) {
 			let addr_info = vk::BufferDeviceAddressInfo::default().buffer(buffer);
-			if self.compat.caps.has_buffer_device_address_core {
-				unsafe { self.device.get_buffer_device_address(&addr_info) }
-			} else if let Some(bda_khr) = &self.compat.buffer_device_address_khr {
+			if self.device.compat().caps.has_buffer_device_address_core {
+				unsafe { self.device.device().get_buffer_device_address(&addr_info) }
+			} else if let Some(bda_khr) = &self.device.compat().buffer_device_address_khr {
 				unsafe { bda_khr.get_buffer_device_address(&addr_info) }
 			} else {
 				0
@@ -119,14 +116,7 @@ impl Allocator for VkAllocator {
 			0
 		};
 
-		Ok(Box::new(VkBuffer::new(
-			&self.device,
-			self.allocator.clone(),
-			buffer,
-			allocation,
-			desc.size,
-			device_address,
-		)))
+		Ok(Box::new(VkBuffer::new(&self.device, buffer, allocation, desc.size, device_address)))
 	}
 
 	fn try_alloc_image2(&self, desc: Image2Builder) -> RhiResult<Box<dyn Image2>> {
@@ -139,6 +129,14 @@ impl Allocator for VkAllocator {
 		let vk_usage = to_vk_image_usage(usage);
 		let vk_tiling = to_vk_image_tiling(tiling);
 		let vk_samples = to_vk_sample_count(samples);
+
+		let max = self.device.compat().caps.max_image_dimension_2d;
+		if desc.width > max || desc.height > max {
+			return Err(RhiError::ResourceCreation(format!(
+				"Image of {}x{} is larger than the {max}x{max} that this GPU supports",
+				desc.width, desc.height
+			)));
+		}
 
 		let extent = vk::Extent3D {
 			width: desc.width,
@@ -161,11 +159,12 @@ impl Allocator for VkAllocator {
 		let image = unsafe {
 			self
 				.device
+				.device()
 				.create_image(&image_info, None)
 				.map_err(|e| RhiError::ResourceCreation(format!("Failed to create image: {e}")))?
 		};
 
-		let requirements = unsafe { self.device.get_image_memory_requirements(image) };
+		let requirements = unsafe { self.device.device().get_image_memory_requirements(image) };
 
 		let mem_location = match location {
 			AllocationLocation::PreferHost => gpu_allocator::MemoryLocation::CpuToGpu,
@@ -180,23 +179,24 @@ impl Allocator for VkAllocator {
 			allocation_scheme: AllocationScheme::GpuAllocatorManaged,
 		};
 
-		let allocation = self
-			.allocator
-			.lock()
-			.unwrap()
-			.allocate(&alloc_desc)
-			.map_err(|_| RhiError::OutOfMemory)?;
+		let allocation = match self.device.allocator().lock().unwrap().allocate(&alloc_desc) {
+			Ok(allocation) => allocation,
+			Err(_) => {
+				unsafe { self.device.device().destroy_image(image, None) };
+				return Err(RhiError::OutOfMemory);
+			}
+		};
 
 		unsafe {
 			self
 				.device
+				.device()
 				.bind_image_memory(image, allocation.memory(), allocation.offset())
 				.map_err(|e| RhiError::BackendError(format!("Failed to bind image memory: {e}")))?;
 		}
 
 		Ok(Box::new(VkImage2::new(
 			&self.device,
-			self.allocator.clone(),
 			image,
 			allocation,
 			desc.width,
@@ -207,7 +207,7 @@ impl Allocator for VkAllocator {
 
 	fn try_alloc_sampler2(&self, desc: Sampler2Builder) -> RhiResult<Box<dyn Sampler2>> {
 		let is_clamp_to_border = desc.address_mode[0] == SamplerAddressMode::ClampToBorder;
-		let anisotropy = self.compat.caps.has_sampler_anisotropy && !is_clamp_to_border;
+		let anisotropy = self.device.compat().caps.has_sampler_anisotropy && !is_clamp_to_border;
 		let border_color = if is_clamp_to_border {
 			vk::BorderColor::FLOAT_OPAQUE_WHITE
 		} else {
@@ -231,6 +231,7 @@ impl Allocator for VkAllocator {
 		let sampler = unsafe {
 			self
 				.device
+				.device()
 				.create_sampler(&sampler_info, None)
 				.map_err(|e| RhiError::ResourceCreation(format!("Failed to create sampler: {e}")))?
 		};
@@ -271,6 +272,7 @@ impl Allocator for VkAllocator {
 		let view = unsafe {
 			self
 				.device
+				.device()
 				.create_image_view(&view_info, None)
 				.map_err(|e| RhiError::ResourceCreation(format!("Failed to create image view: {e}")))?
 		};
