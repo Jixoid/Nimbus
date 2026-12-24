@@ -15,7 +15,7 @@ use nimbus_core::{
 	MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 
@@ -215,11 +215,10 @@ impl Widget for ComboBox {
 				.radius(border_radius),
 		);
 
-		let fface = FontManager::default_font();
 
 		// Optional floating title notch (matches Edit & SpinBox)
 		if has_title {
-			let (title_w, _) = canvas.measure_text(&self.title, 12.0);
+			let (title_w, _) = Font::of(self.font, 12.0).measure_text(&self.title);
 			let notch_rect = Rect::new(
 				box_bounds.x() + 10.0,
 				box_bounds.y() - stroke_w * 0.5,
@@ -228,10 +227,7 @@ impl Widget for ComboBox {
 			);
 			canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
 
-			let title_font = match self.font {
-				Some(id) => Font::with_id(id, fface, 12.0),
-				None => Font::new(fface, 12.0),
-			};
+			let title_font = Font::of(self.font, 12.0);
 			let title_color = if self.open || ctx.focused {
 				monet[MonetRole::Primary]
 			} else {
@@ -258,16 +254,13 @@ impl Widget for ComboBox {
 
 		let text_w = (box_bounds.width() - TEXT_PADDING - CHEVRON_AREA_WIDTH).max(0.0);
 		let clip_rect = Rect::new(box_bounds.x() + TEXT_PADDING, box_bounds.y(), text_w, box_bounds.height());
-		let (_, text_h) = canvas.measure_text(label, self.font_size);
+		let (_, text_h) = Font::of(self.font, self.font_size).measure_text(label);
 		let text_y = box_bounds.y() + (box_bounds.height() - text_h) * 0.5;
-		let text_font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let text_font = Font::of(self.font, self.font_size);
 
 		canvas.push_clip(clip_rect);
 		canvas.draw(TextShape::new(
-			label,
+			&text_font.fit(label, text_w),
 			text_font,
 			self.font_size,
 			Vec2::new(box_bounds.x() + TEXT_PADDING, text_y),
@@ -663,11 +656,7 @@ impl Widget for ComboDropdown {
 		);
 		canvas.push_clip(inner_clip);
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 		let row_h = self.row_height();
 		let stride = row_h + 2.0;
 
@@ -705,9 +694,15 @@ impl Widget for ComboDropdown {
 			};
 			text_col.a *= t;
 
-			let (_, text_h) = canvas.measure_text(item, self.font_size);
+			let (_, text_h) = Font::of(self.font, self.font_size).measure_text(item);
 			let text_pos = Vec2::new(row_rect.x() + 10.0, row_rect.y() + (row_rect.height() - text_h) * 0.5);
-			canvas.draw(TextShape::new(item, font, self.font_size, text_pos, text_col));
+			canvas.draw(TextShape::new(
+				&font.fit(item, row_rect.max.x - 10.0 - text_pos.x),
+				font,
+				self.font_size,
+				text_pos,
+				text_col,
+			));
 		}
 
 		canvas.pop_clip();

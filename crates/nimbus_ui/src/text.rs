@@ -11,7 +11,7 @@ use std::any;
 
 use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, Widget};
 use nimbus_math::Vec2;
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 
@@ -48,12 +48,14 @@ impl Widget for Text {
 			.color
 			.map(|c| c.get(&ctx.theme.monet))
 			.unwrap_or_else(|| ctx.theme.monet[MonetRole::OnSurface]);
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
-		canvas.draw(TextShape::new(&self.text, font, self.font_size, ctx.bounds.min, color));
+		let font = Font::of(self.font, self.font_size);
+		canvas.draw(TextShape::new(
+			&font.fit(&self.text, ctx.bounds.width()),
+			font,
+			self.font_size,
+			ctx.bounds.min,
+			color,
+		));
 	}
 
 	fn set_property(

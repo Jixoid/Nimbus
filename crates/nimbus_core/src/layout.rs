@@ -8,7 +8,7 @@
 
 
 use nimbus_math::Vec2;
-use nimbus_render2d::{FontId, FontManager};
+use nimbus_render2d::{Font, FontId, FontManager};
 use crate::id::ObjectID;
 use crate::node::Anchor;
 use crate::tree::UiTree;
@@ -155,8 +155,8 @@ impl<'a> LayoutCtx<'a> {
 		FontManager::default_font().measure_text(text, font_size)
 	}
 
-	pub fn measure_text_with_font(&self, text: &str, _font_id: Option<FontId>, font_size: f32) -> (f32, f32) {
-		FontManager::default_font().measure_text(text, font_size)
+	pub fn measure_text_with_font(&self, text: &str, font: Option<FontId>, font_size: f32) -> (f32, f32) {
+		Font::of(font, font_size).measure_text(text)
 	}
 
 	pub fn measure_text_with_face(&self, face: &nimbus_render2d::FontFace, text: &str, font_size: f32) -> (f32, f32) {

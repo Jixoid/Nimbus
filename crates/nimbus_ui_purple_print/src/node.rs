@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget};
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 use crate::pin::{NodeBindKind, NodePin, PinDirection, draw_pin_icon};
@@ -262,11 +262,7 @@ impl Widget for PurplePrintNode {
 				.noise(0.06),
 		);
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
 		// Pick high-contrast title text color based on header luminance
 		let lum = 0.2126 * header_col.r + 0.7152 * header_col.g + 0.0722 * header_col.b;
@@ -276,7 +272,7 @@ impl Widget for PurplePrintNode {
 			Color::WHITE
 		};
 
-		let (_, title_h) = canvas.measure_text(&self.title, self.font_size);
+		let (_, title_h) = Font::of(self.font, self.font_size).measure_text(&self.title);
 		let title_pos = Vec2::new(header_rect.x() + 12.0, header_rect.y() + (header_rect.height() - title_h) * 0.5);
 		canvas.draw(TextShape::new(&self.title, font, self.font_size, title_pos, title_text_col));
 
@@ -289,7 +285,7 @@ impl Widget for PurplePrintNode {
 			draw_pin_icon(canvas, pos, pin.kind, pin.effective_color_for(monet), connected);
 
 			if !pin.name.is_empty() {
-				let (_, lh) = canvas.measure_text(&pin.name, self.font_size);
+				let (_, lh) = Font::of(self.font, self.font_size).measure_text(&pin.name);
 				canvas.draw(TextShape::new(
 					&pin.name,
 					font,
@@ -308,7 +304,7 @@ impl Widget for PurplePrintNode {
 			draw_pin_icon(canvas, pos, pin.kind, pin.effective_color_for(monet), connected);
 
 			if !pin.name.is_empty() {
-				let (lw, lh) = canvas.measure_text(&pin.name, self.font_size);
+				let (lw, lh) = Font::of(self.font, self.font_size).measure_text(&pin.name);
 				canvas.draw(TextShape::new(
 					&pin.name,
 					font,

@@ -15,7 +15,7 @@ use nimbus_core::{
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2, Vec3, Vec4};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 use nimbus_ui::{LineStyle, TextEdit, TextEditor};
 
@@ -214,15 +214,8 @@ impl<const N: usize> Widget for VecEdit<N> {
 
 		let theme = ctx.theme;
 		let monet = &theme.monet;
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
-		let axis_font = match self.font {
-			Some(id) => Font::with_id(id, fface, 12.0),
-			None => Font::new(fface, 12.0),
-		};
+		let font = Font::of(self.font, self.font_size);
+		let axis_font = Font::of(self.font, 12.0);
 
 		let r = theme.radius.small.min(bounds.height() * 0.4);
 		let is_active = self.editing_axis.is_some() || self.scrub.as_ref().is_some_and(|s| s.dragging);
@@ -293,7 +286,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 			let axis_col = AXIS_COLORS[i % AXIS_COLORS.len()];
 			let lbl = AXIS_LABELS[i % AXIS_LABELS.len()];
 			let letter_w = AXIS_LETTER_W.min(seg.width() * 0.30);
-			let (lw, lh) = canvas.measure_text(lbl, 12.0);
+			let (lw, lh) = Font::of(self.font, 12.0).measure_text(lbl);
 			canvas.draw(TextShape::new(
 				lbl,
 				axis_font,
@@ -309,7 +302,7 @@ impl<const N: usize> Widget for VecEdit<N> {
 				continue;
 			}
 			let display = self.format_value(self.values[i]);
-			let (_, th) = canvas.measure_text(&display, self.font_size);
+			let (_, th) = Font::of(self.font, self.font_size).measure_text(&display);
 			canvas.push_clip(text_area);
 			canvas.draw(TextShape::new(
 				&display,

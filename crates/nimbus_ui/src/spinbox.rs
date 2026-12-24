@@ -14,7 +14,7 @@ use nimbus_core::{
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 use crate::text_editor::{LineStyle, TextEdit, TextEditor};
@@ -150,18 +150,14 @@ fn draw_spinbox_chrome(
 	draw_arrow_icon(canvas, up_center, 3.6, true, 1.35, up_icon_col);
 	draw_arrow_icon(canvas, down_center, 3.6, false, 1.35, down_icon_col);
 
-	let fface = FontManager::default_font();
 
 	// Optional floating title notch (matches Edit)
 	if has_title {
-		let (title_w, _) = canvas.measure_text(title, 12.0);
+		let (title_w, _) = Font::of(style.font, 12.0).measure_text(title);
 		let notch_rect = Rect::new(box_bounds.x() + 10.0, box_bounds.y() - 1.0, title_w + 8.0, 3.0);
 		canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
 
-		let title_font = match style.font {
-			Some(id) => Font::with_id(id, fface, 12.0),
-			None => Font::new(fface, 12.0),
-		};
+		let title_font = Font::of(style.font, 12.0);
 		let title_color = if ctx.focused {
 			monet[MonetRole::Primary]
 		} else {
@@ -184,7 +180,7 @@ fn draw_spinbox_chrome(
 		Some(editor) => editor.draw_line(ctx, canvas, view_clip, &style, scroll_x),
 		None => {
 			scroll_x.set(0.0);
-			let (_, height) = canvas.measure_text(display_text, style.font_size);
+			let (_, height) = Font::of(style.font, style.font_size).measure_text(display_text);
 			let position = Vec2::new(view_clip.x(), view_clip.center().y - height * 0.5);
 			canvas.push_clip(view_clip);
 			canvas.draw(TextShape::new(

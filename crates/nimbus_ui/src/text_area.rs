@@ -15,7 +15,7 @@ use nimbus_core::{
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, FontId, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 use crate::scroll::ScrollState;
@@ -46,7 +46,7 @@ pub struct TextArea {
 
 #[derive(Default)]
 struct Lines {
-	of: Option<(u64, f32, f32)>,
+	of: Option<(u64, f32, Option<FontId>, f32)>,
 	ranges: Vec<Range<usize>>,
 }
 
@@ -108,9 +108,9 @@ impl TextArea {
 	/// The visual lines; the last one is empty after a line break.
 	fn lines(&self) -> Ref<'_, [Range<usize>]> {
 		let width = Self::text_rect(self.last_bounds.get()).width();
-		let of = Some((self.editor.revision(), width, self.font_size));
+		let of = Some((self.editor.revision(), width, self.font, self.font_size));
 		if self.lines.borrow().of != of {
-			let ranges = wrap(self.text(), self.font_size, width);
+			let ranges = wrap(self.text(), self.style().font(), width);
 			*self.lines.borrow_mut() = Lines { of, ranges };
 		}
 		Ref::map(self.lines.borrow(), |lines| lines.ranges.as_slice())
@@ -122,7 +122,7 @@ impl TextArea {
 
 	fn x_of(&self, position: usize) -> f32 {
 		let start = self.lines()[self.line_of(position)].start;
-		text_width(&self.text()[start..position], self.font_size)
+		text_width(&self.text()[start..position], self.style().font())
 	}
 
 	fn position_in_line(&self, line: usize, x: f32) -> usize {
@@ -130,7 +130,7 @@ impl TextArea {
 		let text = self.text()[range.clone()].trim_end_matches('\n');
 		// The end of a wrapped line is the start of the next one.
 		let wrapped = range.end < self.text().len() && text.len() == range.len();
-		let mut index = index_at_x(text, self.font_size, x);
+		let mut index = index_at_x(text, self.style().font(), x);
 		if wrapped && index == text.len() {
 			index = text.char_indices().next_back().map_or(0, |(i, _)| i);
 		}
@@ -194,7 +194,7 @@ impl TextArea {
 }
 
 /// Breaks after the last space that fits, or inside a word that is longer than the line.
-fn wrap(text: &str, font_size: f32, width: f32) -> Vec<Range<usize>> {
+fn wrap(text: &str, font: Font, width: f32) -> Vec<Range<usize>> {
 	let mut lines = Vec::new();
 	let (mut start, mut x, mut word) = (0, 0.0, None);
 	let mut buffer = [0; 4];
@@ -205,11 +205,11 @@ fn wrap(text: &str, font_size: f32, width: f32) -> Vec<Range<usize>> {
 			(start, x, word) = (end, 0.0, None);
 			continue;
 		}
-		let advance = text_width(c.encode_utf8(&mut buffer), font_size);
+		let advance = text_width(c.encode_utf8(&mut buffer), font);
 		if x + advance > width && i > start && !c.is_whitespace() {
 			let at = word.unwrap_or(i);
 			lines.push(start..at);
-			x = text_width(&text[at..i], font_size);
+			x = text_width(&text[at..i], font);
 			(start, word) = (at, None);
 		}
 		x += advance;
@@ -265,7 +265,7 @@ impl Widget for TextArea {
 			let text = self.text()[line.clone()].trim_end_matches('\n');
 			let (from, to) = (selection.start.max(line.start), selection.end.min(line.end));
 			if ctx.focused && from < to {
-				let x_at = |position: usize| text_width(&text[..(position - line.start).min(text.len())], self.font_size);
+				let x_at = |position: usize| text_width(&text[..(position - line.start).min(text.len())], style.font());
 				let break_width = if to - line.start > text.len() { height * 0.25 } else { 0.0 };
 				let rect = Rect::new(area.x() + x_at(from), y, x_at(to) - x_at(from) + break_width, height);
 				canvas.draw(RectShape::new(rect, monet[MonetRole::PrimaryContainer]));
@@ -280,7 +280,7 @@ impl Widget for TextArea {
 					Vec2::new(x, y),
 					monet[MonetRole::OnSurface],
 				));
-				x += text_width(part, self.font_size);
+				x += text_width(part, style.font());
 			}
 		}
 		if ctx.focused && self.editor.caret_visible(ctx) {
@@ -458,8 +458,13 @@ mod tests {
 
 	#[test]
 	fn wraps_after_spaces_and_inside_long_words() {
-		let width = text_width("aaaa ", 15.0);
-		let lines = |text: &str| wrap(text, 15.0, width).into_iter().map(|r| text[r].to_string()).collect::<Vec<_>>();
+		let width = text_width("aaaa ", Font::of(None, 15.0));
+		let lines = |text: &str| {
+			wrap(text, Font::of(None, 15.0), width)
+				.into_iter()
+				.map(|r| text[r].to_string())
+				.collect::<Vec<_>>()
+		};
 		assert_eq!(lines("aa aa aa"), ["aa aa ", "aa"]);
 		assert_eq!(lines("aaaaaaa").concat(), "aaaaaaa");
 		assert_eq!(lines("aaaaaaa").len(), 2);

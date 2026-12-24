@@ -15,7 +15,7 @@ use nimbus_core::{
 	PropertyCtx, PropertyError, PropertyValue, Shortcut, UiTree, Widget,
 };
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 use crate::popup::{Popup, PopupItem, parse_popup_item};
@@ -96,14 +96,13 @@ impl MenuBar {
 	}
 
 	fn item_rects(&self, bounds: Rect<f32>) -> Vec<Rect<f32>> {
-		let fface = FontManager::default_font();
 		let mut rects = Vec::with_capacity(self.items.len());
 		let mut x = bounds.x() + BAR_PAD_X;
 		let h = (bounds.height() - BAR_PAD_Y * 2.0).max(0.0);
 		let y = bounds.y() + BAR_PAD_Y;
 
 		for item in &self.items {
-			let (tw, _) = fface.measure_text(&item.text, self.font_size);
+			let (tw, _) = Font::of(self.font, self.font_size).measure_text(&item.text);
 			let w = (tw + ITEM_PAD_X * 2.0).ceil();
 			rects.push(Rect::new(x, y, w, h));
 			x += w + ITEM_GAP;
@@ -213,11 +212,7 @@ impl Widget for MenuBar {
 		let bar_radius = self.corner_radius.unwrap_or(ctx.theme.radius.medium);
 		canvas.draw(RectShape::new(bounds, bg).radius(bar_radius));
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
 		let rects = self.item_rects(bounds);
 		let item_radius = ctx.theme.radius.small.min(bar_radius);
@@ -242,7 +237,7 @@ impl Widget for MenuBar {
 				monet[MonetRole::OnSurface]
 			};
 
-			let (tw, th) = canvas.measure_text(&item.text, self.font_size);
+			let (tw, th) = Font::of(self.font, self.font_size).measure_text(&item.text);
 			let pos = Vec2::new(rect.x() + (rect.width() - tw) * 0.5, rect.y() + (rect.height() - th) * 0.5);
 			canvas.draw(TextShape::new(&item.text, font, self.font_size, pos, text_col));
 		}
@@ -534,29 +529,31 @@ impl MenuPopupOverlay {
 		Rect::new(x, y, w, h)
 	}
 
-	fn dismiss(&self, ctx: &mut EventCtx, action: Option<(String, String)>) {
+	/// Closes the menu and does what `chosen`, an item of the menu `title`, is for.
+	fn dismiss(&self, ctx: &mut EventCtx, chosen: Option<(PopupItem, String)>) {
 		let ov_id = ctx.node_id();
 		let owner_id = self.owner_id;
 		let return_focus = self.return_focus;
 		ctx.push_task(move |tree: &mut UiTree| {
 			tree.remove(ov_id);
 			tree.set_focus(return_focus);
+			// As with the keys, a text field takes its own commands such as copy before the menu.
+			let shortcut = chosen.as_ref().and_then(|(item, _)| Shortcut::parse(item.shortcut.as_deref()?));
+			let taken = shortcut.is_some_and(|shortcut| tree.command_text_input(&shortcut));
 			if let Some(bar) = tree.get_widget_mut::<MenuBar>(owner_id) {
 				bar.active_index = None;
 				bar.overlay_id = None;
-				if let Some((act, menu_title)) = action {
-					bar.fire_action(act, menu_title);
+				if let Some((item, title)) = chosen.filter(|_| !taken) {
+					bar.fire_action(item.action.unwrap_or(item.text), title);
 				}
 			}
 			tree.needs_redraw = true;
 		});
 	}
 
-	fn resolve_selected_action(&self, idx: usize, fallback_text: String) -> (String, String) {
-		let menu_title = self.menus.get(self.active_index).map(|m| m.text.clone()).unwrap_or_default();
-		let current_items = self.popup.current_items();
-		let act = current_items.get(idx).and_then(|it| it.action.clone()).unwrap_or(fallback_text);
-		(act, menu_title)
+	fn chosen(&self, index: usize) -> Option<(PopupItem, String)> {
+		let title = self.menus.get(self.active_index).map(|m| m.text.clone()).unwrap_or_default();
+		Some((self.popup.current_items().get(index)?.clone(), title))
 	}
 }
 
@@ -654,8 +651,7 @@ impl Widget for MenuPopupOverlay {
 						&& !self.menus[pressed].has_submenu()
 					{
 						let item = &self.menus[pressed];
-						let act = item.action.clone().unwrap_or_else(|| item.text.clone());
-						self.dismiss(ctx, Some((act, item.text.clone())));
+						self.dismiss(ctx, Some((item.clone(), item.text.clone())));
 					}
 					return EventResponse::Handled;
 				}
@@ -673,9 +669,8 @@ impl Widget for MenuPopupOverlay {
 				if prect.contains_point(*position) {
 					*self.selected_leaf.borrow_mut() = None;
 					self.popup.handle_event(ctx, event);
-					if let Some((idx, text)) = self.selected_leaf.borrow_mut().take() {
-						let action = self.resolve_selected_action(idx, text);
-						self.dismiss(ctx, Some(action));
+					if let Some((index, _)) = self.selected_leaf.borrow_mut().take() {
+						self.dismiss(ctx, self.chosen(index));
 					}
 				}
 				EventResponse::Handled
@@ -688,9 +683,8 @@ impl Widget for MenuPopupOverlay {
 				if key_name == "Escape" {
 					self.dismiss(ctx, None);
 				} else if self.popup.handle_event(ctx, event) == EventResponse::Handled {
-					if let Some((idx, text)) = self.selected_leaf.borrow_mut().take() {
-						let action = self.resolve_selected_action(idx, text);
-						self.dismiss(ctx, Some(action));
+					if let Some((index, _)) = self.selected_leaf.borrow_mut().take() {
+						self.dismiss(ctx, self.chosen(index));
 					}
 				} else if matches!(key_name.as_str(), "ArrowLeft" | "ArrowRight") {
 					let count = self.menus.len();

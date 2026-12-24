@@ -14,7 +14,7 @@ use nimbus_core::{
 	PropertyCtx, PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 
@@ -49,12 +49,11 @@ impl Default for Choice {
 
 impl Choice {
 	pub fn local_tab_rect(&self, height: f32, index: usize) -> Option<Rect<f32>> {
-		let fface = FontManager::default_font();
 		let mut x_off = -10.0;
 
 		for (i, tab) in self.tabs.iter().enumerate() {
 			x_off += 16.0;
-			let (tab_w, _) = fface.measure_text(tab, self.font_size);
+			let (tab_w, _) = Font::of(self.font, self.font_size).measure_text(tab);
 			if i == index {
 				return Some(Rect::new(x_off - 6.0, 0.0, tab_w + 12.0, height));
 			}
@@ -70,12 +69,11 @@ impl Choice {
 	}
 
 	pub fn tab_at_x(&self, bounds: Rect<f32>, x: f32) -> Option<usize> {
-		let fface = FontManager::default_font();
 		let mut x_off = bounds.x() - 10.0;
 
 		for (i, tab) in self.tabs.iter().enumerate() {
 			x_off += 16.0;
-			let (tab_w, _) = fface.measure_text(tab, self.font_size);
+			let (tab_w, _) = Font::of(self.font, self.font_size).measure_text(tab);
 			let tab_start = x_off - 6.0;
 			let tab_end = x_off + tab_w + 6.0;
 
@@ -137,18 +135,14 @@ impl Widget for Choice {
 			None
 		};
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
 		// 1. Draw all labels in unselected color (OnSurface) on the track
 		let mut x_off = bounds.x() - 10.0;
 		let mut label_positions = Vec::with_capacity(self.tabs.len());
 		for tab in &self.tabs {
 			x_off += 16.0;
-			let (tab_w, tab_h) = canvas.measure_text(tab, self.font_size);
+			let (tab_w, tab_h) = Font::of(self.font, self.font_size).measure_text(tab);
 			let text_y = bounds.y() + (bounds.height() - tab_h) * 0.5;
 			let pos = Vec2::new(x_off, text_y);
 			label_positions.push((pos, tab_w));

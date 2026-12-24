@@ -14,7 +14,7 @@ use nimbus_core::{
 	ObjectID, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 use crate::pane::DockPane;
@@ -455,11 +455,7 @@ impl Widget for DockArea {
 		let outer_r = self.corner_radius.unwrap_or(theme.radius.medium);
 		canvas.draw(RectShape::new(bounds, bg).radius(outer_r));
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
 		let pane_r = theme.radius.small;
 		let tab_r = theme.radius.small.min(self.tab_bar_height * 0.4);
@@ -516,7 +512,7 @@ impl Widget for DockArea {
 					));
 				}
 
-				let (_, th) = canvas.measure_text(&tab.title, self.font_size);
+				let (_, th) = Font::of(self.font, self.font_size).measure_text(&tab.title);
 				let text_col = if tab.active {
 					monet[MonetRole::OnSurface]
 				} else {
@@ -597,12 +593,8 @@ impl Widget for DockArea {
 		}
 
 		// Floating ghost tab following cursor
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
-		let (tw, th) = canvas.measure_text(&drag.title, self.font_size);
+		let font = Font::of(self.font, self.font_size);
+		let (tw, th) = Font::of(self.font, self.font_size).measure_text(&drag.title);
 		let ghost_w = tw + TAB_PADDING_X * 2.0;
 		let ghost_h = 26.0;
 		let ghost_rect = Rect::new(drag.pointer.x - ghost_w * 0.5, drag.pointer.y - ghost_h * 0.5, ghost_w, ghost_h);

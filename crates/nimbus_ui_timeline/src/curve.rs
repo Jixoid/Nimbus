@@ -14,7 +14,7 @@ use nimbus_core::{
 	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 use crate::model::{KeyframeInterp, TimelineTrack, parse_tracks_from_property};
@@ -174,11 +174,7 @@ impl Widget for CurveEditor {
 		);
 
 		let plot = self.plot_rect(bounds);
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
 		canvas.push_clip(bounds);
 
@@ -198,7 +194,7 @@ impl Widget for CurveEditor {
 				if val.abs() < 1e-3 { zero_col } else { grid_col },
 			));
 			let lbl = format!("{:.1}", val);
-			let (lw, lh) = canvas.measure_text(&lbl, self.font_size);
+			let (lw, lh) = Font::of(self.font, self.font_size).measure_text(&lbl);
 			canvas.draw(TextShape::new(
 				&lbl,
 				font,

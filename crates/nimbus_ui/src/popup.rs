@@ -15,7 +15,7 @@ use nimbus_core::{
 	PropertyValue, Shortcut, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 
@@ -316,7 +316,6 @@ impl Popup {
 		canvas: &mut Canvas2D,
 		theme: &nimbus_theme::Theme,
 		font: Font,
-		fface: &nimbus_render2d::FontFace,
 		bounds: Rect<f32>,
 		offset_x: f32,
 		title: Option<&str>,
@@ -358,7 +357,7 @@ impl Popup {
 				monet[MonetRole::OnSurface]
 			};
 
-			let (title_w, _) = fface.measure_text(t, self.font_size);
+			let (title_w, _) = font.measure_text(t);
 			let title_pos = Vec2::new(
 				header_rect.center().x - title_w * 0.5,
 				header_rect.center().y - self.font_size * 0.5,
@@ -420,8 +419,8 @@ impl Popup {
 			// Shortcut
 			if let Some(shortcut) = &item.shortcut {
 				let sc_size = self.font_size * 0.85;
-				let sc_font = Font::new(fface, sc_size);
-				let (sc_w, _) = fface.measure_text(shortcut, sc_size);
+				let sc_font = Font::of(self.font, sc_size);
+				let (sc_w, _) = sc_font.measure_text(shortcut);
 				let right_margin = if item.has_submenu() { 26.0 } else { 12.0 };
 				let sc_pos = Vec2::new(row_rect.max.x - right_margin - sc_w, row_rect.center().y - sc_size * 0.5);
 				canvas.draw(TextShape::new(shortcut, sc_font, sc_size, sc_pos, secondary_color));
@@ -461,23 +460,23 @@ fn draw_chevron_left(canvas: &mut Canvas2D, tip_x: f32, cy: f32, size: f32, thic
 
 impl Widget for Popup {
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
-		let fface = FontManager::default_font();
+		let font = Font::of(self.font, self.font_size);
 		let mut max_item_w = self.min_width;
 
 		let items = self.current_items();
 		let title = self.current_title();
 
 		if let Some(t) = title {
-			let (title_w, _) = fface.measure_text(t, self.font_size);
+			let (title_w, _) = font.measure_text(t);
 			max_item_w = max_item_w.max(title_w + 54.0);
 		}
 
 		for item in items {
 			if item.text != "-" {
-				let (text_w, _) = fface.measure_text(&item.text, self.font_size);
+				let (text_w, _) = font.measure_text(&item.text);
 				let mut w = text_w + 32.0;
 				if let Some(sc) = &item.shortcut {
-					let (sc_w, _) = fface.measure_text(sc, self.font_size * 0.85);
+					let (sc_w, _) = Font::of(self.font, self.font_size * 0.85).measure_text(sc);
 					w += sc_w + 16.0;
 				}
 				if item.has_submenu() {
@@ -515,11 +514,7 @@ impl Widget for Popup {
 		self.last_bounds.set(bounds);
 
 		let monet = &ctx.theme.monet;
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
 		// Shadow & Background Container
 		let shadow_color = Color::new(0.0, 0.0, 0.0, 0.35 * t);
@@ -554,7 +549,7 @@ impl Widget for Popup {
 			let prev_sub = !self.prev_stack.is_empty();
 
 			self.draw_menu_page(
-				canvas, ctx.theme, font, fface, bounds, out_offset, prev_title, prev_sub, prev_items, None, false,
+				canvas, ctx.theme, font, bounds, out_offset, prev_title, prev_sub, prev_items, None, false,
 			);
 
 			// Incoming Page
@@ -572,7 +567,6 @@ impl Widget for Popup {
 				canvas,
 				ctx.theme,
 				font,
-				fface,
 				bounds,
 				in_offset,
 				curr_title,
@@ -591,7 +585,6 @@ impl Widget for Popup {
 				canvas,
 				ctx.theme,
 				font,
-				fface,
 				bounds,
 				0.0,
 				curr_title,

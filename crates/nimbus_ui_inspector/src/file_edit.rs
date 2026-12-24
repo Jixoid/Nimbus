@@ -16,7 +16,7 @@ use nimbus_core::{
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_platform::dialog::FileDialog;
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 
@@ -266,22 +266,18 @@ impl Widget for FileEdit {
 
 		canvas.draw(RectShape::new(bounds, bg).radius(radius).border(border, border_w));
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
 		let mut x = bounds.x() + 8.0;
 
 		// Optional badge pill
 		if let Some(badge) = &self.badge {
-			let (bw, bh) = canvas.measure_text(badge, 10.5);
+			let (bw, bh) = Font::of(self.font, 10.5).measure_text(badge);
 			let pill = Rect::new(x, bounds.center().y - (bh + 6.0) * 0.5, bw + 10.0, bh + 6.0);
 			canvas.draw(RectShape::new(pill, monet[MonetRole::PrimaryContainer]).radius(ctx.theme.radius.xsmall));
 			canvas.draw(TextShape::new(
 				badge,
-				Font::new(fface, 10.5),
+				Font::of(self.font, 10.5),
 				10.5,
 				Vec2::new(pill.x() + 5.0, pill.center().y - bh * 0.5),
 				monet[MonetRole::OnPrimaryContainer],
@@ -305,10 +301,10 @@ impl Widget for FileEdit {
 			monet[MonetRole::OnSurface]
 		};
 		canvas.draw(RectShape::new(browse_rect, browse_bg).radius(ctx.theme.radius.xsmall));
-		let (dw, dh) = canvas.measure_text("...", 12.0);
+		let (dw, dh) = Font::of(self.font, 12.0).measure_text("...");
 		canvas.draw(TextShape::new(
 			"...",
-			Font::new(fface, 12.0),
+			Font::of(self.font, 12.0),
 			12.0,
 			Vec2::new(browse_rect.center().x - dw * 0.5, browse_rect.center().y - dh * 0.5),
 			browse_fg,
@@ -326,10 +322,10 @@ impl Widget for FileEdit {
 				monet[MonetRole::OnSurfaceVariant]
 			};
 			canvas.draw(RectShape::new(cr, cbg).radius(ctx.theme.radius.xsmall));
-			let (cw, ch) = canvas.measure_text("×", 12.0);
+			let (cw, ch) = Font::of(self.font, 12.0).measure_text("×");
 			canvas.draw(TextShape::new(
 				"×",
-				Font::new(fface, 12.0),
+				Font::of(self.font, 12.0),
 				12.0,
 				Vec2::new(cr.center().x - cw * 0.5, cr.center().y - ch * 0.5),
 				cfg,
@@ -344,9 +340,9 @@ impl Widget for FileEdit {
 		} else {
 			(self.path.as_str(), monet[MonetRole::OnSurface])
 		};
-		let (_, th) = canvas.measure_text(display, self.font_size);
+		let (_, th) = Font::of(self.font, self.font_size).measure_text(display);
 		canvas.draw(TextShape::new(
-			display,
+			&font.fit(display, clip_w),
 			font,
 			self.font_size,
 			Vec2::new(x, bounds.center().y - th * 0.5),

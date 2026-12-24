@@ -16,7 +16,7 @@ use nimbus_core::{
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Plane, Quat, Rad, Rect, Transform, Vec2, Vec3};
-use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 
 use crate::camera::{GizmoCamera, closest_axis_param, dist_point_to_segment_2d, point_in_quad_2d};
 
@@ -427,12 +427,8 @@ impl TransformGizmo {
 		if let Some(drag) = self.drag {
 			let deg = drag.current_angle_delta.to_degrees();
 			let label = format!("{:+.1}°", deg);
-			let fface = FontManager::default_font();
-			let font = match self.font {
-				Some(id) => Font::with_id(id, fface, 13.0),
-				None => Font::new(fface, 13.0),
-			};
-			let (tw, th) = canvas.measure_text(&label, 13.0);
+			let font = Font::of(self.font, 13.0);
+			let (tw, th) = Font::of(self.font, 13.0).measure_text(&label);
 			let pill = Rect::new(origin_2d.x - tw * 0.5 - 8.0, origin_2d.y - th * 0.5 - 4.0, tw + 16.0, th + 8.0);
 			canvas.draw(
 				RectShape::new(pill, Color::new(0.10, 0.10, 0.14, 0.88))

@@ -14,7 +14,7 @@ use nimbus_core::{
 	LayoutCtx, MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 use crate::scroll::ScrollState;
@@ -445,15 +445,8 @@ impl Widget for TreeView {
 			);
 		}
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
-		let badge_font = match self.font {
-			Some(id) => Font::with_id(id, fface, 10.5),
-			None => Font::new(fface, 10.5),
-		};
+		let font = Font::of(self.font, self.font_size);
+		let badge_font = Font::of(self.font, 10.5);
 
 		let inner_clip = Rect::new(
 			bounds.x() + 1.0,
@@ -523,32 +516,35 @@ impl Widget for TreeView {
 				text_x += 12.0;
 			}
 
-			let (_, th) = canvas.measure_text(&row.label, self.font_size);
+			let badge = row.badge.as_deref().and_then(|badge| {
+				let (bw, bh) = badge_font.measure_text(badge);
+				let x = row_rect.max.x - bw - 8.0;
+				(x > text_x + 24.0).then_some((badge, x, bh))
+			});
+			let text_end = badge.map_or(row_rect.max.x, |(_, x, _)| x) - 6.0;
+			let label = font.fit(&row.label, text_end - text_x);
+			let (_, th) = font.measure_text(&label);
 			canvas.draw(TextShape::new(
-				&row.label,
+				&label,
 				font,
 				self.font_size,
 				Vec2::new(text_x, row_rect.center().y - th * 0.5),
 				fg,
 			));
 
-			if let Some(badge) = &row.badge {
-				let (bw, bh) = canvas.measure_text(badge, 10.5);
-				let bx = row_rect.max.x - bw - 8.0;
-				if bx > text_x + 24.0 {
-					let bcol = if is_selected {
-						monet[MonetRole::OnPrimaryContainer]
-					} else {
-						monet[MonetRole::OnSurfaceVariant]
-					};
-					canvas.draw(TextShape::new(
-						badge,
-						badge_font,
-						10.5,
-						Vec2::new(bx, row_rect.center().y - bh * 0.5),
-						bcol,
-					));
-				}
+			if let Some((badge, x, height)) = badge {
+				let bcol = if is_selected {
+					monet[MonetRole::OnPrimaryContainer]
+				} else {
+					monet[MonetRole::OnSurfaceVariant]
+				};
+				canvas.draw(TextShape::new(
+					badge,
+					badge_font,
+					10.5,
+					Vec2::new(x, row_rect.center().y - height * 0.5),
+					bcol,
+				));
 			}
 		}
 

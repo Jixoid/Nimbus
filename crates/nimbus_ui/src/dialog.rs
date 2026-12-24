@@ -15,7 +15,7 @@ use nimbus_core::{
 	PropertyCtx, PropertyError, PropertyValue, Shortcut, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 use crate::{HBox, Spinner, Text};
@@ -387,12 +387,8 @@ impl Widget for Dialog {
 			if let Some(title) = &self.title
 				&& !title.is_empty()
 			{
-				let fface = FontManager::default_font();
-				let font = match self.font {
-					Some(id) => Font::with_id(id, fface, self.title_font_size),
-					None => Font::new(fface, self.title_font_size),
-				};
-				let (_, text_h) = canvas.measure_text(title, self.title_font_size);
+				let font = Font::of(self.font, self.title_font_size);
+				let (_, text_h) = Font::of(self.font, self.title_font_size).measure_text(title);
 				let mut text_col = self
 					.title_color
 					.map(|c| c.get(monet))
@@ -401,7 +397,18 @@ impl Widget for Dialog {
 
 				let tx = card_rect.x() + self.padding;
 				let ty = card_rect.y() + self.padding + (header_h - text_h) * 0.5;
-				canvas.draw(TextShape::new(title, font, self.title_font_size, Vec2::new(tx, ty), text_col));
+				let right = if self.closable {
+					self.close_button_rect(card_rect).x() - 6.0
+				} else {
+					card_rect.max.x - self.padding
+				};
+				canvas.draw(TextShape::new(
+					&font.fit(title, right - tx),
+					font,
+					self.title_font_size,
+					Vec2::new(tx, ty),
+					text_col,
+				));
 			}
 
 			if self.closable {

@@ -14,7 +14,7 @@ use nimbus_core::{
 	PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 
@@ -120,19 +120,15 @@ impl Widget for Switch {
 		);
 
 		if !self.label.is_empty() {
-			let (_, text_h) = canvas.measure_text(&self.label, self.font_size);
+			let (_, text_h) = Font::of(self.font, self.font_size).measure_text(&self.label);
 			let text_x = ctx.bounds.x();
 			let text_y = ctx.bounds.y() + (ctx.bounds.height() - text_h) * 0.5;
 
-			let fface = FontManager::default_font();
-			let font = match self.font {
-				Some(id) => Font::with_id(id, fface, self.font_size),
-				None => Font::new(fface, self.font_size),
-			};
+			let font = Font::of(self.font, self.font_size);
 
 			let text_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::OnSurface]);
 			canvas.draw(TextShape::new(
-				&self.label,
+				&font.fit(&self.label, ctx.bounds.width() - switch_w - 8.0),
 				font,
 				self.font_size,
 				Vec2::new(text_x, text_y),

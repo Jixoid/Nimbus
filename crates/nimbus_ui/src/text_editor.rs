@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use nimbus_core::{DrawCtx, EventCtx, ImeInputType, ImeState, utf16_to_utf8_offset, utf8_to_utf16_offset};
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 
@@ -37,11 +37,7 @@ pub struct LineStyle {
 
 impl LineStyle {
 	pub fn font(&self) -> Font<'static> {
-		let face = FontManager::default_font();
-		match self.font {
-			Some(id) => Font::with_id(id, face, self.font_size),
-			None => Font::new(face, self.font_size),
-		}
+		Font::of(self.font, self.font_size)
 	}
 }
 
@@ -440,11 +436,11 @@ impl TextEditor {
 		let monet = &ctx.theme.monet;
 		let shown = self.shown(style);
 		let x_of = |position: usize| match style.mask {
-			Some(mask) => self.text[..position].chars().count() as f32 * text_width(mask.encode_utf8(&mut [0; 4]), style.font_size),
-			None => text_width(&self.text[..position], style.font_size),
+			Some(mask) => self.text[..position].chars().count() as f32 * text_width(mask.encode_utf8(&mut [0; 4]), style.font()),
+			None => text_width(&self.text[..position], style.font()),
 		};
 		let caret = x_of(self.cursor);
-		let (_, height) = canvas.measure_text(&shown, style.font_size);
+		let (_, height) = style.font().measure_text(&shown);
 		let scroll = if x_of(self.text.len()) <= area.width() {
 			0.0
 		} else {
@@ -479,7 +475,7 @@ impl TextEditor {
 	/// The position under `x`, for a text drawn by [`Self::draw_line`].
 	pub fn position_at(&self, x: f32, area: Rect<f32>, style: &LineStyle, scroll_x: f32) -> usize {
 		let shown = self.shown(style);
-		let index = index_at_x(&shown, style.font_size, x - area.x() + scroll_x);
+		let index = index_at_x(&shown, style.font(), x - area.x() + scroll_x);
 		let characters = shown[..index].chars().count();
 		self.text.char_indices().nth(characters).map_or(self.text.len(), |(i, _)| i)
 	}
@@ -527,10 +523,9 @@ fn floor_boundary(text: &str, position: usize) -> usize {
 }
 
 /// The width of one line of text, with tabs.
-pub(crate) fn text_width(text: &str, font_size: f32) -> f32 {
-	let font = FontManager::default_font();
+pub(crate) fn text_width(text: &str, font: Font) -> f32 {
 	let tabs = text.matches('\t').count() as f32;
-	let width = |text: &str| font.measure_text(text, font_size).0;
+	let width = |text: &str| font.measure_text(text).0;
 	if tabs == 0.0 {
 		return width(text);
 	}
@@ -538,11 +533,11 @@ pub(crate) fn text_width(text: &str, font_size: f32) -> f32 {
 }
 
 /// The byte whose left edge is nearest to `x`.
-pub(crate) fn index_at_x(text: &str, font_size: f32, x: f32) -> usize {
+pub(crate) fn index_at_x(text: &str, font: Font, x: f32) -> usize {
 	let mut left = 0.0;
 	let mut buffer = [0; 4];
 	for (i, c) in text.char_indices() {
-		let width = text_width(c.encode_utf8(&mut buffer), font_size);
+		let width = text_width(c.encode_utf8(&mut buffer), font);
 		if x < left + width * 0.5 {
 			return i;
 		}

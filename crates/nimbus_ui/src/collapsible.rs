@@ -15,7 +15,7 @@ use nimbus_core::{
 	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 
@@ -268,15 +268,12 @@ impl Widget for Collapsible {
 		}
 		canvas.draw(header_shape);
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
-		let (_, text_h) = canvas.measure_text(&self.title, self.font_size);
+		let font = Font::of(self.font, self.font_size);
+		let title = font.fit(&self.title, header_rect.width() - 14.0 - 28.0);
+		let (_, text_h) = font.measure_text(&title);
 		let text_color = self.color.map(|c| c.get(monet)).unwrap_or_else(|| monet[MonetRole::OnSurface]);
 		let text_pos = Vec2::new(header_rect.x() + 14.0, header_rect.y() + (header_rect.height() - text_h) * 0.5);
-		canvas.draw(TextShape::new(&self.title, font, self.font_size, text_pos, text_color));
+		canvas.draw(TextShape::new(&title, font, self.font_size, text_pos, text_color));
 
 		let chevron_color = monet[MonetRole::OnSurfaceVariant];
 		let angle = t * std::f32::consts::FRAC_PI_2;

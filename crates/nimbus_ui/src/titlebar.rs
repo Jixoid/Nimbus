@@ -15,7 +15,7 @@ use nimbus_core::{
 	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 
@@ -290,21 +290,23 @@ impl Widget for TitleBar {
 
 		// Title text
 		if !self.title.is_empty() {
-			let fface = FontManager::default_font();
-			let (tw, th) = fface.measure_text(&self.title, self.font_size);
-			let font = match self.font {
-				Some(id) => Font::with_id(id, fface, self.font_size),
-				None => Font::new(fface, self.font_size),
-			};
+			let font = Font::of(self.font, self.font_size);
+			let buttons = self.button_rects(ctx.bounds);
+			let right = buttons.iter().map(|(_, rect)| rect.x()).fold(ctx.bounds.max.x, f32::min);
+			let title = font.fit(&self.title, right - ctx.bounds.x() - self.padding_x * 2.0);
+			let (tw, th) = font.measure_text(&title);
 
 			let text_x = match self.title_align {
 				TitleAlign::Left => ctx.bounds.x() + self.padding_x,
-				TitleAlign::Center => ctx.bounds.x() + (ctx.bounds.width() - tw) * 0.5,
+				TitleAlign::Center => {
+					let centered = ctx.bounds.x() + (ctx.bounds.width() - tw) * 0.5;
+					centered.min(right - self.padding_x - tw).max(ctx.bounds.x() + self.padding_x)
+				}
 			};
 			let text_y = ctx.bounds.y() + (ctx.bounds.height() - th) * 0.5;
 
 			canvas.draw(TextShape::new(
-				&self.title,
+				&title,
 				font,
 				self.font_size,
 				Vec2::new(text_x, text_y),

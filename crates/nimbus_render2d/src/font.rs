@@ -6,11 +6,12 @@
 //
 // Copyright Kadir Aydın
 
-use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 pub static DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../res/DejaVuSans.ttf");
 static DEFAULT_FONT: OnceLock<FontFace> = OnceLock::new();
+static FONTS: RwLock<Vec<(String, &'static FontFace)>> = RwLock::new(Vec::new());
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -62,69 +63,38 @@ impl FontFace {
 }
 
 
-pub struct FontManager {
-	fonts: Vec<FontFace>,
-	names: HashMap<String, FontId>,
-}
+/// The fonts of the program. A [`FontId`] names the same one in every window.
+pub struct FontManager;
 
 impl FontManager {
-	pub fn new() -> Self {
-		let default_face = Self::default_font_face().clone();
-		let mut names = HashMap::new();
-		names.insert("default".to_string(), FontId::DEFAULT);
-		Self {
-			fonts: vec![default_face],
-			names,
-		}
-	}
-
-	pub fn default_font_face() -> &'static FontFace {
-		DEFAULT_FONT.get_or_init(|| {
-			let font =
-				fontdue::Font::from_bytes(DEFAULT_FONT_BYTES, fontdue::FontSettings::default()).expect("Failed to parse embedded default font");
-
-			FontFace { inner: Arc::new(font) }
-		})
-	}
-
 	pub fn default_font() -> &'static FontFace {
-		Self::default_font_face()
+		DEFAULT_FONT.get_or_init(|| FontFace::from_bytes(DEFAULT_FONT_BYTES).expect("Failed to parse embedded default font"))
 	}
 
-	pub fn register(&mut self, name: impl Into<String>, font: FontFace) -> FontId {
-		let id = FontId(self.fonts.len() as u32);
-		let name_str = name.into();
-		self.names.insert(name_str, id);
-		self.fonts.push(font);
-		id
+	/// Registered fonts live as long as the program.
+	pub fn register(name: impl Into<String>, face: FontFace) -> FontId {
+		let mut fonts = FONTS.write().unwrap_or_else(PoisonError::into_inner);
+		fonts.push((name.into(), Box::leak(Box::new(face))));
+		FontId(fonts.len() as u32)
 	}
 
-	pub fn load_from_bytes(&mut self, name: impl Into<String>, bytes: &[u8]) -> Result<FontId, &'static str> {
-		let face = FontFace::from_bytes(bytes)?;
-		Ok(self.register(name, face))
+	pub fn load_from_bytes(name: impl Into<String>, bytes: &[u8]) -> Result<FontId, &'static str> {
+		Ok(Self::register(name, FontFace::from_bytes(bytes)?))
 	}
 
-	pub fn get(&self, id: FontId) -> Option<&FontFace> {
-		self.fonts.get(id.0 as usize)
+	/// The font registered last under `name`.
+	pub fn find(name: &str) -> Option<FontId> {
+		let fonts = FONTS.read().unwrap_or_else(PoisonError::into_inner);
+		fonts.iter().rposition(|(n, _)| n == name).map(|i| FontId(i as u32 + 1))
 	}
 
-	pub fn get_by_name(&self, name: &str) -> Option<FontId> {
-		self.names.get(name).copied()
-	}
-
-	pub fn font_or_default(&self, id: Option<FontId>) -> (FontId, &FontFace) {
-		if let Some(id) = id
-			&& let Some(face) = self.get(id)
-		{
-			return (id, face);
-		}
-		(FontId::DEFAULT, self.fonts.first().unwrap_or_else(|| Self::default_font_face()))
-	}
-}
-
-impl Default for FontManager {
-	fn default() -> Self {
-		Self::new()
+	pub fn face(id: FontId) -> Option<&'static FontFace> {
+		let index = (id.0 as usize).checked_sub(1);
+		let Some(index) = index else {
+			return Some(Self::default_font());
+		};
+		let fonts = FONTS.read().unwrap_or_else(PoisonError::into_inner);
+		fonts.get(index).map(|&(_, face)| face)
 	}
 }
 
@@ -134,6 +104,14 @@ pub struct Font<'a> {
 	id: FontId,
 	fface: &'a FontFace,
 	size: f32,
+}
+
+impl Font<'static> {
+	/// The font `id`, or the default one.
+	pub fn of(id: Option<FontId>, size: f32) -> Self {
+		id.and_then(|id| Some(Self::with_id(id, FontManager::face(id)?, size)))
+			.unwrap_or_else(|| Self::new(FontManager::default_font(), size))
+	}
 }
 
 impl<'a> Font<'a> {
@@ -163,5 +141,53 @@ impl<'a> Font<'a> {
 
 	pub fn measure_text(&self, text: &str) -> (f32, f32) {
 		self.fface.measure_text(text, self.size)
+	}
+
+	/// `text`, or as much of its start as fits into `width` with an ellipsis after it.
+	pub fn fit<'t>(&self, text: &'t str, width: f32) -> Cow<'t, str> {
+		// A width that went through a layout may have lost a little.
+		if self.measure_text(text).0 <= width + 0.5 {
+			return Cow::Borrowed(text);
+		}
+		let ellipsis = if self.fface.inner.lookup_glyph_index('…') == 0 {
+			"..."
+		} else {
+			"…"
+		};
+		let mut left = width - self.measure_text(ellipsis).0;
+		let end = text.char_indices().find(|&(_, ch)| {
+			left -= self.fface.inner.metrics(ch, self.size).advance_width;
+			left < 0.0
+		});
+		let kept = &text[..end.map_or(text.len(), |(at, _)| at)];
+		Cow::Owned(format!("{}{ellipsis}", kept.trim_end()))
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_registered_font_measures_and_is_found() {
+		let id = FontManager::load_from_bytes("test", DEFAULT_FONT_BYTES).unwrap();
+		assert_ne!(id, FontId::DEFAULT);
+		assert_eq!(FontManager::find("test"), Some(id));
+		assert_eq!(FontManager::find("none"), None);
+		assert_eq!(Font::of(Some(id), 14.0).id(), id);
+		assert_eq!(Font::of(Some(FontId(999)), 14.0).id(), FontId::DEFAULT);
+	}
+
+	#[test]
+	fn long_texts_end_with_an_ellipsis() {
+		let font = Font::of(None, 14.0);
+		let text = "a long name of a file.png";
+		let (full, _) = font.measure_text(text);
+		assert_eq!(font.fit(text, full), text);
+		let half = font.fit(text, full * 0.5);
+		assert!(half.ends_with('…') && text.starts_with(half.trim_end_matches('…')), "{half}");
+		assert!(font.measure_text(&half).0 <= full * 0.5);
+		assert_eq!(font.fit(text, 0.0), "…");
 	}
 }

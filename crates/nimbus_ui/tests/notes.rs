@@ -36,6 +36,8 @@ impl Notes {
 		let file = vec![
 			PopupItem::builder().text("Save").action("save").shortcut("Ctrl+S").build(),
 			PopupItem::builder().text("Find").action("find").shortcut("Ctrl+F").build(),
+			PopupItem::builder().text("Copy").action("copy").shortcut("Ctrl+C").build(),
+			PopupItem::builder().text("Paste").action("paste").shortcut("Ctrl+V").build(),
 		];
 		tree.insert_child(root, MenuBar::builder().menu("File", file).on_action(logger("menu")).build());
 		let title = tree.insert_child(
@@ -101,6 +103,16 @@ impl Notes {
 		for m in modifiers {
 			self.key(if *m == "Ctrl" { "Control" } else { m }, None, false);
 		}
+	}
+
+	/// Opens the menu with the pointer and chooses the item `index`.
+	fn choose(&mut self, index: usize) {
+		let bar = self.tree.bounds(self.tree.children(self.tree.roots[0])[0]);
+		self.click_at(Vec2::new(bar.x() + 20.0, bar.y() + bar.height() * 0.5), MouseButton::Left);
+		for _ in 0..=index {
+			self.press("ArrowDown");
+		}
+		self.press("Enter");
 	}
 
 	fn text(&self, id: ObjectID) -> String {
@@ -343,4 +355,29 @@ fn a_hidden_field_scrolls_into_view() {
 	tree.layout_all(Vec2::new(200.0, 200.0));
 	tree.focus_next(false);
 	assert!(tree.get_widget::<ScrollView>(scroll).unwrap().scroll_y.target_offset() > 900.0);
+}
+
+#[test]
+fn menu_items_act_on_the_focused_field() {
+	let mut app = Notes::open();
+	app.click(app.title);
+	app.press("Ctrl+a");
+	app.choose(2);
+	app.click(app.search);
+	app.choose(3);
+	assert_eq!(app.text(app.search), "hello world");
+	assert_eq!(app.tree.focused_node, Some(app.search));
+	assert!(app.log.borrow().is_empty());
+	app.choose(0);
+	app.click(app.list);
+	app.choose(2);
+	assert_eq!(*app.log.borrow(), ["menu save", "menu copy"]);
+}
+
+#[test]
+fn a_narrow_label_keeps_its_width() {
+	let mut tree = UiTree::new();
+	let label = tree.insert_root(Text::builder().text("a text that is far too long for its place").build());
+	tree.layout_all(Vec2::new(80.0, 40.0));
+	assert_eq!(tree.bounds(label).width(), 80.0);
 }

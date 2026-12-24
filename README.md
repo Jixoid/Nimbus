@@ -8,11 +8,11 @@ Other languages: [tr](README.tr.md)
 
 ## Features
 
-- **2D Renderer:** Vulkan 1.1+ rendering for desktop and Android, with HiDPI scaling and font atlas text rendering.
+- **2D Renderer:** Vulkan 1.1+ rendering for desktop and Android, with HiDPI scaling and font atlas text rendering. `FontManager::load_from_bytes("name", bytes)` gives the `FontId` that every widget with text takes; labels too long for their place end with an ellipsis.
 - **Declarative UI (QDL):** Simple markup for defining layouts, styles, and callbacks.
 - **Dynamic Theming:** Material 3 / Monet tonal palettes with light and dark mode support.
 - **Animations & Input:** Spring and easing animations, touch scrolling with stretch overscroll, drag & drop, and OS cursor support.
-- **Keyboard & Text:** Selection, clipboard, undo, and word movement in every text and number field; Tab navigation; arrow keys in lists, tabs, and menus; Escape closes dialogs. The `shortcut` of a menu item works by itself; `UiTree::register_shortcut_str("Ctrl+K", |tree: &mut UiTree| ...)` adds others, and `register_shortcut_in` limits one to a part of the window.
+- **Keyboard & Text:** Selection, clipboard, undo, and word movement in every text and number field; Tab navigation; arrow keys in lists, tabs, and menus; Escape closes dialogs. The `shortcut` of a menu item works by itself, and an item chosen while a text field has the focus is offered to that field first, so an Edit menu needs only names and shortcuts; `UiTree::register_shortcut_str("Ctrl+K", |tree: &mut UiTree| ...)` adds others, and `register_shortcut_in` limits one to a part of the window.
 - **Components (`nimbus_ui`):**
   - **Inputs & Controls:** `Button`, `Check`, `Radio`, `Switch`, `Slider`, `Interval`, `SpinBox`, `FloatSpinBox`, `Edit`, `TextArea`, `ComboBox`, `DragSource`, `DropZone`.
   - **Navigation & Data:** `Tabs`, `Choice`, `MenuBar`, `Popup`, `TreeView`, `Collapsible`.

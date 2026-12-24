@@ -774,6 +774,28 @@ impl UiTree {
 		})
 	}
 
+	/// Presses `shortcut` in the focused text field, as a menu item that shows it does. `false` if there is no such
+	/// field or it has no such command.
+	pub fn command_text_input(&mut self, shortcut: &Shortcut) -> bool {
+		if !shortcut.modifiers.blocks_text() || !self.focused_accepts_text_input() {
+			return false;
+		}
+		let event = InputEvent::Key {
+			key_name: shortcut.key.clone(),
+			text: None,
+			pressed: true,
+		};
+		let (mut redraw, mut layout) = (false, false);
+		let held = std::mem::replace(&mut self.modifiers, shortcut.modifiers);
+		let handled = self
+			.focused_node
+			.is_some_and(|id| self.send_event(id, &event, &mut redraw, &mut layout) == EventResponse::Handled);
+		self.modifiers = held;
+		self.needs_redraw |= redraw;
+		self.needs_layout |= layout;
+		handled
+	}
+
 	fn count_press(&mut self, button: MouseButton, position: Vec2<f32>) -> u32 {
 		let at = Instant::now();
 		let count = match &self.last_press {

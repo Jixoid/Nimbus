@@ -16,7 +16,7 @@ use nimbus_core::{
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2, Vec3};
-use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 
 use crate::camera::GizmoCamera;
 
@@ -231,12 +231,8 @@ impl Widget for OrientationGizmo {
 				.border(Color::new(1.0, 1.0, 1.0, bg_alpha * 0.45), 1.0),
 		);
 
-		let fface = FontManager::default_font();
 		let font_size = 11.0;
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, font_size),
-			None => Font::new(fface, font_size),
-		};
+		let font = Font::of(self.font, font_size);
 
 		let cam = self.camera_anim.value();
 		if self.camera_anim.is_animating() {
@@ -267,7 +263,7 @@ impl Widget for OrientationGizmo {
 				};
 				canvas.draw(RectShape::new(Rect::new(pos.x - r, pos.y - r, r * 2.0, r * 2.0), col).radius(r));
 
-				let (tw, th) = canvas.measure_text(ep.label, font_size);
+				let (tw, th) = Font::of(self.font, font_size).measure_text(ep.label);
 				canvas.draw(TextShape::new(
 					ep.label,
 					font,
@@ -290,11 +286,8 @@ impl Widget for OrientationGizmo {
 				);
 
 				if is_hovered {
-					let (tw, th) = canvas.measure_text(ep.label, 9.5);
-					let small_font = match self.font {
-						Some(id) => Font::with_id(id, fface, 9.5),
-						None => Font::new(fface, 9.5),
-					};
+					let (tw, th) = Font::of(self.font, 9.5).measure_text(ep.label);
+					let small_font = Font::of(self.font, 9.5);
 					canvas.draw(TextShape::new(
 						ep.label,
 						small_font,

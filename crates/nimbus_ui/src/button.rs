@@ -13,7 +13,7 @@ use nimbus_core::{
 	BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 
@@ -151,22 +151,13 @@ impl Widget for Button {
 		}
 		canvas.draw(shape);
 
-		let (text_w, text_h) = canvas.measure_text(&self.label, self.font_size);
+		let font = Font::of(self.font, self.font_size);
+		let label = font.fit(&self.label, ctx.bounds.width() - 8.0);
+		let (text_w, text_h) = font.measure_text(&label);
 		let text_x = ctx.bounds.x() + (ctx.bounds.width() - text_w) * 0.5;
 		let text_y = ctx.bounds.y() + (ctx.bounds.height() - text_h) * 0.5;
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
-		canvas.draw(TextShape::new(
-			&self.label,
-			font,
-			self.font_size,
-			Vec2::new(text_x, text_y),
-			fg_color,
-		));
+		canvas.draw(TextShape::new(&label, font, self.font_size, Vec2::new(text_x, text_y), fg_color));
 	}
 
 	fn focusable(&self) -> bool {

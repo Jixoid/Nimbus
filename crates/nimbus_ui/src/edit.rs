@@ -14,7 +14,7 @@ use nimbus_core::{
 	MethodCallback, MouseButton, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 use crate::text_editor::{LineStyle, TextEdit, TextEditor};
@@ -133,10 +133,9 @@ impl Widget for Edit {
 				.radius(border_radius),
 		);
 
-		let fface = FontManager::default_font();
 
 		if has_title {
-			let (title_w, _) = canvas.measure_text(&self.title, 12.0);
+			let (title_w, _) = Font::of(self.font, 12.0).measure_text(&self.title);
 			let notch_rect = Rect::new(
 				box_bounds.x() + 10.0,
 				box_bounds.y() - stroke_w * 0.5,
@@ -145,10 +144,7 @@ impl Widget for Edit {
 			);
 			canvas.draw(RectShape::new(notch_rect, monet[MonetRole::SurfaceContainer]));
 
-			let title_font = match self.font {
-				Some(id) => Font::with_id(id, fface, 12.0),
-				None => Font::new(fface, 12.0),
-			};
+			let title_font = Font::of(self.font, 12.0);
 			let title_color = if ctx.focused {
 				monet[MonetRole::Primary]
 			} else {
@@ -167,7 +163,7 @@ impl Widget for Edit {
 		if self.text().is_empty() && !self.placeholder.is_empty() {
 			let mut color = monet[MonetRole::OnSurfaceVariant];
 			color.a *= 0.7;
-			let (_, height) = canvas.measure_text(&self.placeholder, self.font_size);
+			let (_, height) = Font::of(self.font, self.font_size).measure_text(&self.placeholder);
 			let position = Vec2::new(area.x(), area.center().y - height * 0.5);
 			canvas.push_clip(area);
 			canvas.draw(TextShape::new(

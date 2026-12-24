@@ -8,11 +8,11 @@ Diğer diller: [en](README.md)
 
 ## Özellikler
 
-- **2D Çizim Motoru:** Masaüstü ve Android için Vulkan 1.1+ desteği, HiDPI ölçekleme ve font atlası ile metin çizimi.
+- **2D Çizim Motoru:** Masaüstü ve Android için Vulkan 1.1+ desteği, HiDPI ölçekleme ve font atlası ile metin çizimi. `FontManager::load_from_bytes("ad", bytes)`, metni olan her bileşenin aldığı `FontId`'yi verir; yerine sığmayan etiketler üç noktayla biter.
 - **Bildirimsel Arayüz (QDL):** Yerleşim, stil ve olay bağlamalarını tanımlamak için sade bir işaretleme dili.
 - **Dinamik Tema:** Açık ve koyu mod destekli Material 3 / Monet renk paletleri.
 - **Animasyon & Girdi:** Yay ve geçiş eğrisi animasyonları, esneyen overscroll ile dokunmatik kaydırma, sürükle-bırak ve işletim sistemi imleç desteği.
-- **Klavye & Metin:** Bütün metin ve sayı alanlarında seçim, pano, geri alma ve kelime kelime gezinme; Tab ile gezinme; liste, sekme ve menülerde ok tuşları; diyalogları kapatan Escape. Menü öğesinin `shortcut` değeri kendiliğinden çalışır; `UiTree::register_shortcut_str("Ctrl+K", |tree: &mut UiTree| ...)` başka kısayollar ekler, `register_shortcut_in` ise kısayolu pencerenin bir bölümüyle sınırlar.
+- **Klavye & Metin:** Bütün metin ve sayı alanlarında seçim, pano, geri alma ve kelime kelime gezinme; Tab ile gezinme; liste, sekme ve menülerde ok tuşları; diyalogları kapatan Escape. Menü öğesinin `shortcut` değeri kendiliğinden çalışır; bir metin alanı odaktayken seçilen öğe önce o alana sunulur, yani Düzen menüsüne yalnızca ad ve kısayol yazmak yeter; `UiTree::register_shortcut_str("Ctrl+K", |tree: &mut UiTree| ...)` başka kısayollar ekler, `register_shortcut_in` ise kısayolu pencerenin bir bölümüyle sınırlar.
 - **Bileşenler (`nimbus_ui`):**
   - **Girdi & Kontroller:** `Button`, `Check`, `Radio`, `Switch`, `Slider`, `Interval`, `SpinBox`, `FloatSpinBox`, `Edit`, `TextArea`, `ComboBox`, `DragSource`, `DropZone`.
   - **Gezinme & Veri:** `Tabs`, `Choice`, `MenuBar`, `Popup`, `TreeView`, `Collapsible`.

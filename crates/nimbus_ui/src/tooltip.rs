@@ -14,7 +14,7 @@ use nimbus_core::{
 	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, LayoutCtx, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 
@@ -114,8 +114,7 @@ impl Tooltip {
 		);
 
 		// Bubble text
-		let fface = FontManager::default_font();
-		let (tw, th) = fface.measure_text(&self.text, self.font_size);
+		let (tw, th) = Font::of(self.font, self.font_size).measure_text(&self.text);
 		let text_pos = Vec2::new(bubble_rect.center().x - tw * 0.5, bubble_rect.center().y - th * 0.5);
 		canvas.draw(TextShape::new(&self.text, font, self.font_size, text_pos, text_color));
 
@@ -204,8 +203,7 @@ impl Widget for Tooltip {
 			}
 			constraints.constrain(Vec2::new(max_w, max_h))
 		} else {
-			let fface = FontManager::default_font();
-			let (tw, th) = fface.measure_text(&self.text, self.font_size);
+			let (tw, th) = Font::of(self.font, self.font_size).measure_text(&self.text);
 			let w = tw + 20.0;
 			let h = (th + 10.0).max(24.0);
 			constraints.constrain(Vec2::new(w.ceil(), h.ceil()))
@@ -227,13 +225,9 @@ impl Widget for Tooltip {
 			return;
 		}
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
-		let (tw, th) = fface.measure_text(&self.text, self.font_size);
+		let (tw, th) = Font::of(self.font, self.font_size).measure_text(&self.text);
 		let bubble_w = (tw + 16.0).max(36.0);
 		let bubble_h = (th + 8.0).max(22.0);
 

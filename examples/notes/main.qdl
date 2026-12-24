@@ -24,6 +24,18 @@ root qstd::vbox {
         ]
       },
       {
+        text: "Edit",
+        items: [
+          { text: "Undo", shortcut: "Ctrl+Z" },
+          { text: "Redo", shortcut: "Ctrl+Shift+Z" },
+          "-",
+          { text: "Cut", shortcut: "Ctrl+X" },
+          { text: "Copy", shortcut: "Ctrl+C" },
+          { text: "Paste", shortcut: "Ctrl+V" },
+          { text: "Select All", shortcut: "Ctrl+A" }
+        ]
+      },
+      {
         text: "View",
         items: [
           { text: "Find", shortcut: "Ctrl+F", action: "find" },

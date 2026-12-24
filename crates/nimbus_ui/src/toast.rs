@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use nimbus_core::{Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, LayoutCtx, ObjectID, UiTree, Widget};
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 
@@ -393,7 +393,6 @@ impl Widget for ToastHost {
 		let now = Instant::now();
 		let monet = &ctx.theme.monet;
 		let rects = self.card_rects(ctx.bounds);
-		let fface = FontManager::default_font();
 
 		let mut needs_redraw = false;
 		let mut needs_layout = false;
@@ -492,21 +491,21 @@ impl Widget for ToastHost {
 			let mut text_y = card.y() + TOAST_PADDING_Y;
 			if let Some(title) = &entry.toast.title {
 				let title_size = entry.toast.font_size + 1.0;
-				let title_font = match entry.toast.font {
-					Some(id) => Font::with_id(id, fface, title_size),
-					None => Font::new(fface, title_size),
-				};
+				let title_font = Font::of(entry.toast.font, title_size);
 				let mut title_col = monet[MonetRole::OnSurface];
 				title_col.a *= t;
-				let (_, th) = canvas.measure_text(title, title_size);
-				canvas.draw(TextShape::new(title, title_font, title_size, Vec2::new(text_x, text_y), title_col));
+				let (_, th) = title_font.measure_text(title);
+				canvas.draw(TextShape::new(
+					&title_font.fit(title, text_w),
+					title_font,
+					title_size,
+					Vec2::new(text_x, text_y),
+					title_col,
+				));
 				text_y += th + 4.0;
 			}
 
-			let msg_font = match entry.toast.font {
-				Some(id) => Font::with_id(id, fface, entry.toast.font_size),
-				None => Font::new(fface, entry.toast.font_size),
-			};
+			let msg_font = Font::of(entry.toast.font, entry.toast.font_size);
 			let mut msg_col = if entry.toast.title.is_some() {
 				monet[MonetRole::OnSurfaceVariant]
 			} else {
@@ -514,7 +513,7 @@ impl Widget for ToastHost {
 			};
 			msg_col.a *= t;
 			canvas.draw(TextShape::new(
-				&entry.toast.message,
+				&msg_font.fit(&entry.toast.message, text_w),
 				msg_font,
 				entry.toast.font_size,
 				Vec2::new(text_x, text_y),

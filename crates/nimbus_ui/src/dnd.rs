@@ -12,7 +12,7 @@ use nimbus_core::{
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 
@@ -65,9 +65,12 @@ impl DragSource {
 
 impl Widget for DragSource {
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
-		let fface = FontManager::default_font();
-		let (tw, th) = fface.measure_text(&self.text, self.font_size);
-		let badge_w = self.badge.as_deref().map(|b| fface.measure_text(b, 11.0).0 + 22.0).unwrap_or(0.0);
+		let (tw, th) = Font::of(self.font, self.font_size).measure_text(&self.text);
+		let badge_w = self
+			.badge
+			.as_deref()
+			.map(|b| Font::of(self.font, 11.0).measure_text(b).0 + 22.0)
+			.unwrap_or(0.0);
 		let min_w = tw + badge_w + 54.0;
 		let w = if constraints.max_width.is_finite() {
 			constraints.max_width.max(min_w)
@@ -119,12 +122,8 @@ impl Widget for DragSource {
 			x += 14.0;
 		}
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
-		let (_, th) = canvas.measure_text(&self.text, self.font_size);
+		let font = Font::of(self.font, self.font_size);
+		let (_, th) = Font::of(self.font, self.font_size).measure_text(&self.text);
 		canvas.draw(TextShape::new(
 			&self.text,
 			font,
@@ -136,7 +135,7 @@ impl Widget for DragSource {
 		// Optional badge pill on right
 		if let Some(badge) = &self.badge {
 			let bsize = 11.0;
-			let (bw, bh) = canvas.measure_text(badge, bsize);
+			let (bw, bh) = Font::of(self.font, bsize).measure_text(badge);
 			let pill_w = bw + 14.0;
 			let pill_h = (bh + 6.0).max(20.0);
 			let pill = Rect::new(
@@ -156,7 +155,7 @@ impl Widget for DragSource {
 			canvas.draw(RectShape::new(pill, pill_bg).radius(ctx.theme.radius.xsmall));
 			canvas.draw(TextShape::new(
 				badge,
-				Font::new(fface, bsize),
+				Font::of(self.font, bsize),
 				bsize,
 				Vec2::new(pill.x() + 7.0, pill.y() + (pill_h - bh) * 0.5),
 				pill_fg,
@@ -425,11 +424,7 @@ impl Widget for DropZone {
 
 		canvas.draw(RectShape::new(bounds, bg).radius(radius).border(border, border_w));
 
-		let fface = FontManager::default_font();
-		let title_font = match self.font {
-			Some(id) => Font::with_id(id, fface, 14.0),
-			None => Font::new(fface, 14.0),
-		};
+		let title_font = Font::of(self.font, 14.0);
 		let title_color = match self.hover_state {
 			DropHoverState::Accepted => monet[MonetRole::Primary],
 			DropHoverState::Rejected => monet[MonetRole::Error],
@@ -445,7 +440,7 @@ impl Widget for DropZone {
 
 		// Accept filter badge in top-right
 		let filter_text = self.accept.join(", ");
-		let (fw, fh) = canvas.measure_text(&filter_text, 10.5);
+		let (fw, fh) = Font::of(self.font, 10.5).measure_text(&filter_text);
 		let badge_w = fw + 12.0;
 		let badge_h = (fh + 5.0).max(18.0);
 		let badge_rect = Rect::new(bounds.max.x - badge_w - 12.0, bounds.y() + 11.0, badge_w, badge_h);
@@ -457,7 +452,7 @@ impl Widget for DropZone {
 		canvas.draw(RectShape::new(badge_rect, badge_bg).radius(ctx.theme.radius.xsmall));
 		canvas.draw(TextShape::new(
 			&filter_text,
-			Font::new(fface, 10.5),
+			Font::of(self.font, 10.5),
 			10.5,
 			Vec2::new(badge_rect.x() + 6.0, badge_rect.y() + (badge_h - fh) * 0.5),
 			badge_fg,
@@ -476,7 +471,7 @@ impl Widget for DropZone {
 				DropHoverState::Rejected => "Incompatible item type",
 				DropHoverState::Idle => self.hint.as_str(),
 			};
-			let (mw, mh) = canvas.measure_text(msg, self.font_size);
+			let (mw, mh) = Font::of(self.font, self.font_size).measure_text(msg);
 			let msg_color = match self.hover_state {
 				DropHoverState::Accepted => monet[MonetRole::Primary],
 				DropHoverState::Rejected => monet[MonetRole::Error],
@@ -484,7 +479,7 @@ impl Widget for DropZone {
 			};
 			canvas.draw(TextShape::new(
 				msg,
-				Font::new(fface, self.font_size),
+				Font::of(self.font, self.font_size),
 				self.font_size,
 				Vec2::new(
 					bounds.x() + (bounds.width() - mw) * 0.5,
@@ -499,10 +494,10 @@ impl Widget for DropZone {
 			for item in &self.items {
 				let row = Rect::new(bounds.x() + 14.0, y, row_w, row_h);
 				canvas.draw(RectShape::new(row, monet[MonetRole::SurfaceContainerHigh]).radius(ctx.theme.radius.xsmall));
-				let (_, th) = canvas.measure_text(item, 12.0);
+				let (_, th) = Font::of(self.font, 12.0).measure_text(item);
 				canvas.draw(TextShape::new(
 					item,
-					Font::new(fface, 12.0),
+					Font::of(self.font, 12.0),
 					12.0,
 					Vec2::new(row.x() + 10.0, row.y() + (row_h - th) * 0.5),
 					monet[MonetRole::OnSurface],

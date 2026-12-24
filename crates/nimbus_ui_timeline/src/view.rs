@@ -15,7 +15,7 @@ use nimbus_core::{
 	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 use crate::model::{Keyframe, TimelineTrack, parse_tracks_from_property};
@@ -291,11 +291,7 @@ impl Widget for TimelineView {
 				.border(monet[MonetRole::SurfaceOutlineVariant], theme.stroke.thin),
 		);
 
-		let fface = FontManager::default_font();
-		let font = match self.font {
-			Some(id) => Font::with_id(id, fface, self.font_size),
-			None => Font::new(fface, self.font_size),
-		};
+		let font = Font::of(self.font, self.font_size);
 
 		canvas.push_clip(bounds);
 
@@ -315,7 +311,7 @@ impl Widget for TimelineView {
 		// Corner time readout
 		let frame_num = (cur_time * self.fps).round() as i32;
 		let time_label = format!("{:.2}s  (f{})", cur_time, frame_num);
-		let (_, th) = canvas.measure_text(&time_label, self.font_size);
+		let (_, th) = Font::of(self.font, self.font_size).measure_text(&time_label);
 		canvas.draw(TextShape::new(
 			&time_label,
 			font,
@@ -370,9 +366,10 @@ impl Widget for TimelineView {
 			} else {
 				monet[MonetRole::OnSurface]
 			};
-			let (_, nth) = canvas.measure_text(&track.name, self.font_size);
+			let (mute_r, lock_r) = self.header_btn_rects(bounds, ti);
+			let (_, nth) = font.measure_text(&track.name);
 			canvas.draw(TextShape::new(
-				&track.name,
+				&font.fit(&track.name, mute_r.x() - 6.0 - (bounds.x() + 24.0)),
 				font,
 				self.font_size,
 				Vec2::new(bounds.x() + 24.0, y + (self.row_height - nth) * 0.5),
@@ -380,7 +377,6 @@ impl Widget for TimelineView {
 			));
 
 			// Mute (M) & Lock (L) buttons
-			let (mute_r, lock_r) = self.header_btn_rects(bounds, ti);
 			for (btn_r, active, lbl) in [(mute_r, track.muted, "M"), (lock_r, track.locked, "L")] {
 				let bcol = if active {
 					monet[MonetRole::Primary]
@@ -393,11 +389,8 @@ impl Widget for TimelineView {
 					monet[MonetRole::OnSurfaceVariant]
 				};
 				canvas.draw(RectShape::new(btn_r, bcol).radius(theme.radius.xsmall));
-				let (lw, lh) = canvas.measure_text(lbl, 10.0);
-				let small_font = match self.font {
-					Some(id) => Font::with_id(id, fface, 10.0),
-					None => Font::new(fface, 10.0),
-				};
+				let (lw, lh) = Font::of(self.font, 10.0).measure_text(lbl);
+				let small_font = Font::of(self.font, 10.0);
 				canvas.draw(TextShape::new(
 					lbl,
 					small_font,
@@ -499,7 +492,7 @@ impl Widget for TimelineView {
 						.border(tcol, theme.stroke.thin),
 				);
 				if cr.width() > 28.0 {
-					let (_, lh) = canvas.measure_text(&clip.label, 11.0);
+					let (_, lh) = Font::of(self.font, 11.0).measure_text(&clip.label);
 					canvas.draw(TextShape::new(
 						&clip.label,
 						font,

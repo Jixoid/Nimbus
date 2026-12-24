@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use nimbus_core::{Animated, BoxConstraints, DrawCtx, Easing, LayoutCtx, PropertyCtx, PropertyValue, Widget};
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
 
@@ -150,12 +150,8 @@ impl Widget for ProgressBar {
 		};
 
 		if let Some(t) = text_content {
-			let fface = FontManager::default_font();
-			let font = match self.font {
-				Some(id) => Font::with_id(id, fface, self.font_size),
-				None => Font::new(fface, self.font_size),
-			};
-			let (tw, th) = canvas.measure_text(&t, self.font_size);
+			let font = Font::of(self.font, self.font_size);
+			let (tw, th) = Font::of(self.font, self.font_size).measure_text(&t);
 			let tx = bounds.center().x - tw * 0.5;
 			let ty = bounds.center().y - th * 0.5;
 
