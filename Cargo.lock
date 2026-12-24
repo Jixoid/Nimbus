@@ -1315,10 +1315,12 @@ dependencies = [
 name = "nimbus_render2d"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "fontdue",
  "nimbus_except",
  "nimbus_math",
  "nimbus_rhi",
+ "nimbus_rhi_vk",
 ]
 
 [[package]]
