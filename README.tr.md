@@ -8,7 +8,7 @@ Diğer diller: [en](README.md)
 
 ## Özellikler
 
-- **2D Çizim Motoru:** Masaüstü ve Android için Vulkan 1.1+ desteği, HiDPI ölçekleme ve font atlası ile metin çizimi. `FontManager::load_from_bytes("ad", bytes)`, metni olan her bileşenin aldığı `FontId`'yi verir; yerine sığmayan etiketler üç noktayla biter.
+- **2D Çizim Motoru:** Masaüstü ve Android için Vulkan 1.1+ desteği, HiDPI ölçekleme ve font atlası ile metin çizimi. Yeni Vulkan özellikleri cihazda varsa kullanılır, hiçbiri zorunlu değildir. Başka bir GPU cihazının görüntülerini gösteren programlar (oyun motoru gibi) `external_memory` özelliğini açar. `FontManager::load_from_bytes("ad", bytes)`, metni olan her bileşenin aldığı `FontId`'yi verir; yerine sığmayan etiketler üç noktayla biter.
 - **Bildirimsel Arayüz (QDL):** Yerleşim, stil ve olay bağlamalarını tanımlamak için sade bir işaretleme dili.
 - **Dinamik Tema:** Açık ve koyu mod destekli Material 3 / Monet renk paletleri.
 - **Animasyon & Girdi:** Yay ve geçiş eğrisi animasyonları, esneyen overscroll ile dokunmatik kaydırma, sürükle-bırak ve işletim sistemi imleç desteği.

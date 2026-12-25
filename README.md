@@ -8,7 +8,7 @@ Other languages: [tr](README.tr.md)
 
 ## Features
 
-- **2D Renderer:** Vulkan 1.1+ rendering for desktop and Android, with HiDPI scaling and font atlas text rendering. `FontManager::load_from_bytes("name", bytes)` gives the `FontId` that every widget with text takes; labels too long for their place end with an ellipsis.
+- **2D Renderer:** Vulkan 1.1+ rendering for desktop and Android, with HiDPI scaling and font atlas text rendering. Newer Vulkan features are used where a device has them, none is needed. Programs that show the images of another GPU device (a game engine) turn on the `external_memory` feature. `FontManager::load_from_bytes("name", bytes)` gives the `FontId` that every widget with text takes; labels too long for their place end with an ellipsis.
 - **Declarative UI (QDL):** Simple markup for defining layouts, styles, and callbacks.
 - **Dynamic Theming:** Material 3 / Monet tonal palettes with light and dark mode support.
 - **Animations & Input:** Spring and easing animations, touch scrolling with stretch overscroll, drag & drop, and OS cursor support.

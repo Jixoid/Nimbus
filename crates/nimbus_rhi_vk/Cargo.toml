@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[features]
+external_memory = []
+
 [dependencies]
 bitflags = "2.13.2"
 raw-window-handle = "0.6"

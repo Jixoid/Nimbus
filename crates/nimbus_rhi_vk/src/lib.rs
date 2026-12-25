@@ -9,6 +9,7 @@
 
 pub mod command;
 pub mod convert;
+#[cfg(feature = "external_memory")]
 pub mod external;
 pub mod manager;
 pub mod object;
@@ -19,6 +20,7 @@ pub mod sync;
 
 pub use command::*;
 pub use convert::*;
+#[cfg(feature = "external_memory")]
 pub use external::*;
 pub use manager::*;
 pub use object::*;

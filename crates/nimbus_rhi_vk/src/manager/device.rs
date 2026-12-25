@@ -20,7 +20,7 @@ use nimbus_rhi::{
 	RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain, TextureSlot, View2,
 };
 
-#[cfg(any(unix, windows))]
+#[cfg(all(feature = "external_memory", any(unix, windows)))]
 use crate::external::ImportedExternalTexture;
 
 use crate::manager::{VkAllocator, VkCommandManager, VkPipelineManager, VkSurface, VkSwapchain, VkUploader};
@@ -583,11 +583,11 @@ impl VkDevice {
 		if has_ext(ash::khr::swapchain::NAME) {
 			enabled_dev_extensions.push(ash::khr::swapchain::NAME.as_ptr());
 		}
-		#[cfg(unix)]
+		#[cfg(all(feature = "external_memory", unix))]
 		if has_ext(ash::khr::external_memory_fd::NAME) {
 			enabled_dev_extensions.push(ash::khr::external_memory_fd::NAME.as_ptr());
 		}
-		#[cfg(windows)]
+		#[cfg(all(feature = "external_memory", windows))]
 		if has_ext(ash::khr::external_memory_win32::NAME) {
 			enabled_dev_extensions.push(ash::khr::external_memory_win32::NAME.as_ptr());
 		}
@@ -994,16 +994,16 @@ impl Device for VkDevice {
 		format: Format,
 		existing_texture_id: Option<u32>,
 	) -> RhiResult<Box<dyn ImportedTexture>> {
-		#[cfg(any(unix, windows))]
+		#[cfg(all(feature = "external_memory", any(unix, windows)))]
 		{
 			let imported = ImportedExternalTexture::import(self, handle, allocation_size, width, height, format, existing_texture_id)?;
 			Ok(Box::new(imported))
 		}
-		#[cfg(not(any(unix, windows)))]
+		#[cfg(not(all(feature = "external_memory", any(unix, windows))))]
 		{
 			let _ = (handle, allocation_size, width, height, format, existing_texture_id);
-			Err(RhiError::BackendError(
-				"External memory import is not supported on this platform".into(),
+			Err(RhiError::Unsupported(
+				"importing textures needs the external_memory feature of Nimbus".into(),
 			))
 		}
 	}
