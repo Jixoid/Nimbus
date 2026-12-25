@@ -56,7 +56,7 @@ impl Default for FileEdit {
 		Self {
 			title: String::new(),
 			path: String::new(),
-			placeholder: "Dosya seç veya sürükle-bırak...".to_string(),
+			placeholder: "Pick a file or drop it here...".to_string(),
 			badge: None,
 			accept: vec![
 				"nimbus/tree_item".to_string(),

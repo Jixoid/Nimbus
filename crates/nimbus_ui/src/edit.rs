@@ -35,7 +35,10 @@ pub struct Edit {
 	pub font_size: f32,
 	pub border_radius: Option<f32>,
 	pub on_changed: Option<MethodCallback>,
+	/// Enter, or the focus leaving a changed field.
 	pub on_submit: Option<MethodCallback>,
+	/// Enter only.
+	pub on_enter: Option<MethodCallback>,
 
 	scroll_x: Cell<f32>,
 	last_bounds: Cell<Rect<f32>>,
@@ -55,6 +58,7 @@ impl Default for Edit {
 			border_radius: None,
 			on_changed: None,
 			on_submit: None,
+			on_enter: None,
 			scroll_x: Cell::new(0.0),
 			last_bounds: Cell::new(Rect::ZERO),
 			is_dragging: false,
@@ -64,6 +68,10 @@ impl Default for Edit {
 }
 
 impl Edit {
+	pub fn set_text(&mut self, text: impl Into<String>) {
+		self.editor.set_text(text);
+	}
+
 	pub fn text(&self) -> &str {
 		self.editor.text()
 	}
@@ -211,7 +219,12 @@ impl Widget for Edit {
 
 			InputEvent::Key {
 				key_name, pressed: true, ..
-			} if key_name == "Enter" && !ctx.modifiers().blocks_text() => self.submit(),
+			} if key_name == "Enter" && !ctx.modifiers().blocks_text() => {
+				self.submit();
+				if let Some(cb) = &self.on_enter {
+					cb.call1(self.editor.text().to_string());
+				}
+			}
 
 			InputEvent::Key {
 				key_name,
@@ -278,13 +291,17 @@ impl Widget for Edit {
 	}
 
 	fn is_method(&self, name: &str) -> bool {
-		matches!(name, "on_changed" | "on_submit")
+		matches!(name, "on_changed" | "on_submit" | "on_enter")
 	}
 
 	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {
 		match method_name {
 			"on_changed" => {
 				self.on_changed = Some(callback);
+				true
+			}
+			"on_enter" => {
+				self.on_enter = Some(callback);
 				true
 			}
 			"on_submit" => {
@@ -355,6 +372,11 @@ impl EditBuilder {
 
 	pub fn on_changed<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
 		self.inner.on_changed = Some(MethodCallback::new(callback));
+		self
+	}
+
+	pub fn on_enter<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_enter = Some(MethodCallback::new(callback));
 		self
 	}
 

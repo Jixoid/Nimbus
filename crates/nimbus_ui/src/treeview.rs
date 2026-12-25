@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DragPayload, DragPreview, DrawCtx, DropEffect, EventCtx, EventResponse, InputEvent, IntoMethod,
-	LayoutCtx, MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, Widget,
+	LayoutCtx, MethodCallback, Modifiers, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
@@ -125,10 +125,21 @@ pub struct TreeView {
 	pub font_size: f32,
 
 	pub selected: Option<TreePath>,
+	/// With `multi_select`: every selected item, `selected` included.
+	pub selection: Vec<TreePath>,
+	/// Ctrl+click adds an item to the selection or takes it out, Shift+click selects a range.
+	pub multi_select: bool,
 	pub scroll: ScrollState,
 
 	pub on_selected: Option<MethodCallback>,
+	/// The ids of the moved item and its new parent.
 	pub on_reparented: Option<MethodCallback>,
+	/// Id and label of an item without children that was double-clicked, or Enter pressed on it.
+	pub on_activated: Option<MethodCallback>,
+	/// Right click: id and label of the item (empty strings below the last one), then the position in the window.
+	pub on_context: Option<MethodCallback>,
+	/// The ids of all selected items, after a click that changed more than one of them.
+	pub on_selection_changed: Option<MethodCallback>,
 
 	visible_rows: Vec<VisibleRow>,
 	hovered_row: Option<usize>,
@@ -155,9 +166,14 @@ impl Default for TreeView {
 			font: None,
 			font_size: 13.5,
 			selected: None,
+			selection: Vec::new(),
+			multi_select: false,
 			scroll: ScrollState::new(),
 			on_selected: None,
 			on_reparented: None,
+			on_activated: None,
+			on_context: None,
+			on_selection_changed: None,
 			visible_rows: Vec::new(),
 			hovered_row: None,
 			pressed_row: None,
@@ -308,10 +324,64 @@ impl TreeView {
 	}
 
 	fn select(&mut self, path: TreePath) {
+		let had_more = self.selection.len() > 1;
+		self.selection = vec![path.clone()];
 		self.selected = Some(path.clone());
 		if let Some(item) = self.item_at(&path)
 			&& let Some(cb) = &self.on_selected
 		{
+			cb.call2(item.id.clone(), item.label.clone());
+		}
+		if had_more {
+			self.report_selection();
+		}
+	}
+
+	fn report_selection(&self) {
+		if let Some(cb) = &self.on_selection_changed {
+			let ids = self.selection.iter().filter_map(|p| self.item_at(p)).map(|i| PropertyValue::String(i.id.clone()));
+			cb.call(&[PropertyValue::Array(ids.collect())]);
+		}
+	}
+
+	fn is_in_selection(&self, path: &[usize]) -> bool {
+		self.selected.as_deref() == Some(path) || (self.multi_select && self.selection.iter().any(|p| p == path))
+	}
+
+	fn click(&mut self, path: TreePath, modifiers: Modifiers) {
+		if self.selection.is_empty() {
+			self.selection.extend(self.selected.clone());
+		}
+		if self.multi_select && modifiers.ctrl {
+			match self.selection.iter().position(|p| *p == path) {
+				Some(i) if self.selection.len() > 1 => {
+					self.selection.remove(i);
+					self.selected = self.selection.last().cloned();
+				}
+				Some(_) => {}
+				None => {
+					self.selection.push(path.clone());
+					self.selected = Some(path);
+				}
+			}
+			self.report_selection();
+			return;
+		}
+		let row_of = |p: &TreePath| self.visible_rows.iter().position(|r| r.path == *p);
+		if self.multi_select
+			&& modifiers.shift
+			&& let Some(from) = self.selected.as_ref().and_then(row_of)
+			&& let Some(to) = row_of(&path)
+		{
+			self.selection = self.visible_rows[from.min(to)..=from.max(to)].iter().map(|r| r.path.clone()).collect();
+			self.report_selection();
+			return;
+		}
+		self.select(path);
+	}
+
+	fn activate(&self, path: &[usize]) {
+		if let (Some(item), Some(cb)) = (self.item_at(path), &self.on_activated) {
 			cb.call2(item.id.clone(), item.label.clone());
 		}
 	}
@@ -350,6 +420,10 @@ impl TreeView {
 						self.visible_rows.iter().position(|r| r.path == parent).unwrap_or(i)
 					}
 					("ArrowLeft" | "ArrowRight", _) => return EventResponse::Handled,
+					("Enter", _) if self.on_activated.is_some() => {
+						self.activate(&row.path);
+						return EventResponse::Handled;
+					}
 					_ => return EventResponse::Ignored,
 				}
 			}
@@ -473,7 +547,7 @@ impl Widget for TreeView {
 				(self.row_height - 2.0).max(1.0),
 			);
 
-			let is_selected = self.selected.as_ref() == Some(&row.path);
+			let is_selected = self.is_in_selection(&row.path);
 			let is_hovered = self.hovered_row == Some(i);
 			let is_drop_target = self.drop_target_path.as_ref() == Some(&row.path);
 
@@ -647,16 +721,37 @@ impl Widget for TreeView {
 							return EventResponse::Handled;
 						}
 
-						self.select(row.path.clone());
-						if ctx.click_count() == 2 && row.has_children {
-							self.toggle_expanded(&row.path);
-							ctx.request_layout();
+						self.click(row.path.clone(), ctx.modifiers());
+						if ctx.click_count() == 2 {
+							if row.has_children {
+								self.toggle_expanded(&row.path);
+								ctx.request_layout();
+							} else {
+								self.activate(&row.path);
+							}
 						}
 					}
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
 				EventResponse::Ignored
+			}
+
+			InputEvent::PointerButton {
+				button: MouseButton::Right,
+				state: ButtonState::Pressed,
+				position,
+			} if self.on_context.is_some() => {
+				let path = self.row_at_y(bounds, position.y).map(|i| self.visible_rows[i].path.clone());
+				if let Some(path) = path.clone().filter(|p| !self.is_in_selection(p)) {
+					self.select(path);
+				}
+				let (id, label) = path.and_then(|p| self.item_at(&p)).map(|i| (i.id.clone(), i.label.clone())).unwrap_or_default();
+				if let Some(cb) = &self.on_context {
+					cb.call(&[id.into(), label.into(), position.x.into(), position.y.into()]);
+				}
+				ctx.request_redraw();
+				EventResponse::Handled
 			}
 
 			InputEvent::DragEnter { position, payload } | InputEvent::DragOver { position, payload } => {
@@ -701,10 +796,10 @@ impl Widget for TreeView {
 					if let Some(idx) = self.row_at_y(bounds, position.y) {
 						let target_path = self.visible_rows[idx].path.clone();
 						if target_path != data.source_path && !target_path.starts_with(&data.source_path) {
-							let target_label = self.item_at(&target_path).map(|i| i.label.clone()).unwrap_or_default();
+							let target_id = self.item_at(&target_path).map(|i| i.id.clone()).unwrap_or_default();
 							if self.reparent(&data.source_path, &target_path) {
 								if let Some(cb) = &self.on_reparented {
-									cb.call2(data.label.clone(), target_label);
+									cb.call2(data.id.clone(), target_id);
 								}
 								ctx.request_layout();
 							}
@@ -758,6 +853,7 @@ impl Widget for TreeView {
 			"filter" => self.filter = value.expect_str()?.to_string(),
 			"draggable" => self.draggable = value.expect_bool()?,
 			"drag_kind" => self.drag_kind = value.expect_str()?.to_string(),
+			"multi_select" => self.multi_select = value.expect_bool()?,
 			"show_guides" => self.show_guides = value.expect_bool()?,
 			"background" => self.background = Some(value.expect_dcolor()?),
 			"corner_radius" => self.corner_radius = Some(value.expect_f32()?.max(0.0)),
@@ -770,21 +866,20 @@ impl Widget for TreeView {
 	}
 
 	fn is_method(&self, name: &str) -> bool {
-		matches!(name, "on_selected" | "on_reparented")
+		matches!(name, "on_selected" | "on_reparented" | "on_activated" | "on_context" | "on_selection_changed")
 	}
 
 	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {
-		match method_name {
-			"on_selected" => {
-				self.on_selected = Some(callback);
-				true
-			}
-			"on_reparented" => {
-				self.on_reparented = Some(callback);
-				true
-			}
-			_ => false,
-		}
+		let slot = match method_name {
+			"on_selected" => &mut self.on_selected,
+			"on_reparented" => &mut self.on_reparented,
+			"on_activated" => &mut self.on_activated,
+			"on_context" => &mut self.on_context,
+			"on_selection_changed" => &mut self.on_selection_changed,
+			_ => return false,
+		};
+		*slot = Some(callback);
+		true
 	}
 }
 
@@ -886,6 +981,22 @@ impl From<TreeViewBuilder> for TreeView {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn clicks_select_one_several_or_a_range() {
+		let items = ["A", "B", "C", "D"].map(TreeItem::new).to_vec();
+		let mut tv = TreeView { items, multi_select: true, ..Default::default() };
+		tv.rebuild_visible_rows();
+		let (ctrl, shift) = (Modifiers { ctrl: true, ..Default::default() }, Modifiers { shift: true, ..Default::default() });
+		tv.click(vec![1], Modifiers::default());
+		tv.click(vec![3], shift);
+		assert_eq!(tv.selection, [[1], [2], [3]]);
+		tv.click(vec![2], ctrl);
+		tv.click(vec![0], ctrl);
+		assert_eq!((tv.selection.clone(), tv.selected.clone()), (vec![vec![1], vec![3], vec![0]], Some(vec![0])));
+		tv.click(vec![2], Modifiers::default());
+		assert_eq!(tv.selection, [[2]]);
+	}
 
 	#[test]
 	fn test_treeview_flatten_filter_and_reparent() {

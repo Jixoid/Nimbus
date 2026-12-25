@@ -10,7 +10,7 @@
 use std::cell::Cell;
 
 use nimbus_core::{
-	Anchor, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
+	Anchor, BoxConstraints, ButtonState, DragPayload, DrawCtx, DropEffect, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
 	PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
@@ -38,6 +38,8 @@ pub struct Viewport {
 	pub on_scroll: Option<MethodCallback>,
 	pub on_key: Option<MethodCallback>,
 	pub on_focus_lost: Option<MethodCallback>,
+	/// The ids of dropped tree items or the paths of dropped files, then the position.
+	pub on_drop: Option<MethodCallback>,
 
 	last_size: Vec2<f32>,
 	last_bounds: Cell<Rect<f32>>,
@@ -64,6 +66,7 @@ impl Default for Viewport {
 			on_scroll: None,
 			on_key: None,
 			on_focus_lost: None,
+			on_drop: None,
 			last_size: Vec2::ZERO,
 			last_bounds: Cell::new(Rect::ZERO),
 		}
@@ -91,6 +94,14 @@ impl Viewport {
 		let b = self.last_bounds.get();
 		Vec2::new(screen_pos.x - b.x(), screen_pos.y - b.y())
 	}
+}
+
+fn dropped_ids(payload: &DragPayload) -> Option<Vec<String>> {
+	if let Some(item) = payload.data.downcast_ref::<crate::treeview::TreeDragData>() {
+		return Some(vec![item.id.clone()]);
+	}
+	let files = payload.data.downcast_ref::<Vec<std::path::PathBuf>>()?;
+	Some(files.iter().map(|p| p.to_string_lossy().into_owned()).collect())
 }
 
 impl Widget for Viewport {
@@ -226,6 +237,21 @@ impl Widget for Viewport {
 				if let Some(cb) = &self.on_key {
 					cb.call2(key_name.clone(), *pressed);
 					ctx.request_redraw();
+					// These stay shortcuts of the window.
+					let command = matches!(key_name.as_str(), "Delete" | "Escape") || (key_name.len() > 1 && key_name.starts_with('F'));
+					return if command { EventResponse::Ignored } else { EventResponse::Handled };
+				}
+			}
+			InputEvent::DragEnter { payload, .. } | InputEvent::DragOver { payload, .. } if self.on_drop.is_some() => {
+				let known = dropped_ids(payload).is_some();
+				ctx.set_drop_effect(if known { DropEffect::Copy } else { DropEffect::None });
+				return EventResponse::Handled;
+			}
+			InputEvent::Drop { position, payload } => {
+				if let (Some(cb), Some(ids)) = (&self.on_drop, dropped_ids(payload)) {
+					let local = self.local_position(*position);
+					cb.call3(PropertyValue::Array(ids.into_iter().map(PropertyValue::String).collect()), local.x, local.y);
+					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
 			}
@@ -273,7 +299,7 @@ impl Widget for Viewport {
 	fn is_method(&self, name: &str) -> bool {
 		matches!(
 			name,
-			"on_resize" | "on_click" | "on_mouse_move" | "on_mouse_down" | "on_mouse_up" | "on_scroll" | "on_key" | "on_focus_lost"
+			"on_resize" | "on_click" | "on_mouse_move" | "on_mouse_down" | "on_mouse_up" | "on_scroll" | "on_key" | "on_focus_lost" | "on_drop"
 		)
 	}
 
@@ -305,6 +331,10 @@ impl Widget for Viewport {
 			}
 			"on_key" => {
 				self.on_key = Some(callback);
+				true
+			}
+			"on_drop" => {
+				self.on_drop = Some(callback);
 				true
 			}
 			"on_focus_lost" => {

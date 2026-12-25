@@ -24,6 +24,8 @@ pub struct GizmoCamera {
 	pub forward: Vec3<f32>,
 	pub fov_y: Rad<f32>,
 	pub aspect: f32,
+	/// Shows what a perspective camera shows at the target, without perspective.
+	pub ortho: bool,
 }
 
 impl Default for GizmoCamera {
@@ -67,6 +69,7 @@ impl GizmoCamera {
 			forward,
 			fov_y,
 			aspect,
+			ortho: false,
 		}
 	}
 
@@ -98,7 +101,19 @@ impl GizmoCamera {
 			forward,
 			fov_y,
 			aspect,
+			ortho: false,
 		}
+	}
+
+	/// The same view without perspective.
+	pub fn orthographic(mut self) -> Self {
+		let half = self.distance * (self.fov_y * 0.5).tan();
+		let depth = self.distance.max(500.0);
+		self.position = self.target - self.forward * depth;
+		self.view = Mat4::look_at(self.position, self.target, self.up);
+		self.projection = Mat4::orthographic(-half * self.aspect, half * self.aspect, -half, half, 0.05, depth * 2.0);
+		self.ortho = true;
+		self
 	}
 
 	pub fn project(&self, world_pos: Vec3<f32>, viewport: Rect<f32>) -> Option<(Vec2<f32>, f32)> {
@@ -126,12 +141,17 @@ impl GizmoCamera {
 		let ndc_y = 1.0 - ((screen_pos.y - viewport.y()) / h) * 2.0;
 		let tan_half = (self.fov_y * 0.5).tan();
 
+		if self.ortho {
+			let half = self.distance * tan_half;
+			let origin = self.position + self.right * (ndc_x * aspect * half) + self.up * (ndc_y * half);
+			return Ray::new(origin, self.forward);
+		}
 		let dir = self.forward + self.right * (ndc_x * aspect * tan_half) + self.up * (ndc_y * tan_half);
 		Ray::new(self.position, dir)
 	}
 
 	pub fn world_scale_at(&self, world_pos: Vec3<f32>, viewport: Rect<f32>, desired_px: f32) -> f32 {
-		let depth = (world_pos - self.position).dot(&self.forward).max(0.2);
+		let depth = if self.ortho { self.distance } else { (world_pos - self.position).dot(&self.forward).max(0.2) };
 		let h = viewport.height().max(1.0);
 		let world_h = 2.0 * depth * (self.fov_y * 0.5).tan();
 		(desired_px / h) * world_h
@@ -217,7 +237,8 @@ impl Interpolate for GizmoCamera {
 		let distance = self.distance.interpolate(&target.distance, t);
 		let fov_y = Rad::new(self.fov_y.rad.interpolate(&target.fov_y.rad, t));
 		let aspect = self.aspect.interpolate(&target.aspect, t);
-		Self::from_orientation(look_target, distance, orientation, fov_y, aspect)
+		let camera = Self::from_orientation(look_target, distance, orientation, fov_y, aspect);
+		if target.ortho { camera.orthographic() } else { camera }
 	}
 }
 
