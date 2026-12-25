@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
-	PropertyCtx, PropertyError, PropertyValue, Widget,
+	PropertyCtx, PropertyError, PropertyValue, TOUCH_HOLD_TIME, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
@@ -123,6 +123,8 @@ pub struct TimelineView {
 	hovered_kf: Option<(usize, usize)>,
 	last_pointer: Vec2<f32>,
 	last_click: Option<(Instant, Vec2<f32>)>,
+	/// A press beside the keys, which a finger may turn into a scroll.
+	lane_press: Option<(Instant, Vec2<f32>)>,
 	last_tick: Cell<Option<Instant>>,
 	playhead_cell: Cell<f32>,
 	last_bounds: Cell<Rect<f32>>,
@@ -161,6 +163,7 @@ impl Default for TimelineView {
 			hovered_kf: None,
 			last_pointer: Vec2::ZERO,
 			last_click: None,
+			lane_press: None,
 			last_tick: Cell::new(None),
 			playhead_cell: Cell::new(0.0),
 			last_bounds: Cell::new(Rect::ZERO),
@@ -252,6 +255,12 @@ impl TimelineView {
 		if let Some(on_edit) = &mut self.on_edit {
 			on_edit(edit);
 		}
+	}
+
+	fn pan(&mut self, bounds: Rect<f32>, delta: Vec2<f32>) {
+		let below = RULER_HEIGHT + self.tracks.len() as f32 * self.row_height - bounds.height();
+		self.scroll_x = (self.scroll_x - delta.x).max(0.0);
+		self.scroll_y = (self.scroll_y - delta.y).clamp(0.0, below.max(0.0));
 	}
 
 	/// The box of a [`DragAction::Box`] that ends at the pointer.
@@ -672,12 +681,28 @@ impl Widget for TimelineView {
 		canvas.pop_clip();
 	}
 
+	fn blocks_touch_scroll(&self, _delta: Vec2<f32>) -> bool {
+		match self.drag {
+			None | Some(DragAction::Pan { .. }) => false,
+			Some(DragAction::ScrubPlayhead | DragAction::Box { .. }) => self.lane_press.is_none_or(|(since, _)| since.elapsed() >= TOUCH_HOLD_TIME),
+			Some(_) => true,
+		}
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		let bounds = self.last_bounds.get();
 
 		match event {
 			InputEvent::PointerMoved { position } => {
 				self.last_pointer = *position;
+				if let Some((since, from)) = self.lane_press
+					&& ctx.is_touch()
+					&& self.on_edit.is_some()
+					&& self.drag == Some(DragAction::ScrubPlayhead)
+					&& since.elapsed() >= TOUCH_HOLD_TIME
+				{
+					self.drag = Some(DragAction::Box { from });
+				}
 				if let Some(action) = self.drag {
 					match action {
 						DragAction::ScrubPlayhead => {
@@ -880,6 +905,7 @@ impl Widget for TimelineView {
 					return EventResponse::Ignored;
 				}
 
+				self.lane_press = (position.y > bounds.y() + RULER_HEIGHT).then(|| (Instant::now(), *position));
 				// Ruler scrubbing
 				if position.y <= bounds.y() + RULER_HEIGHT {
 					let t = self.snap_time(self.x_to_time(bounds, position.x));
@@ -1028,6 +1054,30 @@ impl Widget for TimelineView {
 					return EventResponse::Handled;
 				}
 				EventResponse::Ignored
+			}
+
+			InputEvent::TouchScroll { delta } => {
+				self.pan(bounds, *delta);
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
+			InputEvent::PointerScroll { delta } if ctx.is_touch() => {
+				let was = (self.scroll_x, self.scroll_y);
+				self.pan(bounds, *delta);
+				ctx.request_redraw();
+				if was == (self.scroll_x, self.scroll_y) { EventResponse::Ignored } else { EventResponse::Handled }
+			}
+
+			InputEvent::PointerCancel => {
+				for (t, k, time) in std::mem::take(&mut self.moving) {
+					if let Some(key) = self.tracks.get_mut(t).and_then(|t| t.keyframes.get_mut(k)) {
+						key.time = time;
+					}
+				}
+				self.drag = None;
+				ctx.request_redraw();
+				EventResponse::Handled
 			}
 
 			InputEvent::PointerScroll { delta } => {

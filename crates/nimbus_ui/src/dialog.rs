@@ -506,7 +506,7 @@ impl Widget for Dialog {
 			}
 
 			// Consume scroll events on the modal so they don't leak through to parents behind the dialog
-			InputEvent::PointerScroll { .. } => EventResponse::Handled,
+			InputEvent::PointerScroll { .. } | InputEvent::TouchScroll { .. } => EventResponse::Handled,
 
 			// Consume mouse button events on the backdrop or close button,
 			// without stealing press/click ownership from child widgets inside the dialog card.

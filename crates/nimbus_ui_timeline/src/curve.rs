@@ -108,6 +108,15 @@ impl CurveEditor {
 		Self::default()
 	}
 
+	fn pan(&mut self, plot: Rect<f32>, delta: Vec2<f32>) {
+		let times = (self.time_max - self.time_min).max(0.1);
+		self.time_min = (self.time_min - delta.x / plot.width().max(1.0) * times).max(0.0);
+		self.time_max = self.time_min + times;
+		let up = delta.y / plot.height().max(1.0) * (self.value_max - self.value_min);
+		self.value_min += up;
+		self.value_max += up;
+	}
+
 	pub fn builder() -> CurveEditorBuilder {
 		CurveEditorBuilder::new()
 	}
@@ -307,6 +316,13 @@ impl Widget for CurveEditor {
 
 		canvas.pop_clip();
 		canvas.pop_clip();
+	}
+
+	fn blocks_touch_scroll(&self, _delta: Vec2<f32>) -> bool {
+		matches!(
+			self.drag,
+			Some(CurveDrag::Keyframe { .. } | CurveDrag::InTangent { .. } | CurveDrag::OutTangent { .. })
+		)
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
@@ -518,6 +534,24 @@ impl Widget for CurveEditor {
 					return EventResponse::Handled;
 				}
 				EventResponse::Ignored
+			}
+
+			InputEvent::TouchScroll { delta } => {
+				self.pan(plot, *delta);
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
+			InputEvent::PointerScroll { delta } if ctx.is_touch() => {
+				self.pan(plot, *delta);
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
+			InputEvent::PointerCancel => {
+				self.drag = None;
+				ctx.request_redraw();
+				EventResponse::Handled
 			}
 
 			InputEvent::PointerScroll { delta } => {

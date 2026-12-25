@@ -27,6 +27,8 @@ const TAB: usize = 4;
 const PADDING: f32 = 8.0;
 const SCROLLBAR: f32 = 10.0;
 const HOVER_DELAY: Duration = Duration::from_millis(450);
+/// A finger that moves less than this does not drag.
+const TOUCH_SLOP: f32 = 8.0;
 const LIST_ROWS: usize = 9;
 const LIST_WIDTH: f32 = 460.0;
 const TIP_COLUMNS: usize = 96;
@@ -114,6 +116,8 @@ struct CompletionList {
 	shown: Vec<usize>,
 	selected: usize,
 	first: usize,
+	/// What a finger scrolled that is less than a row.
+	dragged: f32,
 }
 
 #[derive(Copy, Clone)]
@@ -162,6 +166,8 @@ pub struct CodeEditor {
 	/// The next layout brings the caret into view; with `true` to the middle.
 	reveal: Option<bool>,
 	bounds: Cell<Rect<f32>>,
+	/// Where a finger is, until it is known whether it scrolls.
+	touched: Option<Vec2<f32>>,
 	is_dragging: bool,
 }
 
@@ -194,6 +200,7 @@ impl Default for CodeEditor {
 			column: None,
 			reveal: None,
 			bounds: Cell::new(Rect::ZERO),
+			touched: None,
 			is_dragging: false,
 		}
 	}
@@ -292,7 +299,7 @@ impl CodeEditor {
 		if self.floor(at) != at || at > self.cursor() || self.prefix_start(at) != start {
 			return;
 		}
-		self.list = Some(CompletionList { start, all: completions, shown: Vec::new(), selected: 0, first: 0 });
+		self.list = Some(CompletionList { start, all: completions, shown: Vec::new(), selected: 0, first: 0, dragged: 0.0 });
 		self.filter_completions();
 	}
 
@@ -940,6 +947,13 @@ impl CodeEditor {
 	}
 
 	fn press(&mut self, ctx: &EventCtx, point: Vec2<f32>) {
+		if let Some(row) = self.list_row(point) {
+			if let Some(list) = &mut self.list {
+				list.selected = row;
+			}
+			self.accept_completion();
+			return;
+		}
 		self.close_popups();
 		self.column = None;
 		let position = self.position_at(point);
@@ -1242,15 +1256,13 @@ impl Widget for CodeEditor {
 				button: MouseButton::Left,
 				state: ButtonState::Pressed,
 				position,
-			} => match self.list_row(*position) {
-				Some(row) => {
-					if let Some(list) = &mut self.list {
-						list.selected = row;
-					}
-					self.accept_completion();
+			} => {
+				if ctx.is_touch() {
+					self.touched = Some(*position);
+				} else {
+					self.press(ctx, *position);
 				}
-				None => self.press(ctx, *position),
-			},
+			}
 
 			InputEvent::PointerButton {
 				button: MouseButton::Right,
@@ -1265,6 +1277,12 @@ impl Widget for CodeEditor {
 				self.request(CodeRequest::Menu { point: *position });
 			}
 
+			InputEvent::PointerMoved { position } if self.touched.is_some() => {
+				if let Some(from) = self.touched.take_if(|from| (*from - *position).length() >= TOUCH_SLOP) {
+					self.press(ctx, from);
+					self.move_to(self.position_at(*position), true);
+				}
+			}
 			InputEvent::PointerMoved { position } if self.is_dragging => {
 				self.move_to(self.position_at(*position), true);
 			}
@@ -1289,8 +1307,16 @@ impl Widget for CodeEditor {
 				button: MouseButton::Left,
 				state: ButtonState::Released,
 				..
+			} => {
+				if let Some(at) = self.touched.take() {
+					self.press(ctx, at);
+				}
+				self.is_dragging = false;
 			}
-			| InputEvent::PointerCancel => self.is_dragging = false,
+			InputEvent::PointerCancel => {
+				self.touched = None;
+				self.is_dragging = false;
+			}
 			InputEvent::FocusLost => {
 				self.is_dragging = false;
 				self.close_popups();
@@ -1375,6 +1401,18 @@ impl CodeEditor {
 
 	fn handle_scroll(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> bool {
 		let bar_x = self.bar_x();
+		let row = self.cell().y;
+		if let InputEvent::TouchScroll { delta } = event
+			&& let Some(list) = self.list.as_mut().filter(|_| self.list_rect.get().is_some())
+		{
+			list.dragged -= delta.y;
+			let rows = (list.dragged / row).trunc();
+			list.dragged -= rows * row;
+			list.first = list.first.saturating_add_signed(rows as isize).min(list.shown.len().saturating_sub(LIST_ROWS));
+			list.selected = list.selected.clamp(list.first, (list.first + LIST_ROWS).min(list.shown.len()) - 1);
+			ctx.request_redraw();
+			return true;
+		}
 		let handled = match event {
 			InputEvent::PointerScroll { delta } => {
 				self.hide_hover();
@@ -1392,7 +1430,7 @@ impl CodeEditor {
 					self.scroll_y.handle_event(ctx, event, self.bounds.get(), true)
 				}
 			}
-			_ if self.is_dragging => EventResponse::Ignored,
+			_ if self.is_dragging && !matches!(event, InputEvent::TouchScroll { .. }) => EventResponse::Ignored,
 			_ => match self.scroll_y.handle_event(ctx, event, self.bounds.get(), true) {
 				EventResponse::Ignored => self.scroll_x.handle_event(ctx, event, bar_x, false),
 				handled => handled,

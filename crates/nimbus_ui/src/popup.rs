@@ -18,6 +18,8 @@ use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
+use crate::scroll::ScrollState;
+
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PopupItem {
@@ -94,6 +96,8 @@ pub struct Popup {
 	slide_dir: f32,
 
 	last_bounds: Cell<Rect<f32>>,
+	/// Of the page that is shown.
+	scroll: ScrollState,
 }
 
 impl Default for Popup {
@@ -115,6 +119,7 @@ impl Default for Popup {
 			slide_progress: Animated::new(1.0),
 			slide_dir: 1.0,
 			last_bounds: Cell::new(Rect::ZERO),
+			scroll: ScrollState::new(),
 		}
 	}
 }
@@ -181,6 +186,7 @@ impl Popup {
 			self.hovered_header = false;
 			self.slide_dir = 1.0;
 			self.slide_progress.snap_to(0.0);
+			self.scroll.snap_to(0.0);
 			self
 				.slide_progress
 				.set_target(1.0, Duration::from_millis(200), Easing::EmphasizedDecelerate);
@@ -220,6 +226,12 @@ impl Popup {
 			})
 			.find(|&i| items[i].is_selectable());
 		self.hovered_index = next;
+		if let Some(index) = next {
+			let has_title = self.current_title().is_some();
+			let row = self.calculate_row_rects(Rect::ZERO, self.current_items(), has_title, 0.0)[index].0;
+			let header = self.header_height(has_title);
+			self.scroll.show(row.y() - header - 4.0, row.max.y - header + 4.0);
+		}
 	}
 
 	fn handle_key(&mut self, ctx: &mut EventCtx, key_name: &str) -> EventResponse {
@@ -256,6 +268,7 @@ impl Popup {
 			self.hovered_header = false;
 			self.slide_dir = -1.0;
 			self.slide_progress.snap_to(0.0);
+			self.scroll.snap_to(0.0);
 			self
 				.slide_progress
 				.set_target(1.0, Duration::from_millis(200), Easing::EmphasizedDecelerate);
@@ -265,6 +278,12 @@ impl Popup {
 	}
 
 
+	/// What scrolls: all but the title.
+	fn scroll_area(&self, bounds: Rect<f32>) -> Rect<f32> {
+		let header = self.header_height(self.current_title().is_some());
+		Rect::new(bounds.x(), bounds.y() + header, bounds.width(), bounds.height() - header)
+	}
+
 	fn item_row_height(&self) -> f32 {
 		(self.font_size * 2.2).max(32.0)
 	}
@@ -273,10 +292,10 @@ impl Popup {
 		if has_title { 34.0 } else { 0.0 }
 	}
 
-	fn calculate_row_rects(&self, bounds: Rect<f32>, items: &[PopupItem], has_title: bool) -> Vec<(Rect<f32>, bool)> {
+	fn calculate_row_rects(&self, bounds: Rect<f32>, items: &[PopupItem], has_title: bool, scrolled: f32) -> Vec<(Rect<f32>, bool)> {
 		let mut rows = Vec::with_capacity(items.len());
 		let item_height = self.item_row_height();
-		let mut curr_y = bounds.y() + self.header_height(has_title) + 4.0;
+		let mut curr_y = bounds.y() + self.header_height(has_title) + 4.0 - scrolled;
 
 		for item in items {
 			if item.text == "-" {
@@ -301,7 +320,10 @@ impl Popup {
 
 		let items = self.current_items();
 		let has_title = self.current_title().is_some();
-		let rows = self.calculate_row_rects(bounds, items, has_title);
+		if pos.y < bounds.y() + self.header_height(has_title) {
+			return None;
+		}
+		let rows = self.calculate_row_rects(bounds, items, has_title, self.scroll.offset);
 		for (i, (rect, is_sep)) in rows.into_iter().enumerate() {
 			if !is_sep && rect.contains_point(pos) {
 				return Some(i);
@@ -323,6 +345,7 @@ impl Popup {
 		items: &[PopupItem],
 		hovered_idx: Option<usize>,
 		hovered_header: bool,
+		scrolled: f32,
 	) {
 		let monet = &theme.monet;
 		let page_bounds = Rect::new(bounds.x() + offset_x, bounds.y(), bounds.width(), bounds.height());
@@ -366,7 +389,10 @@ impl Popup {
 		}
 
 		// Items
-		let rows = self.calculate_row_rects(page_bounds, items, title.is_some());
+		let rows = self.calculate_row_rects(page_bounds, items, title.is_some(), scrolled);
+		let header_h = self.header_height(title.is_some());
+		let area = Rect::new(page_bounds.x(), page_bounds.y() + header_h, page_bounds.width(), page_bounds.height() - header_h);
+		canvas.push_clip(area);
 
 		for (i, item) in items.iter().enumerate() {
 			if i >= rows.len() {
@@ -430,6 +456,7 @@ impl Popup {
 				draw_chevron_right(canvas, row_rect.max.x - 14.0, row_rect.center().y, 4.0, 1.3, secondary_color);
 			}
 		}
+		canvas.pop_clip();
 	}
 }
 
@@ -497,7 +524,11 @@ impl Widget for Popup {
 			}
 		}
 
-		constraints.constrain(Vec2::new(max_item_w.ceil(), total_h.ceil()))
+		let size = constraints.constrain(Vec2::new(max_item_w.ceil(), total_h.ceil()));
+		let header = self.header_height(title.is_some());
+		self.scroll.update(total_h.ceil() - header, size.y - header);
+		self.scroll.sync();
+		size
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
@@ -549,7 +580,7 @@ impl Widget for Popup {
 			let prev_sub = !self.prev_stack.is_empty();
 
 			self.draw_menu_page(
-				canvas, ctx.theme, font, bounds, out_offset, prev_title, prev_sub, prev_items, None, false,
+				canvas, ctx.theme, font, bounds, out_offset, prev_title, prev_sub, prev_items, None, false, 0.0,
 			);
 
 			// Incoming Page
@@ -574,6 +605,7 @@ impl Widget for Popup {
 				curr_items,
 				self.hovered_index,
 				self.hovered_header,
+				self.scroll.offset,
 			);
 		} else {
 			// Static Page (no active slide animation)
@@ -592,10 +624,18 @@ impl Widget for Popup {
 				curr_items,
 				self.hovered_index,
 				self.hovered_header,
+				self.scroll.offset,
 			);
 		}
 
 		canvas.pop_clip();
+		if !is_sliding {
+			self.scroll.draw(canvas, self.scroll_area(bounds), true, ctx.theme);
+		}
+		if self.scroll.is_animating() {
+			ctx.request_layout();
+			ctx.request_redraw();
+		}
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
@@ -628,7 +668,12 @@ impl Widget for Popup {
 				}
 			}
 
-			InputEvent::PointerLeft => {
+			InputEvent::PointerScroll { .. } | InputEvent::TouchScroll { .. } | InputEvent::TouchScrollEnd => {
+				self.hovered_index = None;
+				return self.scroll.handle_event(ctx, event, self.scroll_area(bounds), true);
+			}
+
+			InputEvent::PointerLeft | InputEvent::PointerCancel => {
 				if self.hovered_index.is_some() || self.hovered_header {
 					self.hovered_index = None;
 					self.hovered_header = false;

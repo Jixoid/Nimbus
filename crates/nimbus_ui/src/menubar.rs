@@ -559,7 +559,12 @@ impl MenuPopupOverlay {
 
 impl Widget for MenuPopupOverlay {
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
-		self.popup_size = self.popup.layout(ctx, BoxConstraints::unbounded());
+		// Below or above the bar, wherever there is more room.
+		let below = constraints.max_height - 4.0 - self.bar_bounds.max.y - POPUP_GAP_Y;
+		let above = self.bar_bounds.y() - POPUP_GAP_Y - 4.0;
+		let mut room = BoxConstraints::unbounded();
+		(room.max_width, room.max_height) = ((constraints.max_width - 12.0).max(1.0), below.max(above).max(1.0));
+		self.popup_size = self.popup.layout(ctx, room);
 		constraints.constrain(Vec2::new(
 			if constraints.max_width.is_finite() {
 				constraints.max_width
@@ -703,5 +708,30 @@ impl Widget for MenuPopupOverlay {
 				EventResponse::Handled
 			}
 		}
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_long_menu_fits_the_window_and_scrolls() {
+		let mut tree = UiTree::new();
+		let items: Vec<_> = (0..40).map(|i| PopupItem::builder().text(format!("Item {i}")).build()).collect();
+		let bar = tree.insert_root(MenuBar::builder().menu("File", items).build());
+		let size = Vec2::new(400.0, 300.0);
+		tree.layout_all(size);
+		tree.set_focus(Some(bar));
+		let at = Vec2::new(20.0, tree.bounds(bar).y() + 10.0);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, at);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, at);
+		tree.process_tasks();
+		tree.layout_all(size);
+		let id = tree.get_widget::<MenuBar>(bar).unwrap().overlay_id.expect("the menu is open");
+		let overlay = tree.get_widget::<MenuPopupOverlay>(id).unwrap();
+		let rect = overlay.popup_rect(Rect::new(0.0, 0.0, size.x, size.y));
+		assert!(rect.y() >= 0.0 && rect.max.y <= size.y, "{rect:?}");
 	}
 }

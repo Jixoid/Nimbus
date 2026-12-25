@@ -639,7 +639,7 @@ impl Widget for TreeView {
 		let bounds = ctx.bounds();
 		self.last_bounds.set(bounds);
 
-		if let InputEvent::PointerScroll { .. } = event {
+		if let InputEvent::PointerScroll { .. } | InputEvent::TouchScroll { .. } | InputEvent::TouchScrollEnd = event {
 			return self.scroll.handle_event(ctx, event, bounds, true);
 		}
 

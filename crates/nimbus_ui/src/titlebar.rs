@@ -98,8 +98,9 @@ impl Default for TitleBar {
 			padding_x: 12.0,
 			spacing: 8.0,
 			show_divider: true,
-			show_minimize: true,
-			show_maximize: true,
+			// A window fills the screen of a phone.
+			show_minimize: !cfg!(target_os = "android"),
+			show_maximize: !cfg!(target_os = "android"),
 			show_close: true,
 
 			hovered_button: None,

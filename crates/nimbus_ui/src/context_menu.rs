@@ -14,6 +14,7 @@ use nimbus_render2d::{Canvas2D, Font, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 use crate::popup::PopupItem;
+use crate::scroll::ScrollState;
 
 
 const FONT_SIZE: f32 = 13.0;
@@ -29,12 +30,13 @@ pub struct ContextMenu {
 	hovered: Option<usize>,
 	on_action: MethodCallback,
 	card: Rect<f32>,
+	scroll: ScrollState,
 }
 
 impl ContextMenu {
 	/// Opens it with the focus, near `at`. `on_action` gets the action of the chosen item.
 	pub fn open<M, F: IntoMethod<M>>(tree: &mut UiTree, at: Vec2<f32>, items: Vec<PopupItem>, on_action: F) -> ObjectID {
-		let menu = Self { items, at, hovered: None, on_action: MethodCallback::new(on_action), card: Rect::ZERO };
+		let menu = Self { items, at, hovered: None, on_action: MethodCallback::new(on_action), card: Rect::ZERO, scroll: ScrollState::new() };
 		let id = tree.insert_root(menu);
 		tree.set_focus(Some(id));
 		id
@@ -51,10 +53,13 @@ impl ContextMenu {
 	fn row_rect(&self, index: usize) -> Rect<f32> {
 		let above: f32 = self.items[..index].iter().map(|i| if Self::is_separator(i) { SEPARATOR } else { ROW }).sum();
 		let height = if Self::is_separator(&self.items[index]) { SEPARATOR } else { ROW };
-		Rect::new(self.card.x() + PADDING, self.card.y() + PADDING + above, self.card.width() - PADDING * 2.0, height)
+		Rect::new(self.card.x() + PADDING, self.card.y() + PADDING + above - self.scroll.offset, self.card.width() - PADDING * 2.0, height)
 	}
 
 	fn row_at(&self, p: Vec2<f32>) -> Option<usize> {
+		if !self.card.contains_point(p) {
+			return None;
+		}
 		(0..self.items.len()).find(|&i| self.row_rect(i).contains_point(p) && self.can_choose(i))
 	}
 
@@ -76,6 +81,10 @@ impl ContextMenu {
 		let from = self.hovered.unwrap_or(if forward { n - 1 } else { 0 });
 		let next = (1..=n).map(|d| if forward { (from + d) % n } else { (from + n * 2 - d) % n });
 		self.hovered = next.into_iter().find(|&i| self.can_choose(i));
+		if let Some(i) = self.hovered {
+			let top = self.row_rect(i).y() - self.card.y() + self.scroll.offset;
+			self.scroll.show(top - PADDING, top + ROW + PADDING);
+		}
 	}
 }
 
@@ -88,9 +97,17 @@ impl Widget for ContextMenu {
 			width = width.max(ctx.measure_text(&item.text, FONT_SIZE).0 + shortcut + 34.0);
 		}
 		let height = self.items.iter().map(|i| if Self::is_separator(i) { SEPARATOR } else { ROW }).sum::<f32>() + PADDING * 2.0;
+		let content = height;
+		let height = height.min(size.y - 8.0);
 		let x = self.at.x.min(size.x - width - 4.0).max(4.0);
-		let y = if self.at.y + height > size.y - 4.0 { (self.at.y - height).max(4.0) } else { self.at.y };
+		let y = match self.at.y {
+			y if y + height <= size.y - 4.0 => y,
+			y if y - height >= 4.0 => y - height,
+			_ => size.y - 4.0 - height,
+		};
 		self.card = Rect::new(x, y, width, height);
+		self.scroll.update(content, height);
+		self.scroll.sync();
 		size
 	}
 
@@ -102,6 +119,7 @@ impl Widget for ContextMenu {
 				.shadow(Color::new(0.0, 0.0, 0.0, 0.4), Vec2::new(0.0, 4.0), 14.0)
 				.border(monet[MonetRole::SurfaceOutlineVariant], ctx.theme.stroke.thin),
 		);
+		canvas.push_clip(self.card);
 		for (i, item) in self.items.iter().enumerate() {
 			let r = self.row_rect(i);
 			if Self::is_separator(item) {
@@ -125,6 +143,12 @@ impl Widget for ContextMenu {
 				color.a *= 0.65;
 				canvas.draw(TextShape::new(shortcut, font, FONT_SIZE * 0.88, Vec2::new(r.max.x - w - 10.0, r.center().y - h * 0.5), color));
 			}
+		}
+		canvas.pop_clip();
+		self.scroll.draw(canvas, self.card, true, ctx.theme);
+		if self.scroll.is_animating() {
+			ctx.request_layout();
+			ctx.request_redraw();
 		}
 	}
 
@@ -160,7 +184,11 @@ impl Widget for ContextMenu {
 				}
 				_ => {}
 			},
-			InputEvent::PointerScroll { .. } => {}
+			InputEvent::PointerScroll { .. } | InputEvent::TouchScroll { .. } | InputEvent::TouchScrollEnd => {
+				self.hovered = None;
+				self.scroll.handle_event(ctx, event, self.card, true);
+			}
+			InputEvent::PointerCancel => self.hovered = None,
 			_ => return EventResponse::Ignored,
 		}
 		EventResponse::Handled
@@ -216,5 +244,20 @@ mod tests {
 		tree.dispatch_key(&InputEvent::Key { key_name: "Escape".into(), text: None, pressed: true });
 		tree.process_tasks();
 		assert_eq!(tree.roots.len(), 1);
+	}
+
+	#[test]
+	fn a_long_menu_fits_the_window_and_scrolls() {
+		let mut tree = UiTree::new();
+		let items = (0..40).map(|i| PopupItem::builder().text(format!("Item {i}")).action("a").build()).collect();
+		let id = ContextMenu::open(&mut tree, Vec2::new(20.0, 200.0), items, |_: String| {});
+		let size = Vec2::new(400.0, 300.0);
+		tree.layout_all(size);
+		let card = tree.get_widget::<ContextMenu>(id).unwrap().card;
+		assert!(card.y() >= 0.0 && card.max.y <= size.y, "{card:?}");
+		assert_eq!(tree.dispatch_touch_scroll(card.center(), Vec2::new(0.0, -5000.0)), Some(id));
+		tree.layout_all(size);
+		let menu = tree.get_widget::<ContextMenu>(id).unwrap();
+		assert_eq!(menu.row_at(Vec2::new(card.center().x, card.max.y - PADDING - 2.0)), Some(39));
 	}
 }
