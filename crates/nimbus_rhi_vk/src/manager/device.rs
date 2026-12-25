@@ -10,6 +10,7 @@
 use std::ffi::CString;
 use std::sync::{Arc, Mutex};
 use ash::vk::{self, PhysicalDeviceType};
+use gpu_allocator::AllocationSizes;
 use gpu_allocator::vulkan::{Allocator as GpuAllocator, AllocatorCreateDesc};
 use raw_window_handle::{DisplayHandle, WindowHandle};
 
@@ -207,6 +208,11 @@ impl Drop for DeviceInner {
 	}
 }
 
+/// Debug builds treat the features in `NIMBUS_TEST_VK_MISSING` (a list with commas) as missing, to try what older phones get.
+fn hidden_features() -> String {
+	if cfg!(debug_assertions) { std::env::var("NIMBUS_TEST_VK_MISSING").unwrap_or_default() } else { String::new() }
+}
+
 unsafe extern "system" fn vulkan_debug_callback(
 	message_severity: vk::DebugUtilsMessageSeverityFlagsEXT,
 	message_types: vk::DebugUtilsMessageTypeFlagsEXT,
@@ -254,10 +260,13 @@ impl VkDevice {
 	pub fn new_with_options(app_name: &str, major: u16, minor: u16, patch: u16, _build: u16, validation: bool) -> RhiResult<Self> {
 		let entry = unsafe { ash::Entry::load().map_err(|e| RhiError::InitializationFailed(format!("{e}")))? };
 
-		let instance_api_version = unsafe { entry.try_enumerate_instance_version() }
+		let loader_version = unsafe { entry.try_enumerate_instance_version() }
 			.unwrap_or(None)
-			.unwrap_or(vk::API_VERSION_1_1)
-			.clamp(vk::API_VERSION_1_1, vk::API_VERSION_1_3);
+			.unwrap_or(vk::API_VERSION_1_0);
+		if loader_version < vk::API_VERSION_1_1 {
+			return Err(RhiError::Unsupported("this system has Vulkan 1.0, Nimbus needs 1.1".into()));
+		}
+		let instance_api_version = loader_version.min(vk::API_VERSION_1_3);
 
 		let app_cname = CString::new(app_name).map_err(|e| RhiError::InitializationFailed(e.to_string()))?;
 		let app_info = vk::ApplicationInfo::default()
@@ -419,7 +428,14 @@ impl VkDevice {
 
 		let props = unsafe { instance.get_physical_device_properties(physical_device) };
 		let device_api_version = props.api_version.min(instance_api_version);
-		let force_legacy = std::env::var("MOCHI_FORCE_VK11_FALLBACK").ok().as_deref() == Some("1");
+		if device_api_version < vk::API_VERSION_1_1 {
+			return Err(RhiError::Unsupported(format!(
+				"{} has Vulkan 1.0, Nimbus needs 1.1",
+				unsafe { std::ffi::CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy()
+			)));
+		}
+		let hidden = hidden_features();
+		let hides = |name: &str| hidden.split(',').any(|h| h.trim() == name);
 
 		let supported_dev_exts = unsafe { instance.enumerate_device_extension_properties(physical_device).unwrap_or_default() };
 		let has_ext = |target: &std::ffi::CStr| {
@@ -442,8 +458,8 @@ impl VkDevice {
 			enabled_dev_extensions.push(ash::khr::external_memory_win32::NAME.as_ptr());
 		}
 
-		let has_dyn_khr_ext = !force_legacy && has_ext(ash::khr::dynamic_rendering::NAME);
-		let has_sync2_khr_ext = !force_legacy && has_ext(ash::khr::synchronization2::NAME);
+		let has_dyn_khr_ext = !hides("dynamicRendering") && has_ext(ash::khr::dynamic_rendering::NAME);
+		let has_sync2_khr_ext = !hides("synchronization2") && has_ext(ash::khr::synchronization2::NAME);
 		let has_bda_khr_ext = has_ext(ash::khr::buffer_device_address::NAME);
 		let has_di_ext = has_ext(ash::ext::descriptor_indexing::NAME);
 		let has_sbl_ext = has_ext(ash::ext::scalar_block_layout::NAME);
@@ -557,13 +573,13 @@ impl VkDevice {
 			}
 		}
 
-		if device_api_version >= vk::API_VERSION_1_3 && !force_legacy {
-			caps.has_dynamic_rendering_core = sup_f13.dynamic_rendering == vk::TRUE;
-			caps.has_synchronization2_core = sup_f13.synchronization2 == vk::TRUE;
+		if device_api_version >= vk::API_VERSION_1_3 {
+			caps.has_dynamic_rendering_core = sup_f13.dynamic_rendering == vk::TRUE && !hides("dynamicRendering");
+			caps.has_synchronization2_core = sup_f13.synchronization2 == vk::TRUE && !hides("synchronization2");
 			features13 = features13
 				.dynamic_rendering(caps.has_dynamic_rendering_core)
 				.synchronization2(caps.has_synchronization2_core);
-		} else if !force_legacy {
+		} else {
 			if has_dyn_khr_ext && sup_dyn_khr.dynamic_rendering == vk::TRUE {
 				caps.has_dynamic_rendering_khr = true;
 				enabled_dev_extensions.push(ash::khr::dynamic_rendering::NAME.as_ptr());
@@ -690,13 +706,17 @@ impl VkDevice {
 			render_pass_cache: RenderPassCache::new(),
 		});
 
+		const MB: u64 = 1024 * 1024;
 		let allocator_desc = AllocatorCreateDesc {
 			instance: instance.clone(),
 			device: device.clone(),
 			physical_device,
 			debug_settings: Default::default(),
 			buffer_device_address: caps.has_buffer_device_address_core || caps.has_buffer_device_address_khr,
-			allocation_sizes: Default::default(),
+			// The default is one block of 256 MB, most of the memory that a phone gives to a program.
+			allocation_sizes: AllocationSizes::new(8 * MB, 4 * MB)
+				.with_max_device_memblock_size(64 * MB)
+				.with_max_host_memblock_size(64 * MB),
 		};
 
 		let allocator =

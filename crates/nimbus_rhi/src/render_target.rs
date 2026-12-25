@@ -27,7 +27,6 @@ pub trait RenderTarget: AsAny + Send + Sync {
 	fn color_format(&self) -> Format;
 	fn depth_format(&self) -> Format;
 
-	fn without_depth(&self) -> Box<dyn RenderTarget>;
 }
 
 

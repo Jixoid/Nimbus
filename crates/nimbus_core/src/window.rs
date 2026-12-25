@@ -568,7 +568,7 @@ impl Window {
 
 		let winit_id = display.window().id();
 		let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
-		let mut canvas = Canvas2D::new(device, allocator, pipeline_manager, display.swapchain().color_format());
+		let mut canvas = Canvas2D::new(device, allocator, pipeline_manager, display.color_format());
 		canvas.set_scale_factor(scale);
 
 		let mut cmd_buffers = Vec::with_capacity(FRAMES_IN_FLIGHT as usize);
@@ -713,7 +713,9 @@ impl Window {
 				if size.width > 0 && size.height > 0 {
 					device.wait_idle();
 					let new_dims = if let Some(display) = &mut self.display {
-						display.resize(size.width, size.height);
+						if let Err(e) = display.resize(device, size.width, size.height) {
+							nimbus_warn!("The window cannot be drawn: {e}");
+						}
 						self.width = display.width();
 						self.height = display.height();
 						let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
@@ -1006,7 +1008,10 @@ impl Window {
 		let inner_sz = display.window().inner_size();
 		if inner_sz.width > 0 && inner_sz.height > 0 && (inner_sz.width != display.width() || inner_sz.height != display.height()) {
 			device.wait_idle();
-			display.resize(inner_sz.width, inner_sz.height);
+			if let Err(e) = display.resize(device, inner_sz.width, inner_sz.height) {
+				nimbus_warn!("The window cannot be drawn: {e}");
+				return;
+			}
 			self.width = display.width();
 			self.height = display.height();
 			self.tree.layout_all(Self::logical_size(self.width, self.height, scale));
@@ -1019,7 +1024,11 @@ impl Window {
 				device.wait_idle();
 				let inner_sz = display.window().inner_size();
 				if inner_sz.width > 0 && inner_sz.height > 0 {
-					display.resize(inner_sz.width, inner_sz.height);
+					// Not asking for another frame: the next event of the window tries again.
+					if let Err(e) = display.resize(device, inner_sz.width, inner_sz.height) {
+						nimbus_warn!("The window cannot be drawn: {e}");
+						return;
+					}
 					self.width = display.width();
 					self.height = display.height();
 				}
@@ -1030,7 +1039,7 @@ impl Window {
 			}
 		};
 		let target = match display.render_target(image_index) {
-			Some(t) => t.without_depth(),
+			Some(t) => t,
 			None => return,
 		};
 
@@ -1113,7 +1122,7 @@ impl Window {
 		};
 
 		cmd.record(|c| {
-			c.record_graphics(target.as_ref(), Some(clear_color), |r| {
+			c.record_graphics(target, Some(clear_color), |r| {
 				canvas.render(r, width, height, allocator, uploader);
 			});
 		});
@@ -1122,7 +1131,11 @@ impl Window {
 			device.wait_idle();
 			let inner_sz = display.window().inner_size();
 			if inner_sz.width > 0 && inner_sz.height > 0 {
-				display.resize(inner_sz.width, inner_sz.height);
+				// Not asking for another frame: the next event of the window tries again.
+				if let Err(e) = display.resize(device, inner_sz.width, inner_sz.height) {
+					nimbus_warn!("The window cannot be drawn: {e}");
+					return;
+				}
 				self.width = display.width();
 				self.height = display.height();
 			}

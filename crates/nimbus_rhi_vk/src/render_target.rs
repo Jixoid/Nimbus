@@ -122,15 +122,4 @@ impl RenderTarget for VkRenderTarget {
 	fn depth_format(&self) -> Format {
 		self.depth_format
 	}
-
-	fn without_depth(&self) -> Box<dyn RenderTarget> {
-		Box::new(Self {
-			depth_image: vk::Image::null(),
-			depth_view: vk::ImageView::null(),
-			resolve_depth_image: vk::Image::null(),
-			resolve_depth_view: vk::ImageView::null(),
-			depth_format: Format::Undefined,
-			..*self
-		})
-	}
 }

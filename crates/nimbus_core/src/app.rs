@@ -308,7 +308,7 @@ struct AppRunner {
 
 impl AppRunner {
 	fn init_device(&mut self) -> Result<(), String> {
-		let mut vk_device = VkDevice::new_with_options("Nimbus Application", 0, 1, 0, 0, true)
+		let mut vk_device = VkDevice::new_with_options("Nimbus Application", 0, 1, 0, 0, cfg!(debug_assertions))
 			.map_err(|e| format!("Failed to initialize RHI device: {e}"))?;
 		let allocator: Arc<dyn Allocator> = Arc::new(vk_device.create_allocator());
 		let pipeline_manager: Arc<dyn PipelineManager> = Arc::new(vk_device.create_pipeline_manager());

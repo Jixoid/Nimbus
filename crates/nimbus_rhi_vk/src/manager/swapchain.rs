@@ -72,13 +72,9 @@ pub struct SwapchainInner {
 	present_mode: vk::PresentModeKHR,
 	vsync: bool,
 	color_format: vk::Format,
-	depth_format: vk::Format,
 	extent: vk::Extent2D,
 	images: Vec<vk::Image>,
 	image_views: Vec<vk::ImageView>,
-	depth_image: vk::Image,
-	depth_view: vk::ImageView,
-	depth_allocation: Option<Allocation>,
 	msaa_samples: MsaaSamples,
 	msaa_color_image: vk::Image,
 	msaa_color_view: vk::ImageView,
@@ -95,21 +91,6 @@ impl SwapchainInner {
 			unsafe {
 				self.device.destroy_image_view(view, None);
 			}
-		}
-		if self.depth_view != vk::ImageView::null() {
-			unsafe {
-				self.device.destroy_image_view(self.depth_view, None);
-			}
-			self.depth_view = vk::ImageView::null();
-		}
-		if self.depth_image != vk::Image::null() {
-			unsafe {
-				self.device.destroy_image(self.depth_image, None);
-			}
-			self.depth_image = vk::Image::null();
-		}
-		if let Some(alloc) = self.depth_allocation.take() {
-			let _ = self.allocator.lock().unwrap().free(alloc);
 		}
 		if self.msaa_color_view != vk::ImageView::null() {
 			unsafe {
@@ -194,41 +175,14 @@ impl VkSwapchain {
 		let pre_transform = select_pre_transform(&caps);
 		let extent = select_swapchain_extent(&caps, pre_transform, width, height);
 
-		let mut image_count = caps.min_image_count.max(4);
-		if caps.max_image_count > 0 && image_count > caps.max_image_count {
-			image_count = caps.max_image_count;
-		}
-
 		let present_modes = unsafe {
 			surface_loader
 				.get_physical_device_surface_present_modes(physical_device, surface)
 				.unwrap_or_default()
 		};
 
-		let mut present_mode = vk::PresentModeKHR::FIFO;
-		if !vsync {
-			for mode in &present_modes {
-				if *mode == vk::PresentModeKHR::IMMEDIATE {
-					present_mode = *mode;
-					break;
-				}
-			}
-			if present_mode != vk::PresentModeKHR::IMMEDIATE {
-				for mode in &present_modes {
-					if *mode == vk::PresentModeKHR::MAILBOX {
-						present_mode = *mode;
-						break;
-					}
-				}
-			}
-		} else {
-			for mode in &present_modes {
-				if *mode == vk::PresentModeKHR::MAILBOX {
-					present_mode = *mode;
-					break;
-				}
-			}
-		}
+		let present_mode = select_present_mode(vsync, &present_modes);
+		let image_count = select_image_count(&caps, present_mode);
 
 		let composite_alpha = select_composite_alpha(caps.supported_composite_alpha);
 		let create_info = vk::SwapchainCreateInfoKHR::default()
@@ -257,8 +211,6 @@ impl VkSwapchain {
 				.map_err(|e| RhiError::BackendError(format!("Failed to get swapchain images: {e}")))?
 		};
 
-		let depth_format = vk::Format::D32_SFLOAT;
-
 		let mut inner = SwapchainInner {
 			device: device.clone(),
 			swapchain_loader,
@@ -271,13 +223,9 @@ impl VkSwapchain {
 			present_mode,
 			vsync,
 			color_format: selected_format.format,
-			depth_format,
 			extent,
 			images,
 			image_views: Vec::new(),
-			depth_image: vk::Image::null(),
-			depth_view: vk::ImageView::null(),
-			depth_allocation: None,
 			msaa_samples: MsaaSamples::Off,
 			msaa_color_image: vk::Image::null(),
 			msaa_color_view: vk::ImageView::null(),
@@ -349,7 +297,7 @@ impl VkSwapchain {
 			inner.image_views.push(view);
 		}
 
-		let depth_extent = vk::Extent3D {
+		let msaa_extent = vk::Extent3D {
 			width: inner.extent.width,
 			height: inner.extent.height,
 			depth: 1,
@@ -357,77 +305,11 @@ impl VkSwapchain {
 
 		let sample_count = to_vk_sample_count(inner.msaa_samples);
 
-		let depth_image_info = vk::ImageCreateInfo::default()
-			.image_type(vk::ImageType::TYPE_2D)
-			.format(inner.depth_format)
-			.extent(depth_extent)
-			.mip_levels(1)
-			.array_layers(1)
-			.samples(sample_count)
-			.tiling(vk::ImageTiling::OPTIMAL)
-			.usage(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)
-			.sharing_mode(vk::SharingMode::EXCLUSIVE)
-			.initial_layout(vk::ImageLayout::UNDEFINED);
-
-		let depth_image = unsafe {
-			inner
-				.device
-				.create_image(&depth_image_info, None)
-				.map_err(|e| RhiError::BackendError(format!("Failed to create depth image: {e}")))?
-		};
-
-		let requirements = unsafe { inner.device.get_image_memory_requirements(depth_image) };
-		let alloc_desc = AllocationCreateDesc {
-			name: "Swapchain Depth Buffer",
-			requirements,
-			location: gpu_allocator::MemoryLocation::GpuOnly,
-			linear: false,
-			allocation_scheme: AllocationScheme::GpuAllocatorManaged,
-		};
-
-		let allocation = inner
-			.allocator
-			.lock()
-			.unwrap()
-			.allocate(&alloc_desc)
-			.map_err(|e| RhiError::BackendError(format!("Failed to allocate depth memory: {e}")))?;
-
-		unsafe {
-			inner
-				.device
-				.bind_image_memory(depth_image, allocation.memory(), allocation.offset())
-				.map_err(|e| RhiError::BackendError(format!("Failed to bind depth memory: {e}")))?;
-		}
-
-		let depth_subresource = vk::ImageSubresourceRange::default()
-			.aspect_mask(vk::ImageAspectFlags::DEPTH)
-			.base_mip_level(0)
-			.level_count(1)
-			.base_array_layer(0)
-			.layer_count(1);
-
-		let depth_view_info = vk::ImageViewCreateInfo::default()
-			.image(depth_image)
-			.view_type(vk::ImageViewType::TYPE_2D)
-			.format(inner.depth_format)
-			.subresource_range(depth_subresource);
-
-		let depth_view = unsafe {
-			inner
-				.device
-				.create_image_view(&depth_view_info, None)
-				.map_err(|e| RhiError::BackendError(format!("Failed to create depth image view: {e}")))?
-		};
-
-		inner.depth_image = depth_image;
-		inner.depth_view = depth_view;
-		inner.depth_allocation = Some(allocation);
-
 		if inner.msaa_samples.count() > 1 {
 			let msaa_color_info = vk::ImageCreateInfo::default()
 				.image_type(vk::ImageType::TYPE_2D)
 				.format(inner.color_format)
-				.extent(depth_extent)
+				.extent(msaa_extent)
 				.mip_levels(1)
 				.array_layers(1)
 				.samples(sample_count)
@@ -516,11 +398,11 @@ impl VkSwapchain {
 				resolve_image,
 				resolve_view,
 				color_format: from_vk_format(inner.color_format),
-				depth_image,
-				depth_view,
+				depth_image: vk::Image::null(),
+				depth_view: vk::ImageView::null(),
 				resolve_depth_image: vk::Image::null(),
 				resolve_depth_view: vk::ImageView::null(),
-				depth_format: from_vk_format(inner.depth_format),
+				depth_format: Format::Undefined,
 				extent: inner.extent,
 				final_layout: vk::ImageLayout::PRESENT_SRC_KHR,
 				samples: inner.msaa_samples,
@@ -533,7 +415,7 @@ impl VkSwapchain {
 }
 
 impl Swapchain for VkSwapchain {
-	fn resize(&mut self, width: u32, height: u32) {
+	fn try_resize(&mut self, width: u32, height: u32) -> RhiResult<()> {
 		let mut inner = self.inner.lock().unwrap();
 		unsafe {
 			let _ = inner.device.device_wait_idle();
@@ -547,18 +429,14 @@ impl Swapchain for VkSwapchain {
 			inner
 				.surface_loader
 				.get_physical_device_surface_capabilities(inner.physical_device, inner.surface)
-				.expect("Failed to get surface capabilities on resize")
+				.map_err(|e| surface_error("Failed to get surface caps", e))?
 		};
 
 		let pre_transform = select_pre_transform(&caps);
 		let extent = select_swapchain_extent(&caps, pre_transform, width, height);
 		inner.extent = extent;
 
-		let mut image_count = caps.min_image_count.max(4);
-		if caps.max_image_count > 0 && image_count > caps.max_image_count {
-			image_count = caps.max_image_count;
-		}
-
+		let image_count = select_image_count(&caps, inner.present_mode);
 		let composite_alpha = select_composite_alpha(caps.supported_composite_alpha);
 		let create_info = vk::SwapchainCreateInfoKHR::default()
 			.surface(inner.surface)
@@ -579,7 +457,7 @@ impl Swapchain for VkSwapchain {
 			inner
 				.swapchain_loader
 				.create_swapchain(&create_info, None)
-				.expect("Failed to recreate swapchain")
+				.map_err(|e| surface_error("Failed to recreate swapchain", e))?
 		};
 
 		unsafe {
@@ -591,18 +469,19 @@ impl Swapchain for VkSwapchain {
 			inner
 				.swapchain_loader
 				.get_swapchain_images(new_swapchain)
-				.expect("Failed to get swapchain images")
+				.map_err(|e| surface_error("Failed to get swapchain images", e))?
 		};
 
-		let (targets, semaphores) = Self::build_targets(&mut inner).expect("Failed to rebuild swapchain targets");
+		let (targets, semaphores) = Self::build_targets(&mut inner)?;
 		self.targets = targets;
 		self.render_finished_semaphores = semaphores;
+		Ok(())
 	}
 
-	fn set_msaa(&mut self, samples: MsaaSamples) {
+	fn try_set_msaa(&mut self, samples: MsaaSamples) -> RhiResult<()> {
 		let mut inner = self.inner.lock().unwrap();
 		if inner.msaa_samples == samples {
-			return;
+			return Ok(());
 		}
 		unsafe {
 			let _ = inner.device.device_wait_idle();
@@ -610,9 +489,10 @@ impl Swapchain for VkSwapchain {
 		inner.compat.render_pass_cache.clear_framebuffers(&inner.device);
 		inner.msaa_samples = samples;
 		inner.destroy_resources();
-		let (targets, semaphores) = Self::build_targets(&mut inner).expect("Failed to rebuild swapchain targets for MSAA");
+		let (targets, semaphores) = Self::build_targets(&mut inner)?;
 		self.targets = targets;
 		self.render_finished_semaphores = semaphores;
+		Ok(())
 	}
 
 	fn msaa_samples(&self) -> MsaaSamples {
@@ -635,11 +515,7 @@ impl Swapchain for VkSwapchain {
 			inner
 				.swapchain_loader
 				.acquire_next_image(inner.swapchain, u64::MAX, sem, vk::Fence::null())
-				.map_err(|e| match e {
-					vk::Result::ERROR_OUT_OF_DATE_KHR => RhiError::SwapchainOutOfDate,
-					vk::Result::ERROR_SURFACE_LOST_KHR => RhiError::SwapchainLost,
-					other => RhiError::BackendError(format!("acquire_next_image error: {other}")),
-				})?
+				.map_err(|e| surface_error("Failed to acquire an image", e))?
 		};
 
 		unsafe {
@@ -694,11 +570,7 @@ impl Swapchain for VkSwapchain {
 			inner
 				.swapchain_loader
 				.queue_present(inner.queue, &present_info)
-				.map_err(|e| match e {
-					vk::Result::ERROR_OUT_OF_DATE_KHR => RhiError::SwapchainOutOfDate,
-					vk::Result::ERROR_SURFACE_LOST_KHR => RhiError::SwapchainLost,
-					other => RhiError::BackendError(format!("queue_present error: {other}")),
-				})
+				.map_err(|e| surface_error("Failed to present", e))
 		};
 
 		self.current_frame = (self.current_frame + 1) % MAX_FRAMES_IN_FLIGHT;
@@ -720,6 +592,32 @@ impl Swapchain for VkSwapchain {
 	fn color_format(&self) -> Format {
 		from_vk_format(self.inner.lock().unwrap().color_format)
 	}
+}
+
+fn surface_error(what: &str, e: vk::Result) -> RhiError {
+	match e {
+		vk::Result::ERROR_OUT_OF_DATE_KHR => RhiError::SwapchainOutOfDate,
+		vk::Result::ERROR_SURFACE_LOST_KHR => RhiError::SwapchainLost,
+		vk::Result::ERROR_DEVICE_LOST => RhiError::DeviceLost,
+		other => RhiError::BackendError(format!("{what}: {other}")),
+	}
+}
+
+/// MAILBOX is no vsync: it draws as fast as it can and throws frames away.
+fn select_present_mode(vsync: bool, supported: &[vk::PresentModeKHR]) -> vk::PresentModeKHR {
+	if vsync {
+		return vk::PresentModeKHR::FIFO;
+	}
+	[vk::PresentModeKHR::MAILBOX, vk::PresentModeKHR::IMMEDIATE]
+		.into_iter()
+		.find(|mode| supported.contains(mode))
+		.unwrap_or(vk::PresentModeKHR::FIFO)
+}
+
+fn select_image_count(caps: &vk::SurfaceCapabilitiesKHR, present_mode: vk::PresentModeKHR) -> u32 {
+	let wanted = if present_mode == vk::PresentModeKHR::MAILBOX { 4 } else { 3 };
+	let count = caps.min_image_count.max(wanted);
+	if caps.max_image_count > 0 { count.min(caps.max_image_count) } else { count }
 }
 
 fn select_pre_transform(caps: &vk::SurfaceCapabilitiesKHR) -> vk::SurfaceTransformFlagsKHR {
@@ -778,4 +676,30 @@ fn select_composite_alpha(supported: vk::CompositeAlphaFlagsKHR) -> vk::Composit
 		}
 	}
 	vk::CompositeAlphaFlagsKHR::OPAQUE
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn vsync_never_drops_frames() {
+		let all = [vk::PresentModeKHR::IMMEDIATE, vk::PresentModeKHR::MAILBOX, vk::PresentModeKHR::FIFO];
+		assert_eq!(select_present_mode(true, &all), vk::PresentModeKHR::FIFO);
+		assert_eq!(select_present_mode(false, &all), vk::PresentModeKHR::MAILBOX);
+		assert_eq!(select_present_mode(false, &all[2..]), vk::PresentModeKHR::FIFO);
+	}
+
+	#[test]
+	fn image_count_stays_in_the_limits_of_the_surface() {
+		let count = |min, max, mode| {
+			let caps = vk::SurfaceCapabilitiesKHR::default().min_image_count(min).max_image_count(max);
+			select_image_count(&caps, mode)
+		};
+		assert_eq!(count(2, 0, vk::PresentModeKHR::FIFO), 3);
+		assert_eq!(count(2, 0, vk::PresentModeKHR::MAILBOX), 4);
+		assert_eq!(count(2, 2, vk::PresentModeKHR::FIFO), 2);
+		assert_eq!(count(5, 8, vk::PresentModeKHR::FIFO), 5);
+	}
 }

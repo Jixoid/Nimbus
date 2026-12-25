@@ -14,7 +14,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes};
 
 use nimbus_except::*;
-use nimbus_rhi::{Command, Device, RenderTarget, RhiResult, Surface, Swapchain};
+use nimbus_rhi::{Command, Device, Format, RenderTarget, RhiError, RhiResult, Surface, Swapchain};
 
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -67,9 +67,32 @@ pub struct DisplayOptions<'a> {
 	pub app_id: Option<&'a str>,
 }
 
-pub struct Display {
+/// The swapchain goes first: it uses the surface.
+struct Output {
 	swapchain: Box<dyn Swapchain>,
 	surface: Box<dyn Surface>,
+}
+
+impl Output {
+	fn new(device: &dyn Device, window: &Window, width: u32, height: u32, vsync: bool) -> Result<Self, String> {
+		let win_handle = window.window_handle().map_err(|e| format!("Failed to get window handle: {e}"))?;
+		let disp_handle = window.display_handle().map_err(|e| format!("Failed to get display handle: {e}"))?;
+
+		let surface = device
+			.create_surface(win_handle, disp_handle)
+			.map_err(|e| format!("Failed to create surface: {e}"))?;
+		let swapchain = device
+			.create_swapchain(surface.as_ref(), width, height, vsync)
+			.map_err(|e| format!("Failed to create swapchain: {e}"))?;
+		Ok(Self { swapchain, surface })
+	}
+}
+
+pub struct Display {
+	/// None after the surface was lost and could not be made again.
+	output: Option<Output>,
+	color_format: Format,
+	vsync: bool,
 	window: Arc<Window>,
 	width: u32,
 	height: u32,
@@ -152,15 +175,8 @@ impl Display {
 		let phys_width = physical_size.width.max(1);
 		let phys_height = physical_size.height.max(1);
 
-		let win_handle = window.window_handle().map_err(|e| format!("Failed to get window handle: {e}"))?;
-		let disp_handle = window.display_handle().map_err(|e| format!("Failed to get display handle: {e}"))?;
-
-		let surface = device
-			.create_surface(win_handle, disp_handle)
-			.map_err(|e| format!("Failed to create surface: {e}"))?;
-		let swapchain = device
-			.create_swapchain(surface.as_ref(), phys_width, phys_height, options.vsync)
-			.map_err(|e| format!("Failed to create swapchain: {e}"))?;
+		let output = Output::new(device, &window, phys_width, phys_height, options.vsync)?;
+		let swapchain = &output.swapchain;
 		let (actual_width, actual_height) = swapchain.extent();
 
 		nimbus_log!(
@@ -176,8 +192,9 @@ impl Display {
 		);
 
 		Ok(Self {
-			swapchain,
-			surface,
+			color_format: swapchain.color_format(),
+			vsync: options.vsync,
+			output: Some(output),
 			window,
 			width: actual_width,
 			height: actual_height,
@@ -185,39 +202,51 @@ impl Display {
 		})
 	}
 
-	pub fn resize(&mut self, width: u32, height: u32) {
+	/// Also call this when a frame could not be shown: a lost surface is made again here. The GPU must not be using the window.
+	pub fn resize(&mut self, device: &dyn Device, width: u32, height: u32) -> Result<(), String> {
 		if width == 0 || height == 0 {
-			return;
+			return Ok(());
 		}
 
-		self.swapchain.resize(width, height);
-		let (actual_width, actual_height) = self.swapchain.extent();
-		self.width = actual_width;
-		self.height = actual_height;
+		if let Some(output) = &mut self.output
+			&& let Err(e) = output.swapchain.try_resize(width, height)
+		{
+			nimbus_log!("Making the surface of the window again: {e}");
+			self.output = None;
+		}
+		if self.output.is_none() {
+			let output = Output::new(device, &self.window, width, height, self.vsync)?;
+			if output.swapchain.color_format() != self.color_format {
+				return Err("the new surface has another color format".into());
+			}
+			self.output = Some(output);
+		}
+		if let Some(output) = &self.output {
+			(self.width, self.height) = output.swapchain.extent();
+		}
+		Ok(())
 	}
 
 	pub fn update_scale_factor(&mut self, scale_factor: f64) {
 		self.scale_factor = scale_factor;
 	}
 
-	pub fn acquire_next_image(&mut self) -> u32 {
-		self.swapchain.acquire_next_image()
-	}
-
 	pub fn try_acquire_next_image(&mut self) -> RhiResult<u32> {
-		self.swapchain.try_acquire_next_image()
-	}
-
-	pub fn present(&mut self, cmd: &dyn Command, image_index: u32) {
-		self.swapchain.present(cmd, image_index);
+		match &mut self.output {
+			Some(output) => output.swapchain.try_acquire_next_image(),
+			None => Err(RhiError::SwapchainLost),
+		}
 	}
 
 	pub fn try_present(&mut self, cmd: &dyn Command, image_index: u32) -> RhiResult<()> {
-		self.swapchain.try_present(cmd, image_index)
+		match &mut self.output {
+			Some(output) => output.swapchain.try_present(cmd, image_index),
+			None => Err(RhiError::SwapchainLost),
+		}
 	}
 
 	pub fn render_target(&self, index: u32) -> Option<&dyn RenderTarget> {
-		self.swapchain.render_target(index)
+		self.output.as_ref()?.swapchain.render_target(index)
 	}
 
 	pub fn set_cursor_icon(&self, icon: CursorIcon) {
@@ -347,14 +376,18 @@ impl Display {
 	}
 
 	pub fn vsync(&self) -> bool {
-		self.swapchain.vsync()
+		self.vsync
 	}
 
-	pub fn swapchain(&self) -> &dyn Swapchain {
-		self.swapchain.as_ref()
+	pub fn color_format(&self) -> Format {
+		self.color_format
 	}
 
-	pub fn surface(&self) -> &dyn Surface {
-		self.surface.as_ref()
+	pub fn swapchain(&self) -> Option<&dyn Swapchain> {
+		self.output.as_ref().map(|o| o.swapchain.as_ref())
+	}
+
+	pub fn surface(&self) -> Option<&dyn Surface> {
+		self.output.as_ref().map(|o| o.surface.as_ref())
 	}
 }

@@ -20,9 +20,19 @@ pub trait Surface: AsAny + Send + Sync {
 
 
 pub trait Swapchain: Send + Sync {
-	fn resize(&mut self, width: u32, height: u32);
+	fn try_resize(&mut self, width: u32, height: u32) -> crate::RhiResult<()>;
 
-	fn set_msaa(&mut self, samples: MsaaSamples);
+	#[track_caller]
+	fn resize(&mut self, width: u32, height: u32) {
+		self.try_resize(width, height).expect("RHI: failed to resize the swapchain")
+	}
+
+	fn try_set_msaa(&mut self, samples: MsaaSamples) -> crate::RhiResult<()>;
+
+	#[track_caller]
+	fn set_msaa(&mut self, samples: MsaaSamples) {
+		self.try_set_msaa(samples).expect("RHI: failed to change the samples of the swapchain")
+	}
 	fn msaa_samples(&self) -> MsaaSamples;
 
 	fn try_acquire_next_image(&mut self) -> crate::RhiResult<u32>;
