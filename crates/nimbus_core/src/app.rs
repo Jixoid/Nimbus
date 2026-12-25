@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use std::path::PathBuf;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use nimbus_except::*;
 use nimbus_rhi::{Allocator, CommandManager, Device, PipelineManager, Uploader};
 use nimbus_rhi_vk::VkDevice;
 
+use crate::pipeline_cache::PipelineCacheFile;
 use crate::anim::{Animated, Easing};
 use crate::id::WindowHandle;
 use crate::task::{IntoTask, Task, TaskQueue};
@@ -130,6 +132,7 @@ pub struct Application {
 	on_pre_render_resources: Option<PreRenderResourcesCallback>,
 	follow_system_theme: bool,
 	theme_transition_duration: Duration,
+	pipeline_cache_dir: Option<PathBuf>,
 }
 
 impl Application {
@@ -142,6 +145,7 @@ impl Application {
 			on_pre_render_resources: None,
 			follow_system_theme: false,
 			theme_transition_duration: Duration::from_millis(220),
+			pipeline_cache_dir: None,
 		}
 	}
 
@@ -157,6 +161,12 @@ impl Application {
 
 	pub fn set_theme_transition_duration(&mut self, duration: Duration) -> &mut Self {
 		self.theme_transition_duration = duration;
+		self
+	}
+
+	/// Keeps compiled GPU pipelines in this folder, so that later starts are faster. On Android the folder of the app is the default.
+	pub fn set_pipeline_cache_dir(&mut self, dir: impl Into<PathBuf>) -> &mut Self {
+		self.pipeline_cache_dir = Some(dir.into());
 		self
 	}
 
@@ -221,9 +231,12 @@ impl Application {
 	}
 
 	#[cfg(target_os = "android")]
-	pub fn run_android(self, android_app: winit::platform::android::activity::AndroidApp) -> Result<(), String> {
+	pub fn run_android(mut self, android_app: winit::platform::android::activity::AndroidApp) -> Result<(), String> {
 		use winit::platform::android::EventLoopBuilderExtAndroid;
 		nimbus_platform::dialog::init_android(android_app.vm_as_ptr(), android_app.activity_as_ptr());
+		if self.pipeline_cache_dir.is_none() {
+			self.pipeline_cache_dir = android_app.internal_data_path().map(|dir| dir.join("pipelines"));
+		}
 		let event_loop = EventLoop::builder()
 			.with_android_app(android_app)
 			.build()
@@ -273,6 +286,8 @@ impl Application {
 			cmd_manager: None,
 			uploader: None,
 			start_error: None,
+			pipeline_cache_dir: self.pipeline_cache_dir,
+			pipeline_cache: None,
 		};
 
 		event_loop
@@ -304,6 +319,8 @@ struct AppRunner {
 	device: Option<Arc<dyn Device>>,
 	/// Why the application could not open; `run` returns it.
 	start_error: Option<String>,
+	pipeline_cache_dir: Option<PathBuf>,
+	pipeline_cache: Option<PipelineCacheFile>,
 }
 
 impl AppRunner {
@@ -320,6 +337,7 @@ impl AppRunner {
 		let uploader: Arc<dyn Uploader> = Arc::new(vk_device.create_uploader(allocator.clone(), cmd_manager.clone()));
 		vk_device.init_descriptor_heap(allocator.as_ref());
 
+		self.pipeline_cache = self.pipeline_cache_dir.as_deref().and_then(|dir| PipelineCacheFile::open(&vk_device, dir));
 		self.device = Some(Arc::new(vk_device));
 		self.allocator = Some(allocator);
 		self.pipeline_manager = Some(pipeline_manager);
@@ -343,6 +361,7 @@ impl AppRunner {
 		let pipeline_manager = pipeline_manager.as_ref();
 		let cmd_manager = cmd_manager.as_ref();
 
+		let mut opened = false;
 		for (handle, window) in self.windows.iter_mut() {
 			if window.display.is_none() && !window.should_close {
 				if let Some(waker) = &self.waker {
@@ -352,6 +371,7 @@ impl AppRunner {
 				match window.init_graphics(event_loop, device, allocator, pipeline_manager, cmd_manager) {
 					Ok(winit_id) => {
 						self.winit_map.insert(winit_id, handle);
+						opened = true;
 						window.request_redraw();
 					}
 					Err(e) => {
@@ -363,6 +383,9 @@ impl AppRunner {
 					}
 				}
 			}
+		}
+		if opened && let Some(cache) = &mut self.pipeline_cache {
+			cache.save(device);
 		}
 	}
 
@@ -619,6 +642,8 @@ mod tests {
 			allocator: None,
 			device: None,
 			start_error: None,
+			pipeline_cache_dir: app.pipeline_cache_dir,
+			pipeline_cache: None,
 		}
 	}
 

@@ -16,6 +16,7 @@ pub mod id;
 pub mod layout;
 pub mod method;
 pub mod node;
+mod pipeline_cache;
 pub mod property;
 pub mod registry;
 pub mod shortcut;

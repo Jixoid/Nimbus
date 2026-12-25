@@ -117,8 +117,23 @@ pub trait Device: AsAny + Send + Sync {
 		format: Format,
 		existing_texture_id: Option<u32>,
 	) -> RhiResult<Box<dyn ImportedTexture>>;
-	
+
 	fn adapter_luid(&self) -> Option<[u8; 8]> {
 		None
+	}
+
+	/// Names the GPU and driver that saved pipeline data fits, without path separators; None where nothing can be saved.
+	fn pipeline_cache_key(&self) -> Option<String> {
+		None
+	}
+
+	fn pipeline_cache_data(&self) -> Option<Vec<u8>> {
+		None
+	}
+
+	/// Returns false when the data does not fit this GPU and driver.
+	fn load_pipeline_cache(&self, data: &[u8]) -> bool {
+		let _ = data;
+		false
 	}
 }

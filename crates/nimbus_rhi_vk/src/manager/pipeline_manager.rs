@@ -80,7 +80,7 @@ impl PipelineManager for VkPipelineManager {
 	}
 
 	fn create_pipeline_compute(&self, desc: PipelineComputeBuilder) -> RhiResult<Arc<dyn PipelineCompute>> {
-		let pipeline = VkPipelineCompute::create(&self.device, self.compat.textures.array_set(), desc)?;
+		let pipeline = VkPipelineCompute::create(&self.device, self.compat.pipeline_cache.handle(), self.compat.textures.array_set(), desc)?;
 		Ok(Arc::new(pipeline))
 	}
 }

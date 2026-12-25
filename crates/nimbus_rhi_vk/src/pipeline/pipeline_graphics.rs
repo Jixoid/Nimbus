@@ -226,7 +226,7 @@ impl VkPipelineGraphics {
 
 		let pipelines = unsafe {
 			device
-				.create_graphics_pipelines(vk::PipelineCache::null(), &[pipeline_info], None)
+				.create_graphics_pipelines(compat.pipeline_cache.handle(), &[pipeline_info], None)
 				.map_err(|(_, e)| RhiError::PipelineCreation(format!("Failed to create graphics pipeline: {e}")))?
 		};
 

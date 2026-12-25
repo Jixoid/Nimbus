@@ -10,13 +10,17 @@
 mod allocator;
 mod command_manager;
 mod device;
+mod pipeline_cache;
 mod pipeline_manager;
 mod swapchain;
+mod texture_heap;
 mod uploader;
 
 pub use allocator::*;
 pub use command_manager::*;
 pub use device::*;
+pub use pipeline_cache::*;
 pub use pipeline_manager::*;
 pub use swapchain::*;
+pub use texture_heap::*;
 pub use uploader::*;
