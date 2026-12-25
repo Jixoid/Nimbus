@@ -13,7 +13,7 @@ pub mod view;
 
 pub use curve::{CurveEditor, CurveEditorBuilder};
 pub use model::{Keyframe, KeyframeInterp, TimelineClip, TimelineTrack};
-pub use view::{TimelineView, TimelineViewBuilder};
+pub use view::{OnTimelineEdit, TimelineEdit, TimelineView, TimelineViewBuilder};
 
 use nimbus_core::WidgetRegistry;
 
