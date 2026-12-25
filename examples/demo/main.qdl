@@ -663,6 +663,35 @@ root qstd::vbox {
         min: 0.0
         max: 1.0
       }
+
+      node qstd::text {
+        text: "Colour in a Popup"
+        font_size: 13
+      }
+      node inspector::color_edit {
+        value: "#e85d63"
+        alpha: true
+      }
+    }
+
+    node qstd::vbox {
+      width: 280
+      spacing: 12
+      paddings: 16
+      color: "monet(SurfaceContainer)"
+      corner_radius: 16
+      scrollable: true
+
+      node qstd::text {
+        text: "Colour"
+        color: "monet(Primary)"
+        font_size: 18
+      }
+      node inspector::color_picker {
+        value: "#4fa3e0"
+        alpha: true
+        swatches: ["#e85d63", "#f0a04b", "#ffd43b", "#5cc77a", "#4fa3e0", "#9775fa"]
+      }
     }
   }
 

@@ -337,6 +337,39 @@ impl<T: Number> From<Color<T>> for (T, T, T, T) {
 
 
 impl Color<f32> {
+	/// `hue` is in degrees, the others from 0 to 1.
+	pub fn from_hsv(hue: f32, saturation: f32, value: f32) -> Self {
+		let (hue, s, v) = (hue.rem_euclid(360.0) / 60.0, saturation.clamp(0.0, 1.0), value.clamp(0.0, 1.0));
+		let part = |n: f32| {
+			let k = (n + hue) % 6.0;
+			v - v * s * k.min(4.0 - k).clamp(0.0, 1.0)
+		};
+		Self::new(part(5.0), part(3.0), part(1.0), 1.0)
+	}
+
+	/// Hue in degrees, saturation and value; a gray has the hue 0.
+	pub fn to_hsv(&self) -> (f32, f32, f32) {
+		let [r, g, b] = [self.r, self.g, self.b].map(|c| c.clamp(0.0, 1.0));
+		let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+		let d = max - min;
+		let hue = if d <= 1e-6 {
+			0.0
+		} else if max == r {
+			((g - b) / d).rem_euclid(6.0)
+		} else if max == g {
+			(b - r) / d + 2.0
+		} else {
+			(r - g) / d + 4.0
+		};
+		(hue * 60.0, if max <= 1e-6 { 0.0 } else { d / max }, max)
+	}
+
+	/// Such as `#FF8000`, or `#FF800080` with `alpha`.
+	pub fn to_hex(&self, alpha: bool) -> String {
+		let [r, g, b, a] = [self.r, self.g, self.b, self.a].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+		if alpha { format!("#{r:02X}{g:02X}{b:02X}{a:02X}") } else { format!("#{r:02X}{g:02X}{b:02X}") }
+	}
+
 	pub fn parse(s: &str) -> Option<Self> {
 		parse_color(s)
 	}
@@ -563,5 +596,23 @@ fn parse_hex_color(hex: &str) -> Option<Color<f32>> {
 			Some(Color::new(r, g, b, a))
 		}
 		_ => None,
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn hsv_and_hex_go_there_and_back() {
+		for [r, g, b] in [[0.25, 0.75, 0.5], [1.0, 0.0, 0.2], [0.1, 0.2, 0.9], [0.4, 0.4, 0.4]] {
+			let color = Color::new(r, g, b, 1.0f32);
+			let (h, s, v) = color.to_hsv();
+			let back = Color::from_hsv(h, s, v);
+			assert!([back.r - r, back.g - g, back.b - b].iter().all(|d: &f32| d.abs() < 1e-5), "{color:?} {back:?}");
+		}
+		assert_eq!(Color::new(1.0, 0.5, 0.0, 0.5f32).to_hex(true), "#FF800080");
+		assert_eq!(Color::parse("#FF8000").unwrap().to_hex(false), "#FF8000");
 	}
 }
