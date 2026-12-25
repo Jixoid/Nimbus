@@ -8,6 +8,10 @@
 
 
 #[cfg(target_os = "android")]
+#[path = "../../demo/pen_pad.rs"]
+mod pen_pad;
+
+#[cfg(target_os = "android")]
 use std::{cell::Cell, rc::Rc};
 #[cfg(target_os = "android")]
 use nimbus::core::{Application, MethodTable, WidgetRegistry, Window};
@@ -62,6 +66,7 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
 		nimbus::ext::dock::register_widgets(&mut registry);
 		nimbus::ext::timeline::register_widgets(&mut registry);
 		nimbus::ext::inspector::register_widgets(&mut registry);
+		pen_pad::register_widgets(&mut registry);
 	}
 
 	let monet = Monet::new(
@@ -102,6 +107,7 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
 	let page_timeline_id = Rc::new(Cell::new(None));
 	let page_inspector_id = Rc::new(Cell::new(None));
 	let page_dnd_id = Rc::new(Cell::new(None));
+	let page_pen_id = Rc::new(Cell::new(None));
 	let page_comp_cb = page_comp_id.clone();
 	let page_pp_cb = page_pp_id.clone();
 	let page_gizmo_cb = page_gizmo_id.clone();
@@ -109,6 +115,7 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
 	let page_timeline_cb = page_timeline_id.clone();
 	let page_inspector_cb = page_inspector_id.clone();
 	let page_dnd_cb = page_dnd_id.clone();
+	let page_pen_cb = page_pen_id.clone();
 	let dnd_zone_shader_id = Rc::new(Cell::new(None));
 	let dnd_zone_any_id = Rc::new(Cell::new(None));
 	let dnd_zone_files_id = Rc::new(Cell::new(None));
@@ -253,6 +260,7 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
 		let timeline = page_timeline_cb.get();
 		let inspector = page_inspector_cb.get();
 		let dnd = page_dnd_cb.get();
+		let pen = page_pen_cb.get();
 		tasks_tabs.push_tree(move |tree| {
 			if let Some(id) = comp {
 				tree.set_visible(id, tab_idx == 0);
@@ -274,6 +282,9 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
 			}
 			if let Some(id) = dnd {
 				tree.set_visible(id, tab_idx == 6);
+			}
+			if let Some(id) = pen {
+				tree.set_visible(id, tab_idx == 7);
 			}
 		});
 	});
@@ -824,6 +835,7 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
 	page_timeline_id.set(scene.named_nodes.get("page_timeline").copied());
 	page_inspector_id.set(scene.named_nodes.get("page_inspector").copied());
 	page_dnd_id.set(scene.named_nodes.get("page_dnd").copied());
+	page_pen_id.set(scene.named_nodes.get("page_pen").copied());
 	dnd_zone_shader_id.set(scene.named_nodes.get("dnd_zone_shader").copied());
 	dnd_zone_any_id.set(scene.named_nodes.get("dnd_zone_any").copied());
 	dnd_zone_files_id.set(scene.named_nodes.get("dnd_zone_files").copied());

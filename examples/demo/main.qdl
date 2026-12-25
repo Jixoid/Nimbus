@@ -123,7 +123,7 @@ root qstd::vbox {
   }
 
   node qstd::tabs "main_tabs" {
-    tabs: ["Components", "PurplePrint", "Gizmo", "Dock", "Timeline", "Inspector", "Drag & Drop"]
+    tabs: ["Components", "PurplePrint", "Gizmo", "Dock", "Timeline", "Inspector", "Drag & Drop", "Pen"]
     on_changed: "SwitchPage"
   }
 
@@ -693,6 +693,11 @@ root qstd::vbox {
         swatches: ["#e85d63", "#f0a04b", "#ffd43b", "#5cc77a", "#4fa3e0", "#9775fa"]
       }
     }
+  }
+
+  node demo::pen_pad "page_pen" {
+    anchor: "fill"
+    visible: false
   }
 
   node qstd::hbox "page_dnd" {

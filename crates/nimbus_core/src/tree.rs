@@ -19,6 +19,7 @@ use slotmap::{SecondaryMap, SlotMap};
 use nimbus_math::{Color, Insets, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
 
+use crate::pen::{Pen, PenSample};
 use crate::dnd::{DRAG_THRESHOLD_PX, DragPayload, DragSession, DropEffect};
 use crate::draw::DrawCtx;
 use crate::event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Message, MessageTarget, MouseButton};
@@ -50,6 +51,12 @@ pub struct UiTree {
 	/// Whether the pointer is a finger or pen on the screen. What it presses gets the focus when it is lifted, as the
 	/// press may still become a scroll.
 	pub is_touch: bool,
+	/// The pen that is on or near the screen, when the last input came from it.
+	pub pen: Option<Pen>,
+	/// Where the pen was since the last event.
+	pub samples: Rc<[PenSample]>,
+	/// Whether a pen was ever used.
+	pub has_pen: bool,
 	/// The focus at the time of a touch, and what it goes to.
 	touch_focus: Option<(Option<ObjectID>, Option<ObjectID>)>,
 	content_rect: Rect<f32>,
@@ -91,6 +98,9 @@ impl UiTree {
 			focus_visible: false,
 			pressure: None,
 			is_touch: false,
+			pen: None,
+			samples: Rc::default(),
+			has_pen: false,
 			touch_focus: None,
 			content_rect: Rect::ZERO,
 			window_rect: Rect::ZERO,
@@ -1318,6 +1328,12 @@ impl UiTree {
 		held >= TOUCH_HOLD_TIME && (self.drag_session.is_some() || selects_text())
 	}
 
+	/// The input now comes from a mouse, or from a finger.
+	pub(crate) fn without_pen(&mut self, is_touch: bool) {
+		(self.is_touch, self.pressure, self.pen) = (is_touch, None, None);
+		self.samples = Rc::default();
+	}
+
 	pub fn cancel_pressed(&mut self) {
 		self.touch_focus = None;
 		self.drag_session.take_if(|session| !session.active);
@@ -1741,6 +1757,9 @@ impl UiTree {
 			focus_visible: self.focus_visible,
 			pressure: self.pressure,
 			is_touch: self.is_touch,
+			pen: self.pen,
+			samples: self.samples.clone(),
+			has_pen: self.has_pen,
 			clipboard: self.clipboard.clone(),
 		};
 
@@ -1815,6 +1834,9 @@ impl UiTree {
 						focus_visible: self.focus_visible,
 						pressure: self.pressure,
 						is_touch: self.is_touch,
+						pen: self.pen,
+						samples: self.samples.clone(),
+						has_pen: self.has_pen,
 						clipboard: self.clipboard.clone(),
 					};
 

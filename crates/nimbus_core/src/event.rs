@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use nimbus_math::{Rect, Vec2};
 use nimbus_platform::Clipboard;
+use crate::pen::{Pen, PenSample};
 use crate::dnd::{DragPayload, DropEffect};
 use crate::id::ObjectID;
 use crate::shortcut::Modifiers;
@@ -177,6 +178,9 @@ pub struct EventCtx<'a> {
 	pub(crate) focus_visible: bool,
 	pub(crate) pressure: Option<f32>,
 	pub(crate) is_touch: bool,
+	pub(crate) pen: Option<Pen>,
+	pub(crate) samples: Rc<[PenSample]>,
+	pub(crate) has_pen: bool,
 	pub(crate) clipboard: Rc<RefCell<Clipboard>>,
 }
 
@@ -196,6 +200,9 @@ impl<'a> EventCtx<'a> {
 			focus_visible: false,
 			pressure: None,
 			is_touch: false,
+			pen: None,
+			samples: Rc::default(),
+			has_pen: false,
 			clipboard: Rc::default(),
 		}
 	}
@@ -222,6 +229,23 @@ impl<'a> EventCtx<'a> {
 	/// Whether the event comes from a finger or pen on the screen, also the scrolling that goes on after it is lifted.
 	pub fn is_touch(&self) -> bool {
 		self.is_touch
+	}
+
+	/// The pen the event comes from, also when it only hovers. `None` for a mouse and fingers.
+	pub fn pen(&self) -> Option<Pen> {
+		self.pen
+	}
+
+	/// Whether a pen was ever used in the window. A place to draw may then leave fingers to scrolling, so that the palm of
+	/// the hand draws nothing.
+	pub fn has_pen(&self) -> bool {
+		self.has_pen
+	}
+
+	/// Where the pen was since the last event, the oldest first and the current place last. A pen tells more places than
+	/// there are frames; lines through all of them are smooth. Empty without a pen.
+	pub fn samples(&self) -> &[PenSample] {
+		&self.samples
 	}
 
 	/// Whether the focus came from the keyboard.

@@ -14,3 +14,6 @@ nimbus = { path = "../.." }
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", features = ["android-native-activity"] }
+
+[patch.crates-io]
+winit = { path = "../../../winit" }

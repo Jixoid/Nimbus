@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use std::rc::Rc;
 use std::time::Duration;
 use nimbus_theme::Theme;
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
@@ -20,6 +21,7 @@ use nimbus_platform::{Display, DisplayOptions, WindowIcon, WindowStyle};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Uploader};
 
+use crate::pen::{Pen, PenButtons, PenSample, PenTool};
 use crate::anim::{Animated, Easing, Interpolate};
 use crate::event::{ButtonState, Cursor, InputEvent, MouseButton};
 use crate::id::WindowHandle;
@@ -156,6 +158,7 @@ impl WindowBuilder {
 			should_close: false,
 			scale_override: None,
 			touch: TouchGestureState::default(),
+			pen: PenState::default(),
 			pending_app_tasks: Vec::new(),
 			input_tap: None,
 			cursor_captured: false,
@@ -196,6 +199,7 @@ pub struct Window {
 	pub(crate) should_close: bool,
 	pub(crate) scale_override: Option<f32>,
 	pub(crate) touch: TouchGestureState,
+	pub(crate) pen: PenState,
 	pub(crate) pending_app_tasks: Vec<Task>,
 	pub(crate) input_tap: Option<InputTap>,
 	pub(crate) cursor_captured: bool,
@@ -227,6 +231,26 @@ pub(crate) struct TouchGestureState {
 	pub velocity: Vec2<f32>,
 	pub fling_target: Option<crate::ObjectID>,
 	pub last_fling_time: std::time::Instant,
+}
+
+/// How long after the pen was seen last a finger is still taken for the palm of the hand.
+const PALM_TIME: Duration = Duration::from_millis(500);
+
+/// The finger id of the pen.
+const PEN_ID: u64 = u64::MAX;
+
+#[derive(Default)]
+pub(crate) struct PenState {
+	/// When it was on or near the screen last.
+	pub seen: Option<std::time::Instant>,
+	/// Whether the tip is on the screen.
+	pub is_touching: bool,
+	/// Whether the tip acts as a finger.
+	pub is_down: bool,
+	/// Whether the button at its side is held.
+	pub is_held: bool,
+	/// Whether that button acts as the right mouse button.
+	pub is_right: bool,
 }
 
 impl Default for TouchGestureState {
@@ -788,7 +812,7 @@ impl Window {
 				let scale = self.scale_factor();
 				let pos = Vec2::new(position.x as f32 / scale, position.y as f32 / scale);
 				self.last_cursor = pos;
-				(self.tree.is_touch, self.tree.pressure) = (false, None);
+				self.tree.without_pen(false);
 				self.edge_resize_dir = self.resize_direction_at(pos);
 				if self.tree.dispatch_pointer_move(pos) {
 					redraw_needed = true;
@@ -797,7 +821,7 @@ impl Window {
 			}
 
 			WindowEvent::MouseInput { state, button, .. } => {
-				(self.tree.is_touch, self.tree.pressure) = (false, None);
+				self.tree.without_pen(false);
 				if *button == WinitMouseButton::Left
 					&& *state == ElementState::Pressed
 					&& let Some(dir) = self.resize_direction_at(self.last_cursor)
@@ -829,7 +853,7 @@ impl Window {
 			}
 
 			WindowEvent::MouseWheel { delta, .. } => {
-				(self.tree.is_touch, self.tree.pressure) = (false, None);
+				self.tree.without_pen(false);
 				let scale = self.scale_factor();
 				let scroll_delta = match delta {
 					MouseScrollDelta::LineDelta(x, y) => Vec2::new(*x * 32.0, *y * 32.0),
@@ -901,6 +925,13 @@ impl Window {
 				retrigger_ime |= ended;
 			}
 
+			WindowEvent::Pen(pen) => {
+				let (redraw, ended) = self.handle_pen(pen);
+				redraw_needed |= redraw;
+				retrigger_ime |= ended;
+				self.sync_cursor();
+			}
+
 			_ => {}
 		}
 
@@ -916,15 +947,95 @@ impl Window {
 		redraw_needed
 	}
 
-	/// Whether to draw again, and whether a tap ended, which shows the keyboard again.
 	fn handle_touch(&mut self, touch: &winit::event::Touch) -> (bool, bool) {
+		let is_palm = self.pen.is_down || self.pen.seen.is_some_and(|seen| seen.elapsed() < PALM_TIME);
+		if is_palm && self.touch.finger_id != Some(touch.id) {
+			return (false, false);
+		}
+		let released = self.pen.is_right && self.release_pen_button();
+		self.tree.without_pen(true);
+		let (redraw, ended) = self.handle_contact(touch);
+		(redraw | released, ended)
+	}
+
+	fn release_pen_button(&mut self) -> bool {
+		(self.pen.is_right, self.pen.is_held) = (false, false);
+		self.tree.dispatch_pointer_button(MouseButton::Right, ButtonState::Released, self.last_cursor)
+	}
+
+	/// The tip acts as a finger, a pen that hovers as a mouse, and the button at its side as the right mouse button.
+	fn handle_pen(&mut self, pen: &winit::event::Pen) -> (bool, bool) {
+		use winit::event::{PenPhase, TouchPhase};
+		let Some(last) = pen.samples.last() else { return (false, false) };
+		let scale = self.scale_factor();
+		let samples: Rc<[PenSample]> = pen.samples.iter().map(|sample| PenSample::new(sample, scale)).collect();
+		let now = samples[samples.len() - 1];
+		self.pen.seen = Some(std::time::Instant::now());
+		if pen.phase == PenPhase::Started && self.touch.finger_id.take().is_some() {
+			self.touch.gesture = TouchGesture::Undecided;
+			self.tree.cancel_pressed();
+		}
+		self.pen.is_touching = match pen.phase {
+			PenPhase::Started | PenPhase::Moved => true,
+			PenPhase::Buttons => self.pen.is_touching,
+			_ => false,
+		};
+		self.tree.has_pen = true;
+		self.tree.pen = Some(Pen {
+			is_touching: self.pen.is_touching,
+			tool: if pen.is_eraser { PenTool::Eraser } else { PenTool::Pen },
+			pressure: now.pressure,
+			tilt: now.tilt,
+			distance: last.distance,
+			buttons: PenButtons { primary: pen.buttons.primary, secondary: pen.buttons.secondary },
+		});
+		self.tree.samples = samples;
+		(self.tree.is_touch, self.tree.pressure) = (self.pen.is_down, Some(now.pressure));
+
+		let mut redraw = false;
+		// `Left` also comes right before the tip touches the screen, and the button is still held then.
+		let is_held = pen.buttons.primary && pen.phase != PenPhase::Cancelled;
+		if is_held != std::mem::replace(&mut self.pen.is_held, is_held) && !self.pen.is_down && self.pen.is_right != is_held {
+			self.pen.is_right = is_held;
+			self.last_cursor = now.position;
+			redraw |= self.tree.dispatch_pointer_move(now.position);
+			let state = if is_held { ButtonState::Pressed } else { ButtonState::Released };
+			redraw |= self.tree.dispatch_pointer_button(MouseButton::Right, state, now.position);
+		}
+
+		self.pen.is_down |= pen.phase == PenPhase::Started && !self.pen.is_right;
+		let phase = match pen.phase {
+			PenPhase::Left if !self.pen.is_down && !self.pen.is_right => {
+				redraw |= self.tree.dispatch_pointer_move(Vec2::new(-1.0, -1.0));
+				self.tree.without_pen(false);
+				return (redraw, false);
+			}
+			PenPhase::Buttons | PenPhase::Left => return (redraw, false),
+			_ if !self.pen.is_down => {
+				self.last_cursor = now.position;
+				return (redraw | self.tree.dispatch_pointer_move(now.position), false);
+			}
+			PenPhase::Started => TouchPhase::Started,
+			PenPhase::Moved | PenPhase::Hovered => TouchPhase::Moved,
+			PenPhase::Ended => TouchPhase::Ended,
+			PenPhase::Cancelled => TouchPhase::Cancelled,
+		};
+		self.tree.is_touch = true;
+		let force = Some(winit::event::Force::Normalized(f64::from(last.pressure)));
+		let contact = winit::event::Touch { device_id: pen.device_id, phase, location: last.location, force, id: PEN_ID };
+		let (moved, ended) = self.handle_contact(&contact);
+		self.pen.is_down = !matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled);
+		(redraw | moved, ended)
+	}
+
+	/// Whether to draw again, and whether a tap ended, which shows the keyboard again.
+	fn handle_contact(&mut self, touch: &winit::event::Touch) -> (bool, bool) {
 		let (mut redraw_needed, mut retrigger_ime) = (false, false);
 		use winit::event::TouchPhase;
 		let scale = self.scale_factor();
 		let pos = Vec2::new(touch.location.x as f32 / scale, touch.location.y as f32 / scale);
 		let now = std::time::Instant::now();
 		self.last_cursor = pos;
-		self.tree.is_touch = true;
 		if self.touch.finger_id.is_none_or(|id| id == touch.id) {
 			self.tree.pressure = touch.force.map(|force| force.normalized().clamp(0.0, 1.0) as f32);
 		}
@@ -1035,7 +1146,10 @@ impl Window {
 			let dt = now.duration_since(self.touch.last_fling_time).as_secs_f32().clamp(0.001, 0.05);
 			self.touch.last_fling_time = now;
 			let delta = Vec2::new(self.touch.velocity.x * dt, self.touch.velocity.y * dt);
+			// A pen that is lifted hovers, which is no touch.
+			let was_touch = std::mem::replace(&mut self.tree.is_touch, true);
 			let handled = self.tree.dispatch_pointer_scroll_to(target, delta);
+			self.tree.is_touch = was_touch;
 			let decay = (-5.5 * dt).exp();
 			self.touch.velocity.x *= decay;
 			self.touch.velocity.y *= decay;
@@ -1200,7 +1314,7 @@ impl Window {
 
 #[cfg(test)]
 mod tests {
-	use winit::event::TouchPhase;
+	use winit::event::{PenPhase, TouchPhase};
 
 	use super::*;
 	use crate::ObjectID;
@@ -1324,6 +1438,8 @@ mod tests {
 
 		fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 			let name = match event {
+				InputEvent::PointerButton { button: MouseButton::Right, state: ButtonState::Pressed, .. } => "right press",
+				InputEvent::PointerButton { button: MouseButton::Right, .. } => "right release",
 				InputEvent::PointerButton { state: ButtonState::Pressed, .. } => "press",
 				InputEvent::PointerButton { .. } => "release",
 				InputEvent::PointerCancel => "cancel",
@@ -1383,5 +1499,90 @@ mod tests {
 		touch(&mut window, TouchPhase::Ended, 500.0, None);
 		let events: Vec<_> = window.tree.get_widget::<Field>(field).unwrap().events.iter().map(|e| e.0).collect();
 		assert_eq!(events, ["press", "release"]);
+	}
+
+	fn pen(window: &mut Window, phase: PenPhase, ys: &[f64], primary: bool) {
+		let sample = |y: &f64| winit::event::PenSample {
+			location: winit::dpi::PhysicalPosition::new(400.0, *y),
+			pressure: 0.5,
+			tilt: 0.4,
+			orientation: std::f32::consts::FRAC_PI_2,
+			distance: 0.0,
+			time: Duration::ZERO,
+		};
+		window.handle_pen(&winit::event::Pen {
+			device_id: winit::event::DeviceId::dummy(),
+			phase,
+			is_eraser: false,
+			buttons: winit::event::PenButtons { primary, secondary: false },
+			samples: ys.iter().map(sample).collect(),
+			id: 0,
+		});
+	}
+
+	fn names(window: &Window, field: ObjectID) -> Vec<&'static str> {
+		window.tree.get_widget::<Field>(field).unwrap().events.iter().map(|e| e.0).collect()
+	}
+
+	#[test]
+	fn a_pen_hovers_presses_and_tells_all_of_its_places() {
+		let (mut window, field) = phone_with_field();
+		pen(&mut window, PenPhase::Hovered, &[600.0], false);
+		assert_eq!((window.tree.hovered_node, window.tree.is_touch), (Some(field), false));
+		pen(&mut window, PenPhase::Left, &[600.0], false);
+		assert_eq!((window.tree.hovered_node, window.tree.pen), (None, None));
+		pen(&mut window, PenPhase::Started, &[600.0], false);
+		pen(&mut window, PenPhase::Moved, &[601.0, 602.0, 603.0], false);
+		let ys: Vec<_> = window.tree.samples.iter().map(|s| (s.position.y * window.scale_factor()).round()).collect();
+		assert_eq!(ys, [601.0, 602.0, 603.0]);
+		let tilt = window.tree.pen.unwrap().tilt;
+		assert!((tilt.x + 0.4).abs() < 1e-5 && tilt.y.abs() < 1e-5, "a tip that points right leans left");
+		pen(&mut window, PenPhase::Ended, &[603.0], false);
+		assert_eq!(names(&window, field), ["press", "release"]);
+	}
+
+	#[test]
+	fn the_button_of_a_pen_is_the_right_one() {
+		let (mut window, field) = phone_with_field();
+		pen(&mut window, PenPhase::Hovered, &[600.0], true);
+		pen(&mut window, PenPhase::Left, &[600.0], true);
+		pen(&mut window, PenPhase::Started, &[600.0], true);
+		pen(&mut window, PenPhase::Moved, &[610.0], true);
+		assert!(window.tree.pen.unwrap().is_touching);
+		pen(&mut window, PenPhase::Ended, &[600.0], true);
+		assert!(!window.tree.pen.unwrap().is_touching);
+		pen(&mut window, PenPhase::Hovered, &[600.0], false);
+		assert_eq!(names(&window, field), ["right press", "right release"]);
+		pen(&mut window, PenPhase::Started, &[600.0], false);
+		pen(&mut window, PenPhase::Buttons, &[600.0], true);
+		pen(&mut window, PenPhase::Ended, &[600.0], true);
+		pen(&mut window, PenPhase::Hovered, &[600.0], true);
+		assert_eq!(names(&window, field)[2..], ["press", "release"], "in the middle of a line it is only told");
+	}
+
+	#[test]
+	fn a_palm_beside_the_pen_is_left_out() {
+		let (mut window, field) = phone_with_field();
+		touch(&mut window, TouchPhase::Started, 700.0, None);
+		pen(&mut window, PenPhase::Started, &[600.0], false);
+		touch(&mut window, TouchPhase::Moved, 500.0, None);
+		touch(&mut window, TouchPhase::Ended, 500.0, None);
+		touch(&mut window, TouchPhase::Started, 700.0, None);
+		pen(&mut window, PenPhase::Ended, &[600.0], false);
+		assert_eq!(names(&window, field), ["press", "cancel", "press", "release"]);
+		window.pen.seen = window.pen.seen.map(|seen| seen - PALM_TIME);
+		touch(&mut window, TouchPhase::Started, 700.0, None);
+		assert_eq!(names(&window, field).len(), 5);
+		assert!(window.tree.has_pen && window.tree.pen.is_none());
+	}
+
+	#[test]
+	fn a_pen_that_goes_away_with_its_button_held_lets_go() {
+		let (mut window, field) = phone_with_field();
+		pen(&mut window, PenPhase::Hovered, &[600.0], true);
+		pen(&mut window, PenPhase::Left, &[600.0], true);
+		window.pen.seen = window.pen.seen.map(|seen| seen - PALM_TIME);
+		touch(&mut window, TouchPhase::Started, 700.0, None);
+		assert_eq!(names(&window, field), ["right press", "right release", "press"]);
 	}
 }
