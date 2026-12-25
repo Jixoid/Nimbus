@@ -148,6 +148,7 @@ impl WindowBuilder {
 			canvas: None,
 			cmd_buffers: Vec::new(),
 			frame_index: 0,
+			resize_pending: false,
 			last_cursor: Vec2::ZERO,
 			last_cursor_icon: Cursor::Default,
 			edge_resize_dir: None,
@@ -190,6 +191,7 @@ pub struct Window {
 	pub(crate) canvas: Option<Canvas2D>,
 	pub(crate) cmd_buffers: Vec<Box<dyn Command>>,
 	pub(crate) frame_index: usize,
+	resize_pending: bool,
 	pub(crate) last_cursor: Vec2<f32>,
 	pub(crate) last_cursor_icon: Cursor,
 	pub(crate) edge_resize_dir: Option<ResizeDirection>,
@@ -776,7 +778,7 @@ impl Window {
 		}
 	}
 
-	pub(crate) fn handle_event(&mut self, event: &WindowEvent, device: &dyn Device) -> bool {
+	pub(crate) fn handle_event(&mut self, event: &WindowEvent) -> bool {
 		let mut redraw_needed = false;
 		let mut retrigger_ime = false;
 		if self.tap_input(RawInput::Window(event)) {
@@ -812,22 +814,12 @@ impl Window {
 				}
 			}
 
+			// The next frame resizes the swapchain, so that many sizes at once cost only one.
 			WindowEvent::Resized(size) => {
-				if size.width > 0 && size.height > 0 {
-					device.wait_idle();
-					if let Some(display) = &mut self.display {
-						if let Err(e) = display.resize(device, size.width, size.height) {
-							nimbus_warn!("The window cannot be drawn: {e}");
-						}
-						self.width = display.width();
-						self.height = display.height();
-						let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
-						if let Some(canvas) = &mut self.canvas {
-							canvas.set_scale_factor(scale);
-						}
-						self.relayout();
-						redraw_needed = true;
-					}
+				if size.width > 0 && size.height > 0 && self.display.is_some() {
+					self.resize_pending = true;
+					self.tree.needs_redraw = true;
+					redraw_needed = true;
 				}
 			}
 
@@ -1241,7 +1233,9 @@ impl Window {
 		canvas.set_scale_factor(scale);
 
 		let inner_sz = display.window().inner_size();
-		if inner_sz.width > 0 && inner_sz.height > 0 && (inner_sz.width != display.width() || inner_sz.height != display.height()) {
+		let resized = self.resize_pending || inner_sz.width != display.width() || inner_sz.height != display.height();
+		if inner_sz.width > 0 && inner_sz.height > 0 && resized {
+			self.resize_pending = false;
 			device.wait_idle();
 			if let Err(e) = display.resize(device, inner_sz.width, inner_sz.height) {
 				nimbus_warn!("The window cannot be drawn: {e}");

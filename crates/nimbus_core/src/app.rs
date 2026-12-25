@@ -523,7 +523,7 @@ impl ApplicationHandler for AppRunner {
 			match &event {
 				WindowEvent::CloseRequested => {
 					nimbus_log!("Close requested for window \"{}\"", window.title);
-					window.handle_event(&event, device);
+					window.handle_event(&event);
 					if window.should_close {
 						should_destroy = true;
 					}
@@ -543,7 +543,7 @@ impl ApplicationHandler for AppRunner {
 				}
 
 				_ => {
-					window.handle_event(&event, device);
+					window.handle_event(&event);
 				}
 			}
 		}

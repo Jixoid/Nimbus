@@ -8,7 +8,7 @@
 
 
 use std::sync::Arc;
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 use winit::dpi::LogicalSize;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes};
@@ -81,8 +81,11 @@ impl Output {
 		let surface = device
 			.create_surface(win_handle, disp_handle)
 			.map_err(|e| format!("Failed to create surface: {e}"))?;
+		// A FIFO swapchain on Wayland can block for a second while the window is resized or hidden.
+		// There the frames wait for the compositor in `try_present` instead.
+		let fifo = vsync && !matches!(win_handle.as_raw(), RawWindowHandle::Wayland(_));
 		let swapchain = device
-			.create_swapchain(surface.as_ref(), width, height, vsync)
+			.create_swapchain(surface.as_ref(), width, height, fifo)
 			.map_err(|e| format!("Failed to create swapchain: {e}"))?;
 		Ok(Self { swapchain, surface })
 	}
@@ -240,7 +243,12 @@ impl Display {
 
 	pub fn try_present(&mut self, cmd: &dyn Command, image_index: u32) -> RhiResult<()> {
 		match &mut self.output {
-			Some(output) => output.swapchain.try_present(cmd, image_index),
+			Some(output) => {
+				if self.vsync {
+					self.window.pre_present_notify();
+				}
+				output.swapchain.try_present(cmd, image_index)
+			}
 			None => Err(RhiError::SwapchainLost),
 		}
 	}
