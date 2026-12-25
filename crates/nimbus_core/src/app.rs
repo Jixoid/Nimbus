@@ -563,7 +563,9 @@ impl ApplicationHandler for AppRunner {
 		self.theme_was_animating = theme_animating;
 
 		let has_ime = nimbus_platform::ime::has_pending_ime_events();
+		let insets = nimbus_platform::insets::system_insets();
 		for window in self.windows.values_mut() {
+			window.set_system_insets(insets);
 			if !window.tree.task_queue.is_empty() || has_ime {
 				window.process_tasks();
 			}

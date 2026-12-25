@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use nimbus_platform::Clipboard;
 use nimbus_theme::{MonetRole, Theme};
 use slotmap::{SecondaryMap, SlotMap};
-use nimbus_math::{Color, Rect, Vec2};
+use nimbus_math::{Color, Insets, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
 
 use crate::dnd::{DRAG_THRESHOLD_PX, DragPayload, DragSession, DropEffect};
@@ -45,6 +45,9 @@ pub struct UiTree {
 	pub modifiers: Modifiers,
 	/// Whether the focused node shows a ring: after Tab, not after a press.
 	pub focus_visible: bool,
+	content_rect: Rect<f32>,
+	window_rect: Rect<f32>,
+	safe_insets: Insets,
 	clipboard: Rc<RefCell<Clipboard>>,
 	last_press: Option<Press>,
 	wake_at: Cell<Option<Instant>>,
@@ -77,6 +80,9 @@ impl UiTree {
 			shortcuts: ShortcutRegistry::new(),
 			modifiers: Modifiers::default(),
 			focus_visible: false,
+			content_rect: Rect::ZERO,
+			window_rect: Rect::ZERO,
+			safe_insets: Insets::ZERO,
 			clipboard: Rc::new(RefCell::new(Clipboard::local())),
 			last_press: None,
 			wake_at: Cell::new(None),
@@ -443,6 +449,47 @@ impl UiTree {
 	}
 
 	pub fn layout_in_rect(&mut self, rect: Rect<f32>) {
+		self.layout_in_window(rect, Insets::ZERO, false);
+	}
+
+	/// Lays out inside of what `insets` leave of `window`. With `edge_to_edge` the content gets all of
+	/// `window`, and [`Self::safe_insets`] tells it what to keep clear.
+	pub fn layout_in_window(&mut self, window: Rect<f32>, insets: Insets, edge_to_edge: bool) {
+		self.window_rect = window;
+		(self.content_rect, self.safe_insets) = if edge_to_edge {
+			(window, insets)
+		} else {
+			(insets.shrink(window), Insets::ZERO)
+		};
+		self.layout_roots(self.content_rect);
+	}
+
+	/// Where the widgets are laid out.
+	pub fn content_rect(&self) -> Rect<f32> {
+		self.content_rect
+	}
+
+	/// The whole window, also the part under the system bars.
+	pub fn window_rect(&self) -> Rect<f32> {
+		self.window_rect
+	}
+
+	/// What the system covers of [`Self::content_rect`]: zero unless the window is edge to edge.
+	pub fn safe_insets(&self) -> Insets {
+		self.safe_insets
+	}
+
+	/// How far something may draw that covers `bounds`: under the system bars too when that is the whole page.
+	pub fn reach(&self, bounds: Rect<f32>) -> Rect<f32> {
+		let near = |a: Vec2<f32>, b: Vec2<f32>| (a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() < 0.5;
+		if near(bounds.min, self.content_rect.min) && near(bounds.max, self.content_rect.max) {
+			self.window_rect
+		} else {
+			bounds
+		}
+	}
+
+	fn layout_roots(&mut self, rect: Rect<f32>) {
 		let roots = self.roots.clone();
 		let area_size = rect.size();
 		let default_constraints = BoxConstraints::tight(area_size);
@@ -560,6 +607,16 @@ impl UiTree {
 
 	// Draw Pass
 
+	/// The color of the first root that fills the window.
+	pub(crate) fn page_color(&self, theme: &Theme) -> Option<Color> {
+		self
+			.roots
+			.iter()
+			.filter(|&&id| self.is_visible(id) && self.reach(self.bounds(id)) == self.window_rect)
+			.find_map(|&id| self.widgets.get(id)?.as_ref()?.background_color(theme))
+			.filter(|color| color.a >= 1.0)
+	}
+
 	pub fn draw(&self, canvas: &mut Canvas2D, theme: &Theme) -> (bool, bool) {
 		self.wake_at.set(None);
 		let redraw_requested = std::cell::Cell::new(false);
@@ -654,7 +711,7 @@ impl UiTree {
 		}
 
 		if let Some(overlay_id) = node.overlay {
-			canvas.push_clip(node.bounds);
+			canvas.push_clip(self.reach(node.bounds));
 			self.draw_node(overlay_id, canvas, theme, redraw_requested, layout_requested);
 			canvas.pop_clip();
 		}

@@ -8,9 +8,10 @@
 
 
 use std::any::Any;
-use nimbus_math::{Rect, Vec2};
+use nimbus_math::{Color, Rect, Vec2};
 use nimbus_platform::ime::ImeState;
 use nimbus_render2d::Canvas2D;
+use nimbus_theme::Theme;
 
 use crate::draw::DrawCtx;
 use crate::event::{Cursor, EventCtx, EventResponse, InputEvent};
@@ -45,6 +46,12 @@ pub trait Widget: AsAny + 'static {
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D);
 
 	fn draw_foreground(&self, _ctx: &DrawCtx, _canvas: &mut Canvas2D) {}
+
+	/// The color behind everything the widget draws. That of the page continues under the system bars.
+	fn background_color(&self, theme: &Theme) -> Option<Color> {
+		let _ = theme;
+		None
+	}
 
 	fn should_draw_children(&self) -> bool {
 		true
@@ -133,6 +140,10 @@ impl Widget for Box<dyn Widget> {
 
 	fn draw_foreground(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
 		(**self).draw_foreground(ctx, canvas);
+	}
+
+	fn background_color(&self, theme: &Theme) -> Option<Color> {
+		(**self).background_color(theme)
 	}
 
 	fn should_draw_children(&self) -> bool {

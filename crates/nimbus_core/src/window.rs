@@ -14,7 +14,8 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::{ResizeDirection, WindowId};
 
 use nimbus_except::*;
-use nimbus_math::{Color, Rect, Vec2, Vec4};
+use nimbus_math::{Color, Insets, Rect, Vec2, Vec4};
+use nimbus_platform::insets::SystemInsets;
 use nimbus_platform::{Display, DisplayOptions, WindowIcon, WindowStyle};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Uploader};
@@ -41,6 +42,7 @@ pub struct WindowBuilder {
 	shadow_margin: f32,
 	icon: Option<WindowIcon>,
 	app_id: Option<String>,
+	edge_to_edge: bool,
 }
 
 impl WindowBuilder {
@@ -56,6 +58,7 @@ impl WindowBuilder {
 			shadow_margin: DEFAULT_SHADOW_MARGIN,
 			icon: None,
 			app_id: None,
+			edge_to_edge: false,
 		}
 	}
 
@@ -111,6 +114,13 @@ impl WindowBuilder {
 		self
 	}
 
+	/// Lays the content out under the system bars and the keyboard of a phone too. The program keeps
+	/// what matters clear of them with a `SafeArea` or [`Window::safe_insets`].
+	pub fn edge_to_edge(mut self, edge_to_edge: bool) -> Self {
+		self.edge_to_edge = edge_to_edge;
+		self
+	}
+
 	pub fn build(self) -> Window {
 		let mut tree = UiTree::new();
 		tree.set_clipboard(nimbus_platform::Clipboard::system());
@@ -127,6 +137,9 @@ impl WindowBuilder {
 			shadow_margin: self.shadow_margin,
 			icon: self.icon,
 			app_id: self.app_id,
+			edge_to_edge: self.edge_to_edge,
+			insets: SystemInsets::default(),
+			dark_bar_icons: None,
 			tree,
 			display: None,
 			canvas: None,
@@ -164,6 +177,9 @@ pub struct Window {
 	pub shadow_margin: f32,
 	pub icon: Option<WindowIcon>,
 	pub app_id: Option<String>,
+	pub(crate) edge_to_edge: bool,
+	pub(crate) insets: SystemInsets,
+	pub(crate) dark_bar_icons: Option<bool>,
 	pub tree: UiTree,
 	pub(crate) display: Option<Display>,
 	pub(crate) canvas: Option<Canvas2D>,
@@ -495,12 +511,44 @@ impl Window {
 			canvas.set_scale_factor(effective);
 		}
 		if let Some(display) = &self.display {
-			let rect = self.content_rect_for(display.width(), display.height(), effective);
-			self.tree.layout_in_rect(rect);
-			self.tree.needs_layout = false;
-			self.tree.needs_redraw = true;
 			display.request_redraw();
+			self.relayout();
 		}
+	}
+
+	pub fn set_edge_to_edge(&mut self, edge_to_edge: bool) {
+		if self.edge_to_edge != edge_to_edge {
+			self.edge_to_edge = edge_to_edge;
+			self.relayout();
+			self.request_redraw();
+		}
+	}
+
+	/// What the system bars, the camera cutout and the keyboard cover, in logical pixels. Zero on desktops.
+	pub fn safe_insets(&self) -> Insets {
+		self.insets.total().scaled(1.0 / self.scale_factor())
+	}
+
+	pub(crate) fn set_system_insets(&mut self, insets: SystemInsets) {
+		if self.insets == insets {
+			return;
+		}
+		let keyboard_grew = insets.keyboard > self.insets.keyboard;
+		self.insets = insets;
+		self.relayout();
+		if keyboard_grew && let Some(focused) = self.tree.focused_node {
+			self.tree.reveal(focused);
+			self.tree.needs_layout = true;
+		}
+		self.request_redraw();
+	}
+
+	fn relayout(&mut self) {
+		let logical = Self::logical_size(self.width(), self.height(), self.scale_factor());
+		let window = Self::window_rect(logical, self.active_csd_margin());
+		self.tree.layout_in_window(window, self.safe_insets(), self.edge_to_edge);
+		self.tree.needs_layout = false;
+		self.tree.needs_redraw = true;
 	}
 
 	fn logical_size(phys_w: u32, phys_h: u32, scale: f32) -> Vec2<f32> {
@@ -529,14 +577,9 @@ impl Window {
 		Self::compute_csd_margin(self.style, self.shadow_margin, self.display.as_ref())
 	}
 
-	fn content_rect_for(&self, phys_w: u32, phys_h: u32, scale: f32) -> Rect<f32> {
-		let logical = Self::logical_size(phys_w, phys_h, scale);
-		let m = self.active_csd_margin();
-		if m <= 0.0 {
-			Rect::new(0.0, 0.0, logical.x, logical.y)
-		} else {
-			Rect::new(m, m, (logical.x - m * 2.0).max(1.0), (logical.y - m * 2.0).max(1.0))
-		}
+	/// The window without the margin that holds its shadow.
+	fn window_rect(logical: Vec2<f32>, csd_margin: f32) -> Rect<f32> {
+		Insets::new(csd_margin, csd_margin, csd_margin, csd_margin).shrink(Rect::new(0.0, 0.0, logical.x, logical.y))
 	}
 
 	pub(crate) fn init_graphics(
@@ -580,14 +623,13 @@ impl Window {
 			);
 		}
 
-		let init_rect = self.content_rect_for(display.width(), display.height(), scale);
-		self.tree.layout_in_rect(init_rect);
-
 		self.winit_id = Some(winit_id);
 		self.display = Some(display);
 		self.canvas = Some(canvas);
 		self.cmd_buffers = cmd_buffers;
 		self.frame_index = 0;
+		self.insets = nimbus_platform::insets::system_insets();
+		self.relayout();
 
 		nimbus_log!("Window graphics initialized successfully!");
 
@@ -712,7 +754,7 @@ impl Window {
 			WindowEvent::Resized(size) => {
 				if size.width > 0 && size.height > 0 {
 					device.wait_idle();
-					let new_dims = if let Some(display) = &mut self.display {
+					if let Some(display) = &mut self.display {
 						if let Err(e) = display.resize(device, size.width, size.height) {
 							nimbus_warn!("The window cannot be drawn: {e}");
 						}
@@ -722,36 +764,20 @@ impl Window {
 						if let Some(canvas) = &mut self.canvas {
 							canvas.set_scale_factor(scale);
 						}
-						Some((self.width, self.height, scale))
-					} else {
-						None
-					};
-					if let Some((w, h, scale)) = new_dims {
-						let rect = self.content_rect_for(w, h, scale);
-						self.tree.layout_in_rect(rect);
-						self.tree.needs_layout = false;
-						self.tree.needs_redraw = true;
+						self.relayout();
 						redraw_needed = true;
 					}
 				}
 			}
 
 			WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-				let new_dims = if let Some(display) = &mut self.display {
+				if let Some(display) = &mut self.display {
 					display.update_scale_factor(*scale_factor);
 					let scale = self.scale_override.unwrap_or(*scale_factor as f32).max(0.5);
 					if let Some(canvas) = &mut self.canvas {
 						canvas.set_scale_factor(scale);
 					}
-					Some((display.width(), display.height(), scale))
-				} else {
-					None
-				};
-				if let Some((w, h, scale)) = new_dims {
-					let rect = self.content_rect_for(w, h, scale);
-					self.tree.layout_in_rect(rect);
-					self.tree.needs_layout = false;
-					self.tree.needs_redraw = true;
+					self.relayout();
 					redraw_needed = true;
 				}
 			}
@@ -1014,8 +1040,7 @@ impl Window {
 			}
 			self.width = display.width();
 			self.height = display.height();
-			self.tree.layout_all(Self::logical_size(self.width, self.height, scale));
-			self.tree.needs_layout = false;
+			self.tree.needs_layout = true;
 		}
 
 		let image_index = match display.try_acquire_next_image() {
@@ -1047,16 +1072,7 @@ impl Window {
 		let height = display.height();
 		let csd_margin = Self::compute_csd_margin(self.style, self.shadow_margin, Some(display));
 		let logical = Self::logical_size(width, height, scale);
-		let content_rect = if csd_margin > 0.0 {
-			Rect::new(
-				csd_margin,
-				csd_margin,
-				(logical.x - csd_margin * 2.0).max(1.0),
-				(logical.y - csd_margin * 2.0).max(1.0),
-			)
-		} else {
-			Rect::new(0.0, 0.0, logical.x, logical.y)
-		};
+		let window_rect = Self::window_rect(logical, csd_margin);
 
 		if width != self.width || height != self.height || (csd_margin - self.last_csd_margin).abs() > f32::EPSILON {
 			self.width = width;
@@ -1067,8 +1083,16 @@ impl Window {
 
 		// Layout pass if tree layout was invalidated
 		if self.tree.needs_layout {
-			self.tree.layout_in_rect(content_rect);
+			let insets = self.insets.total().scaled(1.0 / scale);
+			self.tree.layout_in_window(window_rect, insets, self.edge_to_edge);
 			self.tree.needs_layout = false;
+		}
+
+		let page_color = self.tree.page_color(theme).unwrap_or(theme.monet.surface.container_lowest);
+		let dark_bar_icons = page_color.to_oklch().0 > 0.6;
+		if self.dark_bar_icons != Some(dark_bar_icons) {
+			self.dark_bar_icons = Some(dark_bar_icons);
+			nimbus_platform::insets::set_dark_bar_icons(dark_bar_icons);
 		}
 
 		// Build UI frame on canvas
@@ -1090,12 +1114,12 @@ impl Window {
 			let shadow_blur = csd_margin * (0.42_f32.interpolate(&0.70, focus_t));
 			let shadow_color = Color::new(0.0, 0.0, 0.0, shadow_alpha);
 			canvas.draw(
-				RectShape::new(content_rect, bg)
+				RectShape::new(window_rect, bg)
 					.radius(radius)
 					.border(border, theme.stroke.thin)
 					.shadow(shadow_color, Vec2::new(0.0, shadow_offset_y), shadow_blur),
 			);
-			canvas.push_clip(content_rect);
+			canvas.push_clip(window_rect);
 			let res = self.tree.draw(canvas, theme);
 			canvas.pop_clip();
 			res
@@ -1113,12 +1137,7 @@ impl Window {
 		let clear_color = if csd_margin > 0.0 {
 			Vec4::new(0.0, 0.0, 0.0, 0.0)
 		} else {
-			Vec4::new(
-				theme.monet.surface.container_lowest.r,
-				theme.monet.surface.container_lowest.g,
-				theme.monet.surface.container_lowest.b,
-				1.0,
-			)
+			Vec4::new(page_color.r, page_color.g, page_color.b, 1.0)
 		};
 
 		cmd.record(|c| {
@@ -1151,5 +1170,107 @@ impl Window {
 			self.tree.needs_redraw = false;
 			self.request_redraw();
 		}
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::draw::DrawCtx;
+	use crate::event::{EventCtx, EventResponse};
+	use crate::layout::{BoxConstraints, LayoutCtx};
+	use crate::widget::Widget;
+
+	#[derive(Default)]
+	struct Page {
+		revealed: Option<Rect<f32>>,
+		pressed_at: Option<Vec2<f32>>,
+	}
+
+	impl Widget for Page {
+		fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+			for child in ctx.children() {
+				ctx.layout_child(child, BoxConstraints::tight(Vec2::new(100.0, 40.0)));
+				ctx.set_child_position(child, Vec2::new(0.0, 500.0));
+			}
+			constraints.max_size()
+		}
+
+		fn draw(&self, _ctx: &DrawCtx, _canvas: &mut Canvas2D) {}
+
+		fn handle_event(&mut self, _ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
+			if let InputEvent::PointerButton { position, .. } = event {
+				self.pressed_at = Some(*position);
+			}
+			EventResponse::Handled
+		}
+
+		fn reveal(&mut self, _ctx: &mut EventCtx, _bounds: Rect<f32>, target: Rect<f32>) {
+			self.revealed = Some(target);
+		}
+	}
+
+	const PHONE: SystemInsets = SystemInsets {
+		bars: Insets::new(0.0, 80.0, 0.0, 40.0),
+		keyboard: 0.0,
+	};
+
+	fn phone() -> Window {
+		let mut window = WindowBuilder::new("test", 1000, 2000).build();
+		window.set_scale_override(Some(2.0));
+		window.set_system_insets(PHONE);
+		window
+	}
+
+	#[test]
+	fn content_stays_out_of_the_system_bars() {
+		let mut window = phone();
+		let page = window.tree.insert_root(Page::default());
+		window.relayout();
+		assert_eq!(window.tree.bounds(page), Rect::new(0.0, 40.0, 500.0, 940.0));
+		assert_eq!(window.tree.window_rect(), Rect::new(0.0, 0.0, 500.0, 1000.0));
+		assert_eq!(window.tree.safe_insets(), Insets::ZERO);
+
+		window.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, Vec2::new(50.0, 20.0));
+		assert_eq!(window.tree.get_widget::<Page>(page).unwrap().pressed_at, None);
+		window.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, Vec2::new(50.0, 60.0));
+		assert_eq!(window.tree.get_widget::<Page>(page).unwrap().pressed_at, Some(Vec2::new(50.0, 60.0)));
+	}
+
+	#[test]
+	fn a_turned_phone_has_its_bars_elsewhere() {
+		let mut window = phone();
+		let page = window.tree.insert_root(Page::default());
+		(window.width, window.height) = (2000, 1000);
+		window.set_system_insets(SystemInsets {
+			bars: Insets::new(80.0, 0.0, 40.0, 0.0),
+			keyboard: 0.0,
+		});
+		assert_eq!(window.tree.bounds(page), Rect::new(40.0, 0.0, 940.0, 500.0));
+	}
+
+	#[test]
+	fn the_keyboard_takes_the_bottom_and_shows_the_focused_widget() {
+		let mut window = phone();
+		let page = window.tree.insert_root(Page::default());
+		let field = window.tree.insert_child(page, Page::default());
+		window.tree.set_focus(Some(field));
+		window.set_system_insets(SystemInsets { keyboard: 800.0, ..PHONE });
+		assert_eq!(window.tree.bounds(page), Rect::new(0.0, 40.0, 500.0, 560.0));
+		let revealed = window.tree.get_widget::<Page>(page).unwrap().revealed;
+		assert_eq!(revealed, Some(Rect::new(0.0, 540.0, 100.0, 40.0)));
+
+		window.set_system_insets(PHONE);
+		assert_eq!(window.tree.bounds(page).height(), 940.0);
+	}
+
+	#[test]
+	fn an_edge_to_edge_window_only_tells_what_is_covered() {
+		let mut window = phone();
+		let page = window.tree.insert_root(Page::default());
+		window.set_edge_to_edge(true);
+		assert_eq!(window.tree.bounds(page), Rect::new(0.0, 0.0, 500.0, 1000.0));
+		assert_eq!(window.tree.safe_insets(), Insets::new(0.0, 40.0, 0.0, 20.0));
 	}
 }
