@@ -102,9 +102,17 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 					sig: "(II)V".into(),
 					fn_ptr: native_on_ime_set_selection as *mut c_void,
 				},
+				NativeMethod {
+					name: "nativeOnInsets".into(),
+					sig: "(IIIII)V".into(),
+					fn_ptr: native_on_insets as *mut c_void,
+				},
 			];
 			if let Err(e) = env.register_native_methods(&cls, &natives) {
 				nimbus_warn!("Failed to register NimbusActivity native methods (using plain NativeActivity?): {e}");
+				let _ = env.exception_clear();
+			} else if let Err(e) = env.call_method(&activity_global, "startInsets", "()V", &[]) {
+				nimbus_warn!("Failed to ask for the window insets: {e}");
 			}
 		}
 
@@ -416,6 +424,33 @@ extern "system" fn native_on_ime_set_selection(_env: JNIEnv<'_>, _class: JClass<
 		start: start.max(0) as usize,
 		end: end.max(0) as usize,
 	});
+}
+
+extern "system" fn native_on_insets(
+	_env: JNIEnv<'_>,
+	_class: JClass<'_>,
+	left: jint,
+	top: jint,
+	right: jint,
+	bottom: jint,
+	keyboard: jint,
+) {
+	crate::insets::set_system_insets(crate::insets::SystemInsets {
+		bars: nimbus_math::Insets::new(left as f32, top as f32, right as f32, bottom as f32),
+		keyboard: keyboard as f32,
+	});
+}
+
+pub fn set_dark_bar_icons(dark: bool) {
+	let Some(ctx) = ANDROID_CTX.get() else {
+		return;
+	};
+	if let Ok(mut env) = ctx.vm.attach_current_thread()
+		&& let Err(e) = env.call_method(&ctx.activity, "setDarkBarIcons", "(Z)V", &[dark.into()])
+	{
+		nimbus_warn!("Failed to call setDarkBarIcons: {e}");
+		let _ = env.exception_clear();
+	}
 }
 
 pub fn show_soft_keyboard(input_type: i32) {

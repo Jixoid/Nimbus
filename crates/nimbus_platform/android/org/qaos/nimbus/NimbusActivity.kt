@@ -12,6 +12,7 @@ import android.app.AlertDialog
 import android.app.NativeActivity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +26,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -44,6 +47,11 @@ class NimbusActivity: NativeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The view for text input may get the focus at the start; the keyboard waits for showSoftKeyboard.
+        window.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+        drawBehindBars()
         ensureImeView()
     }
 
@@ -52,6 +60,79 @@ class NimbusActivity: NativeActivity() {
     external fun nativeOnImeCommit(text: String)
     external fun nativeOnImeKey(keyName: String)
     external fun nativeOnImeSetSelection(start: Int, end: Int)
+    external fun nativeOnInsets(left: Int, top: Int, right: Int, bottom: Int, keyboard: Int)
+
+    // System Bars
+
+    private var insetsStarted = false
+
+    // Android 15 and later do this by themselves.
+    @Suppress("DEPRECATION")
+    private fun drawBehindBars() {
+        val decor = window.decorView
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        val attributes = window.attributes
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
+            decor.systemUiVisibility = decor.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        window.attributes = attributes
+        decor.setOnApplyWindowInsetsListener { view, insets ->
+            sendInsets(insets)
+            view.onApplyWindowInsets(insets)
+        }
+    }
+
+    // The native methods do not exist before the native side calls this.
+    fun startInsets() {
+        runOnUiThread {
+            insetsStarted = true
+            window.decorView.rootWindowInsets?.let { sendInsets(it) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sendInsets(insets: WindowInsets) {
+        if (!insetsStarted) return
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
+            nativeOnInsets(bars.left, bars.top, bars.right, bars.bottom, keyboard)
+            return
+        }
+        val cutout = insets.displayCutout
+        val bottom = insets.systemWindowInsetBottom
+        nativeOnInsets(
+            Math.max(insets.stableInsetLeft, cutout?.safeInsetLeft ?: 0),
+            Math.max(insets.stableInsetTop, cutout?.safeInsetTop ?: 0),
+            Math.max(insets.stableInsetRight, cutout?.safeInsetRight ?: 0),
+            Math.max(insets.stableInsetBottom, cutout?.safeInsetBottom ?: 0),
+            if (bottom > insets.stableInsetBottom) bottom else 0
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    fun setDarkBarIcons(dark: Boolean) {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                window.insetsController?.setSystemBarsAppearance(if (dark) mask else 0, mask)
+            } else {
+                val mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                val decor = window.decorView
+                val flags = decor.systemUiVisibility
+                decor.systemUiVisibility = if (dark) flags or mask else flags and mask.inv()
+            }
+        }
+    }
 
     // Soft Keyboard / IME
     

@@ -70,6 +70,10 @@ pub fn set_ime_waker(waker: impl Fn() + Send + Sync + 'static) {
 
 pub fn push_ime_event(ev: ImeEvent) {
 	queue().lock().unwrap().push(ev);
+	wake_event_loop();
+}
+
+pub(crate) fn wake_event_loop() {
 	if let Some(waker) = &*WAKER.lock().unwrap() {
 		waker();
 	}
