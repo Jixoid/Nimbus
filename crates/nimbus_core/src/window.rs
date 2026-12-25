@@ -220,6 +220,7 @@ pub(crate) enum TouchGesture {
 pub(crate) struct TouchGestureState {
 	pub finger_id: Option<u64>,
 	pub start_pos: Vec2<f32>,
+	pub start_time: std::time::Instant,
 	pub last_pos: Vec2<f32>,
 	pub last_time: std::time::Instant,
 	pub gesture: TouchGesture,
@@ -234,6 +235,7 @@ impl Default for TouchGestureState {
 		Self {
 			finger_id: None,
 			start_pos: Vec2::ZERO,
+			start_time: now,
 			last_pos: Vec2::ZERO,
 			last_time: now,
 			gesture: TouchGesture::Undecided,
@@ -786,6 +788,7 @@ impl Window {
 				let scale = self.scale_factor();
 				let pos = Vec2::new(position.x as f32 / scale, position.y as f32 / scale);
 				self.last_cursor = pos;
+				(self.tree.is_touch, self.tree.pressure) = (false, None);
 				self.edge_resize_dir = self.resize_direction_at(pos);
 				if self.tree.dispatch_pointer_move(pos) {
 					redraw_needed = true;
@@ -794,6 +797,7 @@ impl Window {
 			}
 
 			WindowEvent::MouseInput { state, button, .. } => {
+				(self.tree.is_touch, self.tree.pressure) = (false, None);
 				if *button == WinitMouseButton::Left
 					&& *state == ElementState::Pressed
 					&& let Some(dir) = self.resize_direction_at(self.last_cursor)
@@ -825,6 +829,7 @@ impl Window {
 			}
 
 			WindowEvent::MouseWheel { delta, .. } => {
+				(self.tree.is_touch, self.tree.pressure) = (false, None);
 				let scale = self.scale_factor();
 				let scroll_delta = match delta {
 					MouseScrollDelta::LineDelta(x, y) => Vec2::new(*x * 32.0, *y * 32.0),
@@ -891,101 +896,9 @@ impl Window {
 			}
 
 			WindowEvent::Touch(touch) => {
-				use winit::event::TouchPhase;
-				let scale = self.scale_factor();
-				let pos = Vec2::new(touch.location.x as f32 / scale, touch.location.y as f32 / scale);
-				let now = std::time::Instant::now();
-				self.last_cursor = pos;
-				match touch.phase {
-					TouchPhase::Started => {
-						self.touch.fling_target = None;
-						if self.touch.finger_id.is_none() {
-							self.touch.finger_id = Some(touch.id);
-							self.touch.start_pos = pos;
-							self.touch.last_pos = pos;
-							self.touch.last_time = now;
-							self.touch.gesture = TouchGesture::Undecided;
-							self.touch.velocity = Vec2::ZERO;
-						}
-						if self.tree.dispatch_pointer_move(pos) {
-							redraw_needed = true;
-						}
-						if self.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, pos) {
-							redraw_needed = true;
-						}
-					}
-					TouchPhase::Moved => {
-						if self.touch.finger_id == Some(touch.id) {
-							let delta = pos - self.touch.last_pos;
-							let dt = now.duration_since(self.touch.last_time).as_secs_f32().max(0.001);
-							if dt < 0.15 {
-								let inst_vel = Vec2::new(delta.x / dt, delta.y / dt);
-								self.touch.velocity = Vec2::new(
-									self.touch.velocity.x * 0.6 + inst_vel.x * 0.4,
-									self.touch.velocity.y * 0.6 + inst_vel.y * 0.4,
-								);
-							}
-							self.touch.last_pos = pos;
-							self.touch.last_time = now;
-
-							match self.touch.gesture {
-								TouchGesture::Scrolling(target) => {
-									if self.tree.dispatch_touch_scroll_to(target, delta) {
-										redraw_needed = true;
-									}
-								}
-								TouchGesture::DirectDrag => {
-									if self.tree.dispatch_pointer_move(pos) {
-										redraw_needed = true;
-									}
-								}
-								TouchGesture::Undecided => {
-									let total = pos - self.touch.start_pos;
-									let dist = (total.x * total.x + total.y * total.y).sqrt();
-									if dist >= 8.0 {
-										if let Some(target) = self.tree.dispatch_touch_scroll(self.touch.start_pos, total) {
-											self.touch.gesture = TouchGesture::Scrolling(target);
-											self.tree.cancel_pressed();
-											redraw_needed = true;
-										} else {
-											self.touch.gesture = TouchGesture::DirectDrag;
-											if self.tree.dispatch_pointer_move(pos) {
-												redraw_needed = true;
-											}
-										}
-									} else if self.tree.dispatch_pointer_move(pos) {
-										redraw_needed = true;
-									}
-								}
-							}
-						}
-					}
-					TouchPhase::Ended | TouchPhase::Cancelled => {
-						if self.touch.finger_id == Some(touch.id) {
-							self.touch.finger_id = None;
-							let prev = std::mem::replace(&mut self.touch.gesture, TouchGesture::Undecided);
-							if let TouchGesture::Scrolling(target) = prev {
-								if self.tree.dispatch_touch_scroll_end(target) {
-									redraw_needed = true;
-								}
-								let speed = (self.touch.velocity.x * self.touch.velocity.x + self.touch.velocity.y * self.touch.velocity.y).sqrt();
-								if touch.phase == TouchPhase::Ended && speed > 80.0 {
-									self.touch.fling_target = Some(target);
-									self.touch.last_fling_time = now;
-									redraw_needed = true;
-								}
-							} else if touch.phase == TouchPhase::Cancelled {
-								self.tree.cancel_pressed();
-								redraw_needed = true;
-							} else {
-								retrigger_ime = true;
-								if self.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, pos) {
-									redraw_needed = true;
-								}
-							}
-						}
-					}
-				}
+				let (redraw, ended) = self.handle_touch(touch);
+				redraw_needed |= redraw;
+				retrigger_ime |= ended;
 			}
 
 			_ => {}
@@ -1001,6 +914,117 @@ impl Window {
 		}
 
 		redraw_needed
+	}
+
+	/// Whether to draw again, and whether a tap ended, which shows the keyboard again.
+	fn handle_touch(&mut self, touch: &winit::event::Touch) -> (bool, bool) {
+		let (mut redraw_needed, mut retrigger_ime) = (false, false);
+		use winit::event::TouchPhase;
+		let scale = self.scale_factor();
+		let pos = Vec2::new(touch.location.x as f32 / scale, touch.location.y as f32 / scale);
+		let now = std::time::Instant::now();
+		self.last_cursor = pos;
+		self.tree.is_touch = true;
+		if self.touch.finger_id.is_none_or(|id| id == touch.id) {
+			self.tree.pressure = touch.force.map(|force| force.normalized().clamp(0.0, 1.0) as f32);
+		}
+		match touch.phase {
+			TouchPhase::Started => {
+				self.touch.fling_target = None;
+				if self.touch.finger_id.is_none() {
+					self.touch.start_time = now;
+					self.touch.finger_id = Some(touch.id);
+					self.touch.start_pos = pos;
+					self.touch.last_pos = pos;
+					self.touch.last_time = now;
+					self.touch.gesture = TouchGesture::Undecided;
+					self.touch.velocity = Vec2::ZERO;
+				}
+				if self.tree.dispatch_pointer_move(pos) {
+					redraw_needed = true;
+				}
+				if self.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, pos) {
+					redraw_needed = true;
+				}
+			}
+			TouchPhase::Moved => {
+				if self.touch.finger_id == Some(touch.id) {
+					let delta = pos - self.touch.last_pos;
+					let dt = now.duration_since(self.touch.last_time).as_secs_f32().max(0.001);
+					if dt < 0.15 {
+						let inst_vel = Vec2::new(delta.x / dt, delta.y / dt);
+						self.touch.velocity = Vec2::new(
+							self.touch.velocity.x * 0.6 + inst_vel.x * 0.4,
+							self.touch.velocity.y * 0.6 + inst_vel.y * 0.4,
+						);
+					}
+					self.touch.last_pos = pos;
+					self.touch.last_time = now;
+
+					match self.touch.gesture {
+						TouchGesture::Scrolling(target) => {
+							if self.tree.dispatch_touch_scroll_to(target, delta) {
+								redraw_needed = true;
+							}
+						}
+						TouchGesture::DirectDrag => {
+							if self.tree.dispatch_pointer_move(pos) {
+								redraw_needed = true;
+							}
+						}
+						TouchGesture::Undecided => {
+							let total = pos - self.touch.start_pos;
+							let dist = (total.x * total.x + total.y * total.y).sqrt();
+							if dist >= 8.0 {
+								if self.tree.touch_drags(now.duration_since(self.touch.start_time)) {
+									self.touch.gesture = TouchGesture::DirectDrag;
+									if self.tree.dispatch_pointer_move(pos) {
+										redraw_needed = true;
+									}
+								} else if let Some(target) = self.tree.dispatch_touch_scroll(self.touch.start_pos, total) {
+									self.touch.gesture = TouchGesture::Scrolling(target);
+									self.tree.cancel_pressed();
+									redraw_needed = true;
+								} else {
+									self.touch.gesture = TouchGesture::DirectDrag;
+									if self.tree.dispatch_pointer_move(pos) {
+										redraw_needed = true;
+									}
+								}
+							} else if self.tree.drag_session.is_none() && self.tree.dispatch_pointer_move(pos) {
+								redraw_needed = true;
+							}
+						}
+					}
+				}
+			}
+			TouchPhase::Ended | TouchPhase::Cancelled => {
+				if self.touch.finger_id == Some(touch.id) {
+					self.touch.finger_id = None;
+					let prev = std::mem::replace(&mut self.touch.gesture, TouchGesture::Undecided);
+					if let TouchGesture::Scrolling(target) = prev {
+						if self.tree.dispatch_touch_scroll_end(target) {
+							redraw_needed = true;
+						}
+						let speed = (self.touch.velocity.x * self.touch.velocity.x + self.touch.velocity.y * self.touch.velocity.y).sqrt();
+						if touch.phase == TouchPhase::Ended && speed > 80.0 {
+							self.touch.fling_target = Some(target);
+							self.touch.last_fling_time = now;
+							redraw_needed = true;
+						}
+					} else if touch.phase == TouchPhase::Cancelled {
+						self.tree.cancel_pressed();
+						redraw_needed = true;
+					} else {
+						retrigger_ime = true;
+						if self.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, pos) {
+							redraw_needed = true;
+						}
+					}
+				}
+			}
+		}
+		(redraw_needed, retrigger_ime)
 	}
 
 	pub(crate) fn render_frame(&mut self, device: &dyn Device, allocator: &dyn Allocator, uploader: &dyn Uploader, theme: &Theme) {
@@ -1176,7 +1200,10 @@ impl Window {
 
 #[cfg(test)]
 mod tests {
+	use winit::event::TouchPhase;
+
 	use super::*;
+	use crate::ObjectID;
 	use crate::draw::DrawCtx;
 	use crate::event::{EventCtx, EventResponse};
 	use crate::layout::{BoxConstraints, LayoutCtx};
@@ -1272,5 +1299,89 @@ mod tests {
 		window.set_edge_to_edge(true);
 		assert_eq!(window.tree.bounds(page), Rect::new(0.0, 0.0, 500.0, 1000.0));
 		assert_eq!(window.tree.safe_insets(), Insets::new(0.0, 40.0, 0.0, 20.0));
+	}
+
+	/// Takes presses and the focus, and scrolls.
+	#[derive(Default)]
+	struct Field {
+		events: Vec<(&'static str, Option<f32>)>,
+	}
+
+	impl Widget for Field {
+		fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+			constraints.max_size()
+		}
+
+		fn draw(&self, _ctx: &DrawCtx, _canvas: &mut Canvas2D) {}
+
+		fn focusable(&self) -> bool {
+			true
+		}
+
+		fn accepts_text_input(&self) -> bool {
+			true
+		}
+
+		fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
+			let name = match event {
+				InputEvent::PointerButton { state: ButtonState::Pressed, .. } => "press",
+				InputEvent::PointerButton { .. } => "release",
+				InputEvent::PointerCancel => "cancel",
+				InputEvent::TouchScroll { .. } => "scroll",
+				_ => return EventResponse::Ignored,
+			};
+			self.events.push((name, ctx.pressure()));
+			EventResponse::Handled
+		}
+	}
+
+	fn touch(window: &mut Window, phase: TouchPhase, y: f64, force: Option<f64>) {
+		window.handle_touch(&winit::event::Touch {
+			device_id: winit::event::DeviceId::dummy(),
+			phase,
+			location: winit::dpi::PhysicalPosition::new(400.0, y),
+			force: force.map(winit::event::Force::Normalized),
+			id: 1,
+		});
+	}
+
+	fn phone_with_field() -> (Window, ObjectID) {
+		let mut window = phone();
+		let field = window.tree.insert_root(Field::default());
+		window.relayout();
+		(window, field)
+	}
+
+	#[test]
+	fn a_touch_gives_the_focus_when_it_ends() {
+		let (mut window, field) = phone_with_field();
+		touch(&mut window, TouchPhase::Started, 600.0, Some(0.25));
+		assert_eq!(window.tree.focused_node, None);
+		touch(&mut window, TouchPhase::Ended, 600.0, None);
+		assert_eq!(window.tree.focused_node, Some(field));
+		let events = &window.tree.get_widget::<Field>(field).unwrap().events;
+		assert_eq!(*events, [("press", Some(0.25)), ("release", None)]);
+	}
+
+	#[test]
+	fn a_scroll_gives_no_focus() {
+		let (mut window, field) = phone_with_field();
+		touch(&mut window, TouchPhase::Started, 600.0, None);
+		touch(&mut window, TouchPhase::Moved, 500.0, None);
+		touch(&mut window, TouchPhase::Ended, 500.0, None);
+		assert_eq!(window.tree.focused_node, None);
+		let events: Vec<_> = window.tree.get_widget::<Field>(field).unwrap().events.iter().map(|e| e.0).collect();
+		assert_eq!(events, ["press", "scroll", "cancel"]);
+	}
+
+	#[test]
+	fn a_finger_that_rested_drags_instead_of_scrolling() {
+		let (mut window, field) = phone_with_field();
+		touch(&mut window, TouchPhase::Started, 600.0, None);
+		window.touch.start_time -= crate::TOUCH_HOLD_TIME;
+		touch(&mut window, TouchPhase::Moved, 500.0, None);
+		touch(&mut window, TouchPhase::Ended, 500.0, None);
+		let events: Vec<_> = window.tree.get_widget::<Field>(field).unwrap().events.iter().map(|e| e.0).collect();
+		assert_eq!(events, ["press", "release"]);
 	}
 }

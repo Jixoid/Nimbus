@@ -40,7 +40,7 @@ pub use shortcut::{Modifiers, Shortcut, ShortcutRegistry};
 pub use nimbus_platform::ime::{ImeInputType, ImeState, utf16_to_utf8_offset, utf8_to_utf16_offset};
 pub use nimbus_render2d::Canvas2D;
 pub use task::{AppTask, IntoTask, Task, TaskQueue, TaskSender};
-pub use tree::UiTree;
+pub use tree::{TOUCH_HOLD_TIME, UiTree};
 pub use widget::{AsAny, Widget};
 pub use nimbus_math::Insets;
 pub use nimbus_platform::{WindowIcon, WindowStyle};

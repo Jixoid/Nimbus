@@ -175,6 +175,8 @@ pub struct EventCtx<'a> {
 	pub(crate) modifiers: Modifiers,
 	pub(crate) click_count: u32,
 	pub(crate) focus_visible: bool,
+	pub(crate) pressure: Option<f32>,
+	pub(crate) is_touch: bool,
 	pub(crate) clipboard: Rc<RefCell<Clipboard>>,
 }
 
@@ -192,6 +194,8 @@ impl<'a> EventCtx<'a> {
 			modifiers: Modifiers::default(),
 			click_count: 1,
 			focus_visible: false,
+			pressure: None,
+			is_touch: false,
 			clipboard: Rc::default(),
 		}
 	}
@@ -208,6 +212,16 @@ impl<'a> EventCtx<'a> {
 	/// 2 for the press and the click that end a double click, 3 for a triple click.
 	pub fn click_count(&self) -> u32 {
 		self.click_count
+	}
+
+	/// How hard the pen or finger presses, from 0 to 1. `None` for a mouse and devices that do not tell.
+	pub fn pressure(&self) -> Option<f32> {
+		self.pressure
+	}
+
+	/// Whether the event comes from a finger or pen on the screen, also the scrolling that goes on after it is lifted.
+	pub fn is_touch(&self) -> bool {
+		self.is_touch
 	}
 
 	/// Whether the focus came from the keyboard.

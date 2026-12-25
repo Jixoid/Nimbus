@@ -45,6 +45,13 @@ pub struct UiTree {
 	pub modifiers: Modifiers,
 	/// Whether the focused node shows a ring: after Tab, not after a press.
 	pub focus_visible: bool,
+	/// How hard the pen or finger presses, from 0 to 1. `None` for a mouse and devices that do not tell.
+	pub pressure: Option<f32>,
+	/// Whether the pointer is a finger or pen on the screen. What it presses gets the focus when it is lifted, as the
+	/// press may still become a scroll.
+	pub is_touch: bool,
+	/// The focus at the time of a touch, and what it goes to.
+	touch_focus: Option<(Option<ObjectID>, Option<ObjectID>)>,
 	content_rect: Rect<f32>,
 	window_rect: Rect<f32>,
 	safe_insets: Insets,
@@ -62,6 +69,8 @@ struct Press {
 
 const FOCUS_RING_GAP: f32 = 3.0;
 const MULTI_CLICK_TIME: Duration = Duration::from_millis(400);
+/// How long a finger rests before it drags instead of scrolling.
+pub const TOUCH_HOLD_TIME: Duration = Duration::from_millis(350);
 const MULTI_CLICK_DISTANCE: f32 = 5.0;
 
 impl UiTree {
@@ -80,6 +89,9 @@ impl UiTree {
 			shortcuts: ShortcutRegistry::new(),
 			modifiers: Modifiers::default(),
 			focus_visible: false,
+			pressure: None,
+			is_touch: false,
+			touch_focus: None,
 			content_rect: Rect::ZERO,
 			window_rect: Rect::ZERO,
 			safe_insets: Insets::ZERO,
@@ -1081,7 +1093,11 @@ impl UiTree {
 				let widget = target_opt.and_then(|id| self.widgets.get(id)).and_then(|w| w.as_ref());
 				// What the press opened, such as a menu, may have taken the focus already.
 				if self.focused_node == focused && widget.is_none_or(|w| w.takes_focus_on_press()) {
-					self.move_focus(target_opt, &mut redraw_requested, &mut layout_requested);
+					if self.is_touch {
+						self.touch_focus = Some((focused, target_opt));
+					} else {
+						self.move_focus(target_opt, &mut redraw_requested, &mut layout_requested);
+					}
 				}
 				if let Some(target) = target_opt {
 					if let Some(node) = self.nodes.get_mut(target) {
@@ -1093,6 +1109,7 @@ impl UiTree {
 			}
 
 			ButtonState::Released => {
+				let touch_focus = self.touch_focus.take();
 				if button == MouseButton::Left
 					&& let Some(session) = self.drag_session.take()
 					&& session.active
@@ -1142,6 +1159,13 @@ impl UiTree {
 						self.needs_redraw = true;
 					}
 					return true;
+				}
+
+				if let Some((was, target)) = touch_focus
+					&& self.focused_node == was
+					&& target.is_none_or(|id| self.bounds(id).contains_point(pos))
+				{
+					self.move_focus(target, &mut redraw_requested, &mut layout_requested);
 				}
 
 				if let Some(target) = self.pressed_node.take() {
@@ -1288,7 +1312,15 @@ impl UiTree {
 		redraw_requested || layout_requested
 	}
 
+	/// Whether a finger that stayed for `held` before it moved drags what is under it, instead of scrolling.
+	pub(crate) fn touch_drags(&self, held: Duration) -> bool {
+		let selects_text = || self.pressed_node.and_then(|id| self.widgets.get(id)?.as_ref()).is_some_and(|w| w.accepts_text_input());
+		held >= TOUCH_HOLD_TIME && (self.drag_session.is_some() || selects_text())
+	}
+
 	pub fn cancel_pressed(&mut self) {
+		self.touch_focus = None;
+		self.drag_session.take_if(|session| !session.active);
 		if let Some(pressed) = self.pressed_node.take() {
 			if let Some(node) = self.nodes.get_mut(pressed) {
 				node.pressed = false;
@@ -1707,6 +1739,8 @@ impl UiTree {
 			modifiers: self.modifiers,
 			click_count: self.last_press.as_ref().map_or(1, |p| p.count),
 			focus_visible: self.focus_visible,
+			pressure: self.pressure,
+			is_touch: self.is_touch,
 			clipboard: self.clipboard.clone(),
 		};
 
@@ -1779,6 +1813,8 @@ impl UiTree {
 						modifiers: self.modifiers,
 						click_count: 1,
 						focus_visible: self.focus_visible,
+						pressure: self.pressure,
+						is_touch: self.is_touch,
 						clipboard: self.clipboard.clone(),
 					};
 
