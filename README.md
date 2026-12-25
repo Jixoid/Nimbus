@@ -1,4 +1,7 @@
-# Nimbus
+[![CI](https://github.com/Jixoid/Nimbus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Nimbus/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jixoid/Nimbus)](https://github.com/Jixoid/Nimbus/releases/latest)
+[![License](https://img.shields.io/github/license/Jixoid/Nimbus)](LICENSE)
+![Rust](https://img.shields.io/badge/rust-stable-orange?logo=rust)
 
 A Rust UI framework and 2D engine. Nimbus brings together a declarative markup language (**QDL**), a Vulkan-based 2D renderer, dynamic Material 3 / Monet theming, and spring animations for desktop and Android.
 

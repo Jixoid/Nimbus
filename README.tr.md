@@ -1,4 +1,7 @@
-# Nimbus
+[![CI](https://github.com/Jixoid/Nimbus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Nimbus/actions/workflows/ci.yml)
+[![Sürüm](https://img.shields.io/github/v/release/Jixoid/Nimbus)](https://github.com/Jixoid/Nimbus/releases/latest)
+[![Lisans](https://img.shields.io/github/license/Jixoid/Nimbus)](LICENSE)
+![Rust](https://img.shields.io/badge/rust-stable-orange?logo=rust)
 
 Rust ile geliştirilen bir kullanıcı arayüzü (UI) iskeleti ve 2D motoru. Bildirimsel bir arayüz dili (**QDL**), Vulkan tabanlı 2D çizim motoru, dinamik Material 3 / Monet tema sistemi ve yay animasyonlarını masaüstü ile Android için bir araya getirir.
 
