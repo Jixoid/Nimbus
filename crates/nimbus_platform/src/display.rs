@@ -62,6 +62,7 @@ pub struct DisplayOptions<'a> {
 	pub vsync: bool,
 	pub style: WindowStyle,
 	pub resizable: bool,
+	pub maximized: bool,
 	pub icon: Option<&'a WindowIcon>,
 	pub app_id: Option<&'a str>,
 }
@@ -87,6 +88,7 @@ impl Display {
 				vsync,
 				style: WindowStyle::Native,
 				resizable: true,
+				maximized: false,
 				icon: None,
 				app_id: None,
 			},
@@ -98,6 +100,7 @@ impl Display {
 			.with_title(options.title)
 			.with_inner_size(LogicalSize::new(options.width, options.height))
 			.with_resizable(options.resizable)
+			.with_maximized(options.maximized)
 			.with_transparent(cfg!(target_os = "linux"));
 
 		if let Some(icon) = options.icon {

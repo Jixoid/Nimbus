@@ -501,6 +501,14 @@ impl ApplicationHandler for AppRunner {
 		}
 	}
 
+	fn device_event(&mut self, _event_loop: &ActiveEventLoop, _device: winit::event::DeviceId, event: winit::event::DeviceEvent) {
+		for (_, window) in &mut self.windows {
+			if window.window_focused {
+				window.tap_input(crate::window::RawInput::Device(&event));
+			}
+		}
+	}
+
 	fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
 		self.collect_window_app_tasks();
 		self.process_app_tasks();

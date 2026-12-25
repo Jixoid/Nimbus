@@ -37,6 +37,7 @@ pub struct WindowBuilder {
 	vsync: bool,
 	style: WindowStyle,
 	resizable: bool,
+	maximized: bool,
 	shadow_margin: f32,
 	icon: Option<WindowIcon>,
 	app_id: Option<String>,
@@ -51,6 +52,7 @@ impl WindowBuilder {
 			vsync: true,
 			style: WindowStyle::Native,
 			resizable: true,
+			maximized: false,
 			shadow_margin: DEFAULT_SHADOW_MARGIN,
 			icon: None,
 			app_id: None,
@@ -88,6 +90,12 @@ impl WindowBuilder {
 		self
 	}
 
+	/// Opens the window maximized; `size` is what it goes back to.
+	pub fn maximized(mut self, maximized: bool) -> Self {
+		self.maximized = maximized;
+		self
+	}
+
 	pub fn shadow_margin(mut self, px: f32) -> Self {
 		self.shadow_margin = px.max(0.0);
 		self
@@ -115,6 +123,7 @@ impl WindowBuilder {
 			vsync: self.vsync,
 			style: self.style,
 			resizable: self.resizable,
+			maximized: self.maximized,
 			shadow_margin: self.shadow_margin,
 			icon: self.icon,
 			app_id: self.app_id,
@@ -135,6 +144,8 @@ impl WindowBuilder {
 			scale_override: None,
 			touch: TouchGestureState::default(),
 			pending_app_tasks: Vec::new(),
+			input_tap: None,
+			cursor_captured: false,
 		}
 	}
 }
@@ -148,6 +159,8 @@ pub struct Window {
 	pub vsync: bool,
 	pub style: WindowStyle,
 	pub resizable: bool,
+	/// Whether it opens maximized.
+	pub maximized: bool,
 	pub shadow_margin: f32,
 	pub icon: Option<WindowIcon>,
 	pub app_id: Option<String>,
@@ -168,7 +181,18 @@ pub struct Window {
 	pub(crate) scale_override: Option<f32>,
 	pub(crate) touch: TouchGestureState,
 	pub(crate) pending_app_tasks: Vec<Task>,
+	pub(crate) input_tap: Option<InputTap>,
+	pub(crate) cursor_captured: bool,
 }
+
+/// Input as the system reports it, before any widget gets it.
+pub enum RawInput<'a> {
+	Window(&'a WindowEvent),
+	Device(&'a winit::event::DeviceEvent),
+}
+
+/// Sees all input of a window first. What it returns `true` for does not reach the widgets.
+pub type InputTap = Box<dyn FnMut(&mut Window, RawInput) -> bool>;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TouchGesture {
@@ -399,6 +423,39 @@ impl Window {
 		}
 	}
 
+	/// For content that reads the keyboard and mouse itself, such as a game that runs in a viewport.
+	pub fn set_input_tap(&mut self, tap: Option<InputTap>) {
+		self.input_tap = tap;
+	}
+
+	pub(crate) fn tap_input(&mut self, input: RawInput) -> bool {
+		let Some(mut tap) = self.input_tap.take() else { return false };
+		let taken = tap(self, input);
+		self.input_tap = Some(tap);
+		taken
+	}
+
+	pub fn is_cursor_captured(&self) -> bool {
+		self.cursor_captured
+	}
+
+	/// Hides the cursor and keeps it in place; its motion still arrives as [`RawInput::Device`].
+	pub fn set_cursor_captured(&mut self, captured: bool) {
+		use winit::window::CursorGrabMode;
+		let Some(display) = &self.display else { return };
+		let window = display.window();
+		if captured {
+			let locked = window.set_cursor_grab(CursorGrabMode::Locked);
+			if let Err(e) = locked.or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)) {
+				nimbus_warn!("Cannot capture the cursor: {e}");
+			}
+		} else {
+			let _ = window.set_cursor_grab(CursorGrabMode::None);
+		}
+		window.set_cursor_visible(!captured);
+		self.cursor_captured = captured;
+	}
+
 	pub fn close(&mut self) {
 		self.should_close = true;
 	}
@@ -424,7 +481,7 @@ impl Window {
 		self.display.as_ref().map(|d| d.height()).unwrap_or(self.height)
 	}
 
-	fn scale_factor(&self) -> f32 {
+	pub fn scale_factor(&self) -> f32 {
 		self
 			.scale_override
 			.unwrap_or_else(|| self.display.as_ref().map(|d| d.scale_factor() as f32).unwrap_or(1.0))
@@ -500,6 +557,7 @@ impl Window {
 				vsync: self.vsync,
 				style: self.style,
 				resizable: self.resizable,
+				maximized: self.maximized,
 				icon: self.icon.as_ref(),
 				app_id: self.app_id.as_deref(),
 			},
@@ -618,6 +676,9 @@ impl Window {
 	pub(crate) fn handle_event(&mut self, event: &WindowEvent, device: &dyn Device) -> bool {
 		let mut redraw_needed = false;
 		let mut retrigger_ime = false;
+		if self.tap_input(RawInput::Window(event)) {
+			return false;
+		}
 
 		match event {
 			WindowEvent::CloseRequested => {
