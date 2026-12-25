@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use nimbus_core::{DrawCtx, EventCtx, ImeInputType, ImeState, utf16_to_utf8_offset, utf8_to_utf16_offset};
+use nimbus_core::{DrawCtx, EventCtx, ImeInputType, ImeState, PenGesture, PenGestureKind, utf16_to_utf8_offset, utf8_to_utf16_offset};
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
@@ -400,6 +400,62 @@ impl TextEditor {
 		}
 	}
 
+	/// Does what a pen asks for, between the positions nearest to [`PenGesture::ends`].
+	pub fn pen_gesture(&mut self, gesture: &PenGesture, [from, to]: [usize; 2]) -> TextEdit {
+		let (start, end) = (from.min(to), from.max(to));
+		let range = if gesture.by_word { self.words_in(start..end) } else { start..end };
+		let blank = |c: char| c.is_whitespace() && c != '\n';
+		let (mut range, mut text) = (range, String::new());
+		match gesture.kind {
+			PenGestureKind::Insert if gesture.text.is_empty() => {
+				self.move_to(end, false);
+				return TextEdit::Moved;
+			}
+			PenGestureKind::Insert => (range, text) = (end..end, gesture.text.clone()),
+			PenGestureKind::JoinOrSplit => {
+				let from = self.text[..end].trim_end_matches(blank).len();
+				let to = self.text.len() - self.text[end..].trim_start_matches(blank).len();
+				range = from..to;
+				if range.is_empty() {
+					text.push(' ');
+				}
+			}
+			_ if range.is_empty() => {
+				(range, text) = (self.selection(), gesture.text.clone());
+			}
+			PenGestureKind::Select => {
+				self.move_to(range.start, false);
+				self.move_to(range.end, true);
+				return TextEdit::Moved;
+			}
+			PenGestureKind::Delete if range.start == self.word_start(range.start) && range.end == self.word_end(self.previous(range.end)) => {
+				let (before, after) = (&self.text[..range.start], &self.text[range.end..]);
+				if before.ends_with(blank) && (after.is_empty() || after.starts_with(|c: char| c.is_whitespace())) {
+					range.start = self.previous(range.start);
+				} else if (before.is_empty() || before.ends_with('\n')) && after.starts_with(blank) {
+					range.end = self.next(range.end);
+				}
+			}
+			PenGestureKind::Delete => {}
+			PenGestureKind::RemoveSpace => text = self.text[range.clone()].chars().filter(|c| !blank(*c)).collect(),
+		}
+		self.after(|editor| editor.replace(range, &text, EditKind::Other))
+	}
+
+	/// The words that are in `range` by at least a half.
+	fn words_in(&self, range: Range<usize>) -> Range<usize> {
+		if range.is_empty() {
+			return range;
+		}
+		let count = |range: Range<usize>| self.text[range].chars().count();
+		let (from, to) = (self.word_start(range.start), self.word_end(range.start));
+		let start = if count(from..range.start) * 2 > count(from..to) { to } else { from };
+		let last = self.previous(range.end);
+		let (from, to) = (self.word_start(last), self.word_end(last));
+		let end = if count(from..range.end) * 2 >= count(from..to) { to } else { from };
+		if start < end { start..end } else { from..to }
+	}
+
 	pub fn copy(&self, ctx: &EventCtx) -> TextEdit {
 		if self.has_selection() {
 			ctx.set_clipboard_text(self.selected_text());
@@ -731,5 +787,55 @@ mod tests {
 		editor.read_only = true;
 		assert!(!editor.insert("x"));
 		assert_eq!(editor.text(), "fixed");
+	}
+
+	/// Every character is 10 wide.
+	fn pen(text: &str, kind: PenGestureKind, from: f32, to: f32, by_word: bool) -> (String, Range<usize>) {
+		let mut editor = TextEditor::new(text);
+		let from = Rect::new(from, 0.0, to - from, 10.0);
+		let gesture = PenGesture { kind, from, to: from, by_word, text: "v".into() };
+		let ends = gesture.ends().map(|at| ((at.x / 10.0).round() as usize).min(text.len()));
+		editor.pen_gesture(&gesture, ends);
+		(editor.text().to_string(), editor.selection())
+	}
+
+	#[test]
+	fn a_pen_scribbles_words_away() {
+		use PenGestureKind::*;
+		assert_eq!(pen("one two three", Delete, 41.0, 66.0, true).0, "one three", "with one of the spaces");
+		assert_eq!(pen("one two three", Delete, 2.0, 25.0, true).0, "two three");
+		assert_eq!(pen("one two three", Delete, 85.0, 140.0, true).0, "one two");
+		assert_eq!(pen("one two three", Delete, 28.0, 72.0, true).0, "one three", "not the neighbours");
+		assert_eq!(pen("one", Delete, 11.0, 18.0, true).0, "", "a small scribble");
+		assert_eq!(pen("one two", Delete, 0.0, 20.0, false).0, "e two");
+		assert_eq!(pen("one two", Delete, 0.0, 30.0, false).0, "two");
+		assert_eq!(pen("one", Delete, 90.0, 99.0, true).0, "onev", "nothing there: it was a letter");
+	}
+
+	#[test]
+	fn a_pen_selects_inserts_and_changes_spaces() {
+		use PenGestureKind::*;
+		assert_eq!(pen("one two three", Select, 38.0, 72.0, true), ("one two three".into(), 4..7));
+		assert_eq!(pen("one", Insert, 10.0, 10.0, false).0, "ovne");
+		let mut editor = TextEditor::new("one");
+		let gesture = PenGesture { kind: Insert, from: Rect::ZERO, to: Rect::ZERO, by_word: false, text: String::new() };
+		editor.pen_gesture(&gesture, [2, 2]);
+		assert_eq!((editor.text(), editor.cursor()), ("one", 2));
+		assert_eq!(pen("one two", JoinOrSplit, 31.0, 31.0, false).0, "onetwo");
+		assert_eq!(pen("onetwo", JoinOrSplit, 31.0, 31.0, false).0, "one two");
+		assert_eq!(pen("a b c", RemoveSpace, 0.0, 50.0, false).0, "abc");
+	}
+
+	#[test]
+	fn a_scribble_is_one_step_to_undo_and_leaves_read_only_text() {
+		let gesture = PenGesture { kind: PenGestureKind::Delete, from: Rect::ZERO, to: Rect::ZERO, by_word: true, text: String::new() };
+		let mut editor = TextEditor::new("one two");
+		editor.pen_gesture(&gesture, [0, 3]);
+		assert_eq!(editor.text(), "two");
+		editor.undo();
+		assert_eq!(editor.text(), "one two");
+		editor.read_only = true;
+		editor.pen_gesture(&gesture, [0, 3]);
+		assert_eq!(editor.text(), "one two");
 	}
 }

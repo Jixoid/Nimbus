@@ -14,8 +14,8 @@ use std::os::fd::FromRawFd;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use jni::objects::{GlobalRef, JClass, JObject, JObjectArray, JString};
-use jni::sys::{jint, jlong};
+use jni::objects::{GlobalRef, JClass, JFloatArray, JObject, JObjectArray, JString};
+use jni::sys::{jboolean, jint, jlong};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 
 use nimbus_except::*;
@@ -101,6 +101,11 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 					name: "nativeOnImeSetSelection".into(),
 					sig: "(II)V".into(),
 					fn_ptr: native_on_ime_set_selection as *mut c_void,
+				},
+				NativeMethod {
+					name: "nativeOnImeGesture".into(),
+					sig: "(I[FZLjava/lang/String;)V".into(),
+					fn_ptr: native_on_ime_gesture as *mut c_void,
 				},
 				NativeMethod {
 					name: "nativeOnInsets".into(),
@@ -424,6 +429,30 @@ extern "system" fn native_on_ime_set_selection(_env: JNIEnv<'_>, _class: JClass<
 		start: start.max(0) as usize,
 		end: end.max(0) as usize,
 	});
+}
+
+extern "system" fn native_on_ime_gesture(
+	mut env: JNIEnv<'_>,
+	_class: JClass<'_>,
+	kind: jint,
+	area: JFloatArray<'_>,
+	by_word: jboolean,
+	text: JString<'_>,
+) {
+	use crate::ime::{ImeEvent, PenGestureKind, push_ime_event};
+	let kind = match kind {
+		0 => PenGestureKind::Delete,
+		1 => PenGestureKind::Select,
+		2 => PenGestureKind::Insert,
+		3 => PenGestureKind::JoinOrSplit,
+		_ => PenGestureKind::RemoveSpace,
+	};
+	let mut values = [0.0; 8];
+	if env.get_float_array_region(&area, 0, &mut values).is_err() {
+		return;
+	}
+	let text = env.get_string(&text).map(Into::into).unwrap_or_default();
+	push_ime_event(ImeEvent::Gesture { kind, area: values, by_word: by_word != 0, text });
 }
 
 extern "system" fn native_on_insets(

@@ -21,7 +21,7 @@ use nimbus_platform::{Display, DisplayOptions, WindowIcon, WindowStyle};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Uploader};
 
-use crate::pen::{Pen, PenButtons, PenSample, PenTool};
+use crate::pen::{Pen, PenGesture, PenButtons, PenSample, PenTool};
 use crate::anim::{Animated, Easing, Interpolate};
 use crate::event::{ButtonState, Cursor, InputEvent, MouseButton};
 use crate::id::WindowHandle;
@@ -429,6 +429,16 @@ impl Window {
 					text: None,
 					pressed: true,
 				},
+				nimbus_platform::ime::ImeEvent::Gesture { kind, area, by_word, text } => {
+					let [left, top, right, bottom, left2, top2, right2, bottom2] = area.map(|v| v / self.scale_factor());
+					InputEvent::PenGesture(PenGesture {
+						kind,
+						from: Rect::new(left, top, right - left, bottom - top),
+						to: Rect::new(left2, top2, right2 - left2, bottom2 - top2),
+						by_word,
+						text,
+					})
+				}
 				nimbus_platform::ime::ImeEvent::SetSelection { start, end } => InputEvent::ImeSetSelection {
 					start_utf16: start,
 					end_utf16: end,

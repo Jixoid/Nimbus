@@ -13,7 +13,9 @@ import android.app.NativeActivity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.PointF
 import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -31,12 +33,24 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.DeleteGesture
+import android.view.inputmethod.DeleteRangeGesture
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.HandwritingGesture
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InsertGesture
+import android.view.inputmethod.InsertModeGesture
+import android.view.inputmethod.JoinOrSplitGesture
+import android.view.inputmethod.RemoveSpaceGesture
+import android.view.inputmethod.SelectGesture
+import android.view.inputmethod.SelectRangeGesture
 import android.view.inputmethod.TextAttribute
 import android.widget.FrameLayout
+import java.util.Arrays
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.function.IntConsumer
 
 
 private const val FILE_REQ_BASE = 0x4E42
@@ -70,6 +84,7 @@ class NimbusActivity: NativeActivity() {
     external fun nativeOnImeCommit(text: String)
     external fun nativeOnImeKey(keyName: String)
     external fun nativeOnImeSetSelection(start: Int, end: Int)
+    external fun nativeOnImeGesture(kind: Int, area: FloatArray, byWord: Boolean, text: String)
     external fun nativeOnInsets(left: Int, top: Int, right: Int, bottom: Int, keyboard: Int)
 
     // System Bars
@@ -164,6 +179,18 @@ class NimbusActivity: NativeActivity() {
             outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_DONE
             outAttrs.initialSelStart = Selection.getSelectionStart(imeEditable)
             outAttrs.initialSelEnd = Selection.getSelectionEnd(imeEditable)
+            if (Build.VERSION.SDK_INT >= 34) {
+                outAttrs.supportedHandwritingGestures = Arrays.asList(
+                    DeleteGesture::class.java,
+                    DeleteRangeGesture::class.java,
+                    SelectGesture::class.java,
+                    SelectRangeGesture::class.java,
+                    InsertGesture::class.java,
+                    InsertModeGesture::class.java,
+                    JoinOrSplitGesture::class.java,
+                    RemoveSpaceGesture::class.java
+                )
+            }
             if (Build.VERSION.SDK_INT >= 35) outAttrs.isStylusHandwritingEnabled = true
             if (handwritingWaits) {
                 handwritingWaits = false
@@ -194,6 +221,16 @@ class NimbusActivity: NativeActivity() {
                     composing = ""
                     setSelection(start, end)
                     return if (text.isEmpty() && start != end) deleteSelection() else commit(text.toString(), newCursorPosition)
+                }
+
+                override fun performHandwritingGesture(gesture: HandwritingGesture, executor: Executor?, consumer: IntConsumer?) {
+                    val isKnown = sendGesture(gesture)
+                    val result = if (isKnown) {
+                        InputConnection.HANDWRITING_GESTURE_RESULT_SUCCESS
+                    } else {
+                        InputConnection.HANDWRITING_GESTURE_RESULT_UNSUPPORTED
+                    }
+                    if (executor != null && consumer != null) executor.execute { consumer.accept(result) }
                 }
 
                 private fun deleteSelection(): Boolean {
@@ -303,6 +340,38 @@ class NimbusActivity: NativeActivity() {
     // Handwriting
 
     private var handwritingWaits = false
+
+    // The numbers are those of PenGestureKind.
+    private fun sendGesture(gesture: HandwritingGesture): Boolean {
+        val word = HandwritingGesture.GRANULARITY_WORD
+        val other = gesture.fallbackText ?: ""
+        when (gesture) {
+            is DeleteGesture -> sendGesture(0, gesture.deletionArea, gesture.deletionArea, gesture.granularity == word, other)
+            is DeleteRangeGesture ->
+                sendGesture(0, gesture.deletionStartArea, gesture.deletionEndArea, gesture.granularity == word, other)
+            is SelectGesture -> sendGesture(1, gesture.selectionArea, gesture.selectionArea, gesture.granularity == word, other)
+            is SelectRangeGesture ->
+                sendGesture(1, gesture.selectionStartArea, gesture.selectionEndArea, gesture.granularity == word, other)
+            is InsertGesture -> sendGesture(2, at(gesture.insertionPoint), at(gesture.insertionPoint), false, gesture.textToInsert)
+            // What is written next goes there.
+            is InsertModeGesture -> sendGesture(2, at(gesture.insertionPoint), at(gesture.insertionPoint), false, "")
+            is JoinOrSplitGesture -> sendGesture(3, at(gesture.joinOrSplitPoint), at(gesture.joinOrSplitPoint), false, other)
+            is RemoveSpaceGesture -> sendGesture(4, at(gesture.startPoint), at(gesture.endPoint), false, other)
+            else -> return false
+        }
+        return true
+    }
+
+    private fun at(point: PointF) = RectF(point.x, point.y, point.x, point.y)
+
+    private fun sendGesture(kind: Int, from: RectF, to: RectF, byWord: Boolean, text: String) {
+        val (x, y) = IntArray(2).also { window.decorView.getLocationOnScreen(it) }
+        val area = floatArrayOf(
+            from.left - x, from.top - y, from.right - x, from.bottom - y,
+            to.left - x, to.top - y, to.right - x, to.bottom - y
+        )
+        nativeOnImeGesture(kind, area, byWord, text)
+    }
 
     fun canHandwrite(): Boolean =
         Build.VERSION.SDK_INT >= 34 && imm()?.isStylusHandwritingAvailable == true

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use nimbus_math::{Rect, Vec2};
 use nimbus_platform::Clipboard;
-use crate::pen::{Pen, PenSample};
+use crate::pen::{Pen, PenGesture, PenSample};
 use crate::dnd::{DragPayload, DropEffect};
 use crate::id::ObjectID;
 use crate::shortcut::Modifiers;
@@ -122,6 +122,7 @@ pub enum InputEvent {
 		text: Option<String>,
 		pressed: bool,
 	},
+	PenGesture(PenGesture),
 	ImeSetSelection {
 		start_utf16: usize,
 		end_utf16: usize,

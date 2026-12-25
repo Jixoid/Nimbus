@@ -9,7 +9,8 @@
 
 use std::time::Duration;
 
-use nimbus_math::Vec2;
+use nimbus_math::{Rect, Vec2};
+use nimbus_platform::ime::PenGestureKind;
 
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -41,6 +42,26 @@ pub struct Pen {
 	/// How far the tip is from the screen, in units of the device. 0 is touching.
 	pub distance: f32,
 	pub buttons: PenButtons,
+}
+
+/// The pen did something to written text, instead of writing. Areas of a single place are empty.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PenGesture {
+	pub kind: PenGestureKind,
+	/// Where the text starts.
+	pub from: Rect<f32>,
+	/// Where it ends; the same as `from` for one area.
+	pub to: Rect<f32>,
+	pub by_word: bool,
+	/// The text to insert. For the others, what the lines mean when there is no text under them.
+	pub text: String,
+}
+
+impl PenGesture {
+	/// The points where the text starts and ends.
+	pub fn ends(&self) -> [Vec2<f32>; 2] {
+		[Vec2::new(self.from.min.x, self.from.center().y), Vec2::new(self.to.max.x, self.to.center().y)]
+	}
 }
 
 /// Where a pen was at one moment.

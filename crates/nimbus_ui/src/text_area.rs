@@ -363,6 +363,18 @@ impl Widget for TextArea {
 				ctx.request_layout();
 			}
 
+			InputEvent::PenGesture(gesture) => {
+				let ends = gesture.ends().map(|at| self.position_at(at));
+				if self.editor.pen_gesture(gesture, ends) == TextEdit::Changed
+					&& let Some(cb) = &mut self.on_changed
+				{
+					cb.call1(self.editor.text().to_string());
+				}
+				self.column = None;
+				self.show_caret();
+				ctx.request_layout();
+			}
+
 			InputEvent::ImeSetSelection { start_utf16, end_utf16 } => self.editor.set_ime_selection(*start_utf16, *end_utf16),
 
 			_ => return EventResponse::Ignored,

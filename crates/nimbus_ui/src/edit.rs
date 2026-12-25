@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, PropertyCtx, PropertyValue, Widget,
+	MethodCallback, MouseButton, PenGesture, PropertyCtx, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
@@ -97,6 +97,13 @@ impl Edit {
 	fn position_at(&self, x: f32) -> usize {
 		let area = self.text_area(self.last_bounds.get());
 		self.editor.position_at(x, area, &self.style(), self.scroll_x.get())
+	}
+
+	fn changed(&mut self) {
+		self.dirty = true;
+		if let Some(cb) = &mut self.on_changed {
+			cb.call1(self.editor.text().to_string());
+		}
 	}
 
 	fn submit(&mut self) {
@@ -238,11 +245,17 @@ impl Widget for Edit {
 					TextEdit::Ignored => return EventResponse::Ignored,
 					TextEdit::Moved => {}
 					TextEdit::Changed => {
-						self.dirty = true;
-						if let Some(cb) = &mut self.on_changed {
-							cb.call1(self.editor.text().to_string());
-						}
+						self.changed();
 					}
+				}
+			}
+
+			InputEvent::PenGesture(gesture) => {
+				let ends = gesture.ends().map(|at| self.position_at(at.x));
+				// It must not tell where the words of a password end.
+				let gesture = PenGesture { by_word: gesture.by_word && !self.password, ..gesture.clone() };
+				if self.editor.pen_gesture(&gesture, ends) == TextEdit::Changed {
+					self.changed();
 				}
 			}
 

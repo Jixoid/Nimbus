@@ -46,8 +46,24 @@ pub fn utf16_to_utf8_offset(text: &str, utf16_idx: usize) -> usize {
 	text.len()
 }
 
+/// What a pen that writes over text asks for.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PenGestureKind {
+	/// Scribbled over.
+	Delete,
+	/// Circled.
+	Select,
+	/// Without a text, the caret goes there.
+	Insert,
+	/// Takes the space at a place away, or puts one there.
+	JoinOrSplit,
+	RemoveSpace,
+}
+
 #[derive(Clone, Debug)]
 pub enum ImeEvent {
+	/// `area` is where the text starts and where it ends in pixels: left, top, right and bottom of each.
+	Gesture { kind: PenGestureKind, area: [f32; 8], by_word: bool, text: String },
 	Commit(String),
 	Key(String),
 	SetSelection { start: usize, end: usize },
