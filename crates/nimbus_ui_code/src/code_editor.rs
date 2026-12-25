@@ -18,9 +18,8 @@ use nimbus_core::{
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
-
-use crate::scroll::ScrollState;
-use crate::text_editor::{CARET_WIDTH, TextEdit, TextEditor, TextSplice};
+use nimbus_ui::text_editor::CARET_WIDTH;
+use nimbus_ui::{ScrollState, TextEdit, TextEditor, TextSplice};
 
 
 const TAB: usize = 4;
@@ -1555,6 +1554,7 @@ mod tests {
 	use std::rc::Rc;
 
 	use nimbus_core::{ObjectID, UiTree};
+	use nimbus_ui::{ContextMenu, PopupItem};
 
 	use super::*;
 
@@ -1748,4 +1748,22 @@ mod tests {
 		println!("a key in 10,000 lines: {each:?}");
 		assert!(each < Duration::from_millis(if cfg!(debug_assertions) { 120 } else { 5 }), "{each:?}");
 	}
-}
+
+	#[test]
+	fn a_menu_that_a_press_opens_keeps_the_focus() {
+		let mut tree = UiTree::new();
+		let tasks = tree.task_queue.clone();
+		let editor = CodeEditor::builder().text("a").on_request(move |_| {
+			tasks.push_tree(|tree| {
+				ContextMenu::open(tree, Vec2::new(10.0, 10.0), vec![PopupItem::builder().text("Copy").action("copy").build()], |_: String| {});
+			});
+		});
+		tree.insert_root(editor.build());
+		tree.layout_all(Vec2::new(400.0, 300.0));
+		tree.dispatch_pointer_button(MouseButton::Right, ButtonState::Pressed, Vec2::new(100.0, 10.0));
+		tree.process_tasks();
+		assert_eq!(tree.roots.len(), 2);
+		tree.dispatch_key(&InputEvent::Key { key_name: "Escape".into(), text: None, pressed: true });
+		tree.process_tasks();
+		assert_eq!(tree.roots.len(), 1);
+	}}

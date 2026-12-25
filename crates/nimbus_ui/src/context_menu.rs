@@ -227,24 +227,6 @@ mod tests {
 		assert!(tree.node(id).is_none());
 	}
 
-	#[test]
-	fn a_menu_that_a_press_opens_keeps_the_focus() {
-		let mut tree = UiTree::new();
-		let tasks = tree.task_queue.clone();
-		let editor = crate::CodeEditor::builder().text("a").on_request(move |_| {
-			tasks.push_tree(|tree| {
-				ContextMenu::open(tree, Vec2::new(10.0, 10.0), vec![PopupItem::builder().text("Copy").action("copy").build()], |_: String| {});
-			});
-		});
-		tree.insert_root(editor.build());
-		tree.layout_all(Vec2::new(400.0, 300.0));
-		tree.dispatch_pointer_button(MouseButton::Right, ButtonState::Pressed, Vec2::new(100.0, 10.0));
-		tree.process_tasks();
-		assert_eq!(tree.roots.len(), 2);
-		tree.dispatch_key(&InputEvent::Key { key_name: "Escape".into(), text: None, pressed: true });
-		tree.process_tasks();
-		assert_eq!(tree.roots.len(), 1);
-	}
 
 	#[test]
 	fn a_long_menu_fits_the_window_and_scrolls() {

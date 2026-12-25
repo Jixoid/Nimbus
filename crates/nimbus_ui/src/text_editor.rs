@@ -18,7 +18,7 @@ use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 
-pub(crate) const CARET_WIDTH: f32 = 1.5;
+pub const CARET_WIDTH: f32 = 1.5;
 const UNDO_LIMIT: usize = 1000;
 const TAB_SPACES: f32 = 4.0;
 const CARET_BLINK: Duration = Duration::from_millis(530);
@@ -470,12 +470,12 @@ impl TextEditor {
 		self.text.len() - rest.trim_start().len()
 	}
 
-	pub(crate) fn word_start(&self, position: usize) -> usize {
+	pub fn word_start(&self, position: usize) -> usize {
 		let class = self.class_at(position);
 		self.text[..position].trim_end_matches(|c| Some(CharClass::of(c)) == class).len()
 	}
 
-	pub(crate) fn word_end(&self, position: usize) -> usize {
+	pub fn word_end(&self, position: usize) -> usize {
 		let class = self.class_at(position);
 		let rest = self.text[position..].trim_start_matches(|c| Some(CharClass::of(c)) == class);
 		self.text.len() - rest.len()
@@ -486,11 +486,11 @@ impl TextEditor {
 		after.or_else(|| self.text[..position].chars().next_back()).map(CharClass::of)
 	}
 
-	pub(crate) fn line_start(&self, position: usize) -> usize {
+	pub fn line_start(&self, position: usize) -> usize {
 		self.text[..position].rfind('\n').map_or(0, |i| i + 1)
 	}
 
-	pub(crate) fn line_end(&self, position: usize) -> usize {
+	pub fn line_end(&self, position: usize) -> usize {
 		self.text[position..].find('\n').map_or(self.text.len(), |i| position + i)
 	}
 

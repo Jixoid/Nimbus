@@ -21,7 +21,7 @@ Diğer diller: [en](README.md)
   - **Gezinme & Veri:** `Tabs`, `Choice`, `MenuBar`, `Popup`, `TreeView`, `Collapsible`.
   - **Geribildirim & Gösterim:** `Text`, `ProgressBar`, `MultiProgressBar`, `Spinner`, `Tooltip`, `Dialog`, `Toast`.
   - **Düzen & Konteynerler:** `HBox`, `VBox`, `Flow`, `Stack`, `Card`, `ScrollView`, `SafeArea`, `Spacer`, `Viewport`. Telefonlarda içerik sistem çubuklarının, kamera deliğinin ve klavyenin altında kalmaz; `WindowBuilder::edge_to_edge(true)` içeriğe tüm ekranı verir, görünür kalması gereken yerler için `SafeArea` vardır.
-- **Eklentiler:** Yerleşim pencereleri (`nimbus_ui_dock`), özellik denetçisi (`nimbus_ui_inspector`), zaman çizelgesi (`nimbus_ui_timeline`), 3D gizmo (`nimbus_ui_gizmo`) ve düğüm grafiği (`nimbus_ui_purple_print`) için isteğe bağlı paketler.
+- **Eklentiler:** Yerleşim pencereleri (`nimbus_ui_dock`), renk, dosya ve vektör alanlarıyla özellik denetçisi (`nimbus_ui_inspector`), kod editörü (`nimbus_ui_code`), zaman çizelgesi (`nimbus_ui_timeline`), 3D gizmo (`nimbus_ui_gizmo`) ve düğüm grafiği (`nimbus_ui_purple_print`) için isteğe bağlı paketler.
 
 ---
 

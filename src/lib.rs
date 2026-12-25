@@ -22,5 +22,6 @@ pub mod ext {
 	pub use nimbus_ui_gizmo as gizmo;
 	pub use nimbus_ui_dock as dock;
 	pub use nimbus_ui_timeline as timeline;
+	pub use nimbus_ui_code as code;
 	pub use nimbus_ui_inspector as inspector;
 }

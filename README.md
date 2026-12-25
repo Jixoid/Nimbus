@@ -21,7 +21,7 @@ Other languages: [tr](README.tr.md)
   - **Navigation & Data:** `Tabs`, `Choice`, `MenuBar`, `Popup`, `TreeView`, `Collapsible`.
   - **Feedback & Display:** `Text`, `ProgressBar`, `MultiProgressBar`, `Spinner`, `Tooltip`, `Dialog`, `Toast`.
   - **Layout & Containers:** `HBox`, `VBox`, `Flow`, `Stack`, `Card`, `ScrollView`, `SafeArea`, `Spacer`, `Viewport`. On phones the content stays clear of the system bars, the camera cutout and the keyboard; `WindowBuilder::edge_to_edge(true)` gives it the whole screen, with `SafeArea` for the parts that must stay visible.
-- **Extensions:** Optional crates for docking (`nimbus_ui_dock`), property inspection (`nimbus_ui_inspector`), timelines (`nimbus_ui_timeline`), 3D gizmos (`nimbus_ui_gizmo`), and node graphs (`nimbus_ui_purple_print`).
+- **Extensions:** Optional crates for docking (`nimbus_ui_dock`), property inspection with colour, file and vector fields (`nimbus_ui_inspector`), a code editor (`nimbus_ui_code`), timelines (`nimbus_ui_timeline`), 3D gizmos (`nimbus_ui_gizmo`), and node graphs (`nimbus_ui_purple_print`).
 
 ---
 
