@@ -389,6 +389,25 @@ impl AppRunner {
 		}
 	}
 
+	fn drop_closed_windows(&mut self, event_loop: &ActiveEventLoop) {
+		let closed_windows: Vec<_> = self.windows.iter().filter(|(_, w)| w.should_close).map(|(handle, w)| (handle, w.winit_id)).collect();
+		if !closed_windows.is_empty() {
+			if let Some(device) = &self.device {
+				device.wait_idle();
+			}
+			for (handle, winit_id) in closed_windows {
+				if let Some(wid) = winit_id {
+					self.winit_map.remove(&wid);
+				}
+				self.windows.remove(handle);
+			}
+			if self.windows.is_empty() {
+				nimbus_log!("All windows closed. Exiting Nimbus Application.");
+				event_loop.exit();
+			}
+		}
+	}
+
 	fn collect_window_app_tasks(&mut self) {
 		for window in self.windows.values_mut() {
 			for task in window.take_app_tasks() {
@@ -576,36 +595,22 @@ impl ApplicationHandler for AppRunner {
 			self.process_app_tasks();
 		}
 
+		// The windows of an Android app share the one surface that its activity has.
+		if cfg!(target_os = "android") {
+			self.drop_closed_windows(event_loop);
+		}
 		if self.is_resumed {
 			self.init_pending_windows(event_loop);
 		}
 
-		let mut closed_windows = Vec::new();
-		for (handle, window) in self.windows.iter_mut() {
-			if window.should_close {
-				closed_windows.push((handle, window.winit_id));
-			} else if window.tree.wake_up(Instant::now()) || window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
+		self.drop_closed_windows(event_loop);
+		for window in self.windows.values_mut() {
+			if window.tree.wake_up(Instant::now()) || window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
 				window.request_redraw();
 			}
 		}
 		let wake_at = self.windows.values().filter_map(|w| w.tree.wake_at()).min();
 		event_loop.set_control_flow(wake_at.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
-
-		if !closed_windows.is_empty() {
-			if let Some(device) = &self.device {
-				device.wait_idle();
-			}
-			for (handle, winit_id) in closed_windows {
-				if let Some(wid) = winit_id {
-					self.winit_map.remove(&wid);
-				}
-				self.windows.remove(handle);
-			}
-			if self.windows.is_empty() {
-				nimbus_log!("All windows closed. Exiting Nimbus Application.");
-				event_loop.exit();
-			}
-		}
 	}
 }
 
