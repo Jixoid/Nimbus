@@ -35,7 +35,8 @@ pub trait RecordGraphics {
 	// Push Constant
 	fn push_constant_bytes(&mut self, stage: ShaderStage, offset: u32, bytes: &[u8]);
 
-	// Index Buffer
+	// Vertex & Index Buffer
+	fn bind_vertex_buffer(&mut self, slot: u32, buffer: &dyn Buffer, offset: u64);
 	fn bind_index_buffer(&mut self, buffer: &dyn Buffer, offset: u64, index_type: IndexType);
 
 	// Draw

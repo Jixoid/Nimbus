@@ -237,9 +237,6 @@ pub fn to_vk_buffer_usage(u: BufferUsage) -> vk::BufferUsageFlags {
 	if u.contains(BufferUsage::IndirectBuffer) {
 		out |= vk::BufferUsageFlags::INDIRECT_BUFFER;
 	}
-	if u.contains(BufferUsage::DeviceAddress) {
-		out |= vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS;
-	}
 	if u.contains(BufferUsage::SamplerDescriptorBuffer) {
 		out |= vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT;
 	}

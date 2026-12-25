@@ -9,7 +9,7 @@
 
 use bitflags::bitflags;
 
-use crate::VT;
+use crate::{Format, VT};
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -36,6 +36,23 @@ pub enum CullMode {
 	None,
 	Front,
 	Back,
+}
+
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct VertexAttribute {
+	pub location: u32,
+	pub format: Format,
+	pub offset: u32,
+}
+
+/// What one buffer of [`bind_vertex_buffer`](crate::RecordGraphics::bind_vertex_buffer) holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VertexBufferLayout {
+	pub stride: u32,
+	/// Goes on once per instance, not once per vertex.
+	pub per_instance: bool,
+	pub attributes: Vec<VertexAttribute>,
 }
 
 

@@ -24,7 +24,6 @@ pub trait Buffer: AsAny + Send + Sync {
 
 
 	fn size(&self) -> u64;
-	fn address(&self) -> u64;
 
 	fn flush(&mut self, rng: Range<u64>);
 

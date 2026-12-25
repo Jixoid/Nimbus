@@ -7,25 +7,14 @@
 // Copyright Kadir Aydın
 
 #version 450
-#extension GL_EXT_buffer_reference : require
-#extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_buffer_reference_uvec2 : require
 
-struct GlyphInstance {
-    vec4 rect;
-    vec4 uv_rect;
-    vec4 color;
-};
+layout(location = 0) in vec4 i_rect;
+layout(location = 1) in vec4 i_uv_rect;
+layout(location = 2) in vec4 i_color;
 
-layout(buffer_reference, scalar) readonly buffer GlyphBuffer {
-    GlyphInstance glyphs[];
-};
-
-layout(push_constant) uniform TextPushConstants {
-    uvec2 glyph_addr;
+layout(push_constant) uniform PushConstants {
     vec2 screen_size;
     uint texture_id;
-    uint _pad;
 } pc;
 
 layout(location = 0) out vec2 v_uv;
@@ -42,16 +31,13 @@ const vec2 QUAD_VERTICES[6] = vec2[6](
 );
 
 void main() {
-    GlyphBuffer buf = GlyphBuffer(pc.glyph_addr);
-    GlyphInstance glyph = buf.glyphs[gl_InstanceIndex];
-
     vec2 corner = QUAD_VERTICES[gl_VertexIndex];
-    vec2 screen_pos = glyph.rect.xy + glyph.rect.zw * corner;
+    vec2 screen_pos = i_rect.xy + i_rect.zw * corner;
 
     vec2 ndc = (screen_pos / pc.screen_size) * 2.0 - 1.0;
     gl_Position = vec4(ndc, 0.0, 1.0);
 
-    v_uv = mix(glyph.uv_rect.xy, glyph.uv_rect.zw, corner);
-    v_color = glyph.color;
+    v_uv = mix(i_uv_rect.xy, i_uv_rect.zw, corner);
+    v_color = i_color;
     v_texture_id = pc.texture_id;
 }

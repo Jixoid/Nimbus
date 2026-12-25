@@ -56,10 +56,9 @@ impl<'a, 'fface> TextShape<'a, 'fface> {
 }
 
 
-#[repr(C, align(16))]
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TextPushConstants {
-	pub glyph_addr: u64,
 	pub screen_size: [f32; 2],
 	pub texture_id: u32,
 	pub _pad: u32,
@@ -86,6 +85,7 @@ impl TextPipeline {
 		.expect("Failed to create text pipeline layout");
 
 		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert_shader.as_ref(), frag_shader.as_ref()])
+			.vertex_buffer(super::instance_layout::<GlyphInstance>(&[(0, Format::V4Float32, 0), (1, Format::V4Float32, 16), (2, Format::V4Float32, 32)]))
 			.polygon_mode(PolygonMode::Fill)
 			.topology(PrimitiveTopology::TriangleList)
 			.color_format(color_format)

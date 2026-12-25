@@ -20,7 +20,6 @@ bitflags! {
 		const IndexBuffer              = 1 << 4;
 		const VertexBuffer             = 1 << 5;
 		const IndirectBuffer           = 1 << 6;
-		const DeviceAddress            = 1 << 7;
 		const SamplerDescriptorBuffer  = 1 << 8;
 		const ResourceDescriptorBuffer = 1 << 9;
 		const DescriptorHeap           = 1 << 10;

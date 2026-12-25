@@ -529,6 +529,14 @@ impl RecordGraphics for VkCommand {
 		self.push_constant_impl(stage, offset, bytes);
 	}
 
+	fn bind_vertex_buffer(&mut self, slot: u32, buffer: &dyn Buffer, offset: u64) {
+		let vk_buf = buffer.as_any().downcast_ref::<VkBuffer>().expect("Invalid Buffer backend type");
+
+		unsafe {
+			self.device.cmd_bind_vertex_buffers(self.handle, slot, &[vk_buf.handle()], &[offset]);
+		}
+	}
+
 	fn bind_index_buffer(&mut self, buffer: &dyn Buffer, offset: u64, index_type: IndexType) {
 		let vk_buf = buffer.as_any().downcast_ref::<VkBuffer>().expect("Invalid Buffer backend type");
 

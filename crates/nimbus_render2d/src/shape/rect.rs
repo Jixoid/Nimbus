@@ -100,10 +100,9 @@ impl RectShape {
 }
 
 
-#[repr(C, align(16))]
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct RectPushConstants {
-	pub(crate) instance_addr: u64,
 	pub(crate) screen_size: [f32; 2],
 }
 
@@ -128,6 +127,7 @@ impl RectPipeline {
 		.expect("Failed to create rect pipeline layout");
 
 		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert_shader.as_ref(), frag_shader.as_ref()])
+			.vertex_buffer(super::instance_layout::<RectInstance>(&[(0, Format::V4Float32, 0), (1, Format::V4Float32, 16), (2, Format::V4Float32, 32), (3, Format::V4Float32, 48), (4, Format::V4Float32, 64), (5, Format::V4Float32, 80), (6, Format::Float32, 96), (7, Format::Int32U, 100)]))
 			.polygon_mode(PolygonMode::Fill)
 			.topology(PrimitiveTopology::TriangleList)
 			.color_format(color_format)

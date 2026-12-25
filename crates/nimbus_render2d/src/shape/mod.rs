@@ -7,6 +7,9 @@
 // Copyright Kadir Aydın
 
 
+use nimbus_rhi::{Format, VertexAttribute, VertexBufferLayout};
+
+
 mod curve;
 mod rect;
 mod text;
@@ -14,3 +17,16 @@ mod text;
 pub use curve::*;
 pub use rect::*;
 pub use text::*;
+
+
+/// `attributes` are (location, format, offset in `T`).
+fn instance_layout<T>(attributes: &[(u32, Format, u32)]) -> VertexBufferLayout {
+	VertexBufferLayout {
+		stride: std::mem::size_of::<T>() as u32,
+		per_instance: true,
+		attributes: attributes
+			.iter()
+			.map(|&(location, format, offset)| VertexAttribute { location, format, offset })
+			.collect(),
+	}
+}

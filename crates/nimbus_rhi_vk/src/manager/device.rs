@@ -101,11 +101,6 @@ pub struct DeviceCapabilities {
 	pub has_dynamic_rendering_khr: bool,
 	pub has_synchronization2_core: bool,
 	pub has_synchronization2_khr: bool,
-	pub has_buffer_device_address_core: bool,
-	pub has_buffer_device_address_khr: bool,
-	pub has_descriptor_indexing: bool,
-	pub has_scalar_block_layout: bool,
-	pub has_shader_int64: bool,
 	pub has_depth_clamp: bool,
 	pub has_sampler_anisotropy: bool,
 	pub max_image_dimension_2d: u32,
@@ -125,7 +120,6 @@ pub struct DeviceCompat {
 	pub caps: DeviceCapabilities,
 	pub dynamic_rendering_khr: Option<ash::khr::dynamic_rendering::Device>,
 	pub synchronization2_khr: Option<ash::khr::synchronization2::Device>,
-	pub buffer_device_address_khr: Option<ash::khr::buffer_device_address::Device>,
 	pub render_pass_cache: RenderPassCache,
 }
 
@@ -458,173 +452,54 @@ impl VkDevice {
 			enabled_dev_extensions.push(ash::khr::external_memory_win32::NAME.as_ptr());
 		}
 
-		let has_dyn_khr_ext = !hides("dynamicRendering") && has_ext(ash::khr::dynamic_rendering::NAME);
-		let has_sync2_khr_ext = !hides("synchronization2") && has_ext(ash::khr::synchronization2::NAME);
-		let has_bda_khr_ext = has_ext(ash::khr::buffer_device_address::NAME);
-		let has_di_ext = has_ext(ash::ext::descriptor_indexing::NAME);
-		let has_sbl_ext = has_ext(ash::ext::scalar_block_layout::NAME);
+		// The core version and the extension of a feature share one structure.
+		let is_1_2 = device_api_version >= vk::API_VERSION_1_2;
+		let is_1_3 = device_api_version >= vk::API_VERSION_1_3;
+		let knows_indexing = is_1_2 || has_ext(ash::ext::descriptor_indexing::NAME);
+		let knows_dynamic_rendering = is_1_3 || has_ext(ash::khr::dynamic_rendering::NAME);
+		let knows_synchronization2 = is_1_3 || has_ext(ash::khr::synchronization2::NAME);
 
-		let mut sup_f12 = vk::PhysicalDeviceVulkan12Features::default();
-		let mut sup_f13 = vk::PhysicalDeviceVulkan13Features::default();
-		let mut sup_dyn_khr = vk::PhysicalDeviceDynamicRenderingFeaturesKHR::default();
-		let mut sup_sync2_khr = vk::PhysicalDeviceSynchronization2FeaturesKHR::default();
-		let mut sup_bda_khr = vk::PhysicalDeviceBufferDeviceAddressFeaturesKHR::default();
-		let mut sup_di_ext = vk::PhysicalDeviceDescriptorIndexingFeaturesEXT::default();
-		let mut sup_sbl_ext = vk::PhysicalDeviceScalarBlockLayoutFeaturesEXT::default();
-
-		{
-			let mut sup_f2 = vk::PhysicalDeviceFeatures2::default();
-			if device_api_version >= vk::API_VERSION_1_3 {
-				sup_f2 = sup_f2.push_next(&mut sup_f12).push_next(&mut sup_f13);
-			} else if device_api_version >= vk::API_VERSION_1_2 {
-				sup_f2 = sup_f2.push_next(&mut sup_f12);
-				if has_dyn_khr_ext {
-					sup_f2 = sup_f2.push_next(&mut sup_dyn_khr);
-				}
-				if has_sync2_khr_ext {
-					sup_f2 = sup_f2.push_next(&mut sup_sync2_khr);
-				}
-			} else {
-				if has_bda_khr_ext {
-					sup_f2 = sup_f2.push_next(&mut sup_bda_khr);
-				}
-				if has_di_ext {
-					sup_f2 = sup_f2.push_next(&mut sup_di_ext);
-				}
-				if has_sbl_ext {
-					sup_f2 = sup_f2.push_next(&mut sup_sbl_ext);
-				}
-				if has_dyn_khr_ext {
-					sup_f2 = sup_f2.push_next(&mut sup_dyn_khr);
-				}
-				if has_sync2_khr_ext {
-					sup_f2 = sup_f2.push_next(&mut sup_sync2_khr);
-				}
-			}
-			unsafe {
-				instance.get_physical_device_features2(physical_device, &mut sup_f2);
-			}
+		let mut has_indexing = vk::PhysicalDeviceDescriptorIndexingFeatures::default();
+		let mut has_dynamic_rendering = vk::PhysicalDeviceDynamicRenderingFeatures::default();
+		let mut has_synchronization2 = vk::PhysicalDeviceSynchronization2Features::default();
+		let mut supported = vk::PhysicalDeviceFeatures2::default();
+		if knows_indexing {
+			supported = supported.push_next(&mut has_indexing);
 		}
+		if knows_dynamic_rendering {
+			supported = supported.push_next(&mut has_dynamic_rendering);
+		}
+		if knows_synchronization2 {
+			supported = supported.push_next(&mut has_synchronization2);
+		}
+		unsafe { instance.get_physical_device_features2(physical_device, &mut supported) };
+		let supported = supported.features;
 
-		let sup_f10 = {
-			let mut f2 = vk::PhysicalDeviceFeatures2::default();
-			unsafe {
-				instance.get_physical_device_features2(physical_device, &mut f2);
-			}
-			f2.features
-		};
-
-		let mut caps = DeviceCapabilities {
+		let has = |name: &str, supported: vk::Bool32| supported == vk::TRUE && !hides(name);
+		let dynamic_rendering = has("dynamicRendering", has_dynamic_rendering.dynamic_rendering);
+		let synchronization2 = has("synchronization2", has_synchronization2.synchronization2);
+		let caps = DeviceCapabilities {
 			api_version: device_api_version,
-			has_dynamic_rendering_core: false,
-			has_dynamic_rendering_khr: false,
-			has_synchronization2_core: false,
-			has_synchronization2_khr: false,
-			has_buffer_device_address_core: false,
-			has_buffer_device_address_khr: false,
-			has_descriptor_indexing: false,
-			has_scalar_block_layout: false,
-			has_shader_int64: sup_f10.shader_int64 == vk::TRUE,
-			has_depth_clamp: sup_f10.depth_clamp == vk::TRUE,
-			has_sampler_anisotropy: sup_f10.sampler_anisotropy == vk::TRUE,
+			has_dynamic_rendering_core: dynamic_rendering && is_1_3,
+			has_dynamic_rendering_khr: dynamic_rendering && !is_1_3,
+			has_synchronization2_core: synchronization2 && is_1_3,
+			has_synchronization2_khr: synchronization2 && !is_1_3,
+			has_depth_clamp: supported.depth_clamp == vk::TRUE,
+			has_sampler_anisotropy: supported.sampler_anisotropy == vk::TRUE,
 			max_image_dimension_2d: props.limits.max_image_dimension2_d,
 		};
 
-		let mut features12 = vk::PhysicalDeviceVulkan12Features::default();
-		let mut features13 = vk::PhysicalDeviceVulkan13Features::default();
-		let mut features_dyn_khr = vk::PhysicalDeviceDynamicRenderingFeaturesKHR::default();
-		let mut features_sync2_khr = vk::PhysicalDeviceSynchronization2FeaturesKHR::default();
-		let mut features_bda_khr = vk::PhysicalDeviceBufferDeviceAddressFeaturesKHR::default();
-		let mut features_di_ext = vk::PhysicalDeviceDescriptorIndexingFeaturesEXT::default();
-		let mut features_sbl_ext = vk::PhysicalDeviceScalarBlockLayoutFeaturesEXT::default();
-
-		if device_api_version >= vk::API_VERSION_1_2 {
-			caps.has_buffer_device_address_core = sup_f12.buffer_device_address == vk::TRUE;
-			caps.has_descriptor_indexing = sup_f12.descriptor_indexing == vk::TRUE;
-			caps.has_scalar_block_layout = sup_f12.scalar_block_layout == vk::TRUE;
-
-			features12 = features12
-				.buffer_device_address(caps.has_buffer_device_address_core)
-				.descriptor_indexing(caps.has_descriptor_indexing)
-				.shader_sampled_image_array_non_uniform_indexing(sup_f12.shader_sampled_image_array_non_uniform_indexing == vk::TRUE)
-				.descriptor_binding_partially_bound(sup_f12.descriptor_binding_partially_bound == vk::TRUE)
-				.descriptor_binding_sampled_image_update_after_bind(sup_f12.descriptor_binding_sampled_image_update_after_bind == vk::TRUE)
-				.runtime_descriptor_array(sup_f12.runtime_descriptor_array == vk::TRUE)
-				.scalar_block_layout(caps.has_scalar_block_layout);
-		} else {
-			if has_bda_khr_ext && sup_bda_khr.buffer_device_address == vk::TRUE {
-				caps.has_buffer_device_address_khr = true;
-				enabled_dev_extensions.push(ash::khr::buffer_device_address::NAME.as_ptr());
-				features_bda_khr = features_bda_khr.buffer_device_address(true);
-			}
-			if has_di_ext && sup_di_ext.descriptor_binding_partially_bound == vk::TRUE {
-				caps.has_descriptor_indexing = true;
-				enabled_dev_extensions.push(ash::ext::descriptor_indexing::NAME.as_ptr());
-				features_di_ext = features_di_ext
-					.shader_sampled_image_array_non_uniform_indexing(sup_di_ext.shader_sampled_image_array_non_uniform_indexing == vk::TRUE)
-					.descriptor_binding_partially_bound(sup_di_ext.descriptor_binding_partially_bound == vk::TRUE)
-					.descriptor_binding_sampled_image_update_after_bind(sup_di_ext.descriptor_binding_sampled_image_update_after_bind == vk::TRUE)
-					.runtime_descriptor_array(sup_di_ext.runtime_descriptor_array == vk::TRUE);
-			}
-			if has_sbl_ext && sup_sbl_ext.scalar_block_layout == vk::TRUE {
-				caps.has_scalar_block_layout = true;
-				enabled_dev_extensions.push(ash::ext::scalar_block_layout::NAME.as_ptr());
-				features_sbl_ext = features_sbl_ext.scalar_block_layout(true);
-			}
-		}
-
-		if device_api_version >= vk::API_VERSION_1_3 {
-			caps.has_dynamic_rendering_core = sup_f13.dynamic_rendering == vk::TRUE && !hides("dynamicRendering");
-			caps.has_synchronization2_core = sup_f13.synchronization2 == vk::TRUE && !hides("synchronization2");
-			features13 = features13
-				.dynamic_rendering(caps.has_dynamic_rendering_core)
-				.synchronization2(caps.has_synchronization2_core);
-		} else {
-			if has_dyn_khr_ext && sup_dyn_khr.dynamic_rendering == vk::TRUE {
-				caps.has_dynamic_rendering_khr = true;
-				enabled_dev_extensions.push(ash::khr::dynamic_rendering::NAME.as_ptr());
-				if has_ext(ash::khr::create_renderpass2::NAME) {
-					enabled_dev_extensions.push(ash::khr::create_renderpass2::NAME.as_ptr());
-				}
-				if has_ext(ash::khr::depth_stencil_resolve::NAME) {
-					enabled_dev_extensions.push(ash::khr::depth_stencil_resolve::NAME.as_ptr());
-				}
-				features_dyn_khr = features_dyn_khr.dynamic_rendering(true);
-			}
-			if has_sync2_khr_ext && sup_sync2_khr.synchronization2 == vk::TRUE {
-				caps.has_synchronization2_khr = true;
-				enabled_dev_extensions.push(ash::khr::synchronization2::NAME.as_ptr());
-				features_sync2_khr = features_sync2_khr.synchronization2(true);
-			}
-		}
-
-		let has_indexing = |f12: vk::Bool32, ext: vk::Bool32| {
-			(if device_api_version >= vk::API_VERSION_1_2 { f12 } else { ext }) == vk::TRUE
-		};
 		let missing: Vec<&str> = [
-			("bufferDeviceAddress", caps.has_buffer_device_address_core || caps.has_buffer_device_address_khr),
-			("runtimeDescriptorArray", has_indexing(sup_f12.runtime_descriptor_array, sup_di_ext.runtime_descriptor_array)),
-			(
-				"shaderSampledImageArrayNonUniformIndexing",
-				has_indexing(
-					sup_f12.shader_sampled_image_array_non_uniform_indexing,
-					sup_di_ext.shader_sampled_image_array_non_uniform_indexing,
-				),
-			),
-			(
-				"descriptorBindingPartiallyBound",
-				has_indexing(sup_f12.descriptor_binding_partially_bound, sup_di_ext.descriptor_binding_partially_bound),
-			),
+			("runtimeDescriptorArray", has_indexing.runtime_descriptor_array),
+			("shaderSampledImageArrayNonUniformIndexing", has_indexing.shader_sampled_image_array_non_uniform_indexing),
+			("descriptorBindingPartiallyBound", has_indexing.descriptor_binding_partially_bound),
 			(
 				"descriptorBindingSampledImageUpdateAfterBind",
-				has_indexing(
-					sup_f12.descriptor_binding_sampled_image_update_after_bind,
-					sup_di_ext.descriptor_binding_sampled_image_update_after_bind,
-				),
+				has_indexing.descriptor_binding_sampled_image_update_after_bind,
 			),
 		]
 		.into_iter()
-		.filter_map(|(name, supported)| (!supported).then_some(name))
+		.filter_map(|(name, supported)| (!has(name, supported)).then_some(name))
 		.collect();
 		if !missing.is_empty() {
 			return Err(RhiError::Unsupported(format!(
@@ -636,42 +511,42 @@ impl VkDevice {
 			)));
 		}
 
+		if !is_1_2 {
+			enabled_dev_extensions.push(ash::ext::descriptor_indexing::NAME.as_ptr());
+		}
+		if caps.has_dynamic_rendering_khr {
+			enabled_dev_extensions.push(ash::khr::dynamic_rendering::NAME.as_ptr());
+			for needed in [ash::khr::create_renderpass2::NAME, ash::khr::depth_stencil_resolve::NAME] {
+				if has_ext(needed) {
+					enabled_dev_extensions.push(needed.as_ptr());
+				}
+			}
+		}
+		if caps.has_synchronization2_khr {
+			enabled_dev_extensions.push(ash::khr::synchronization2::NAME.as_ptr());
+		}
+
 		let features = vk::PhysicalDeviceFeatures::default()
 			.sampler_anisotropy(caps.has_sampler_anisotropy)
-			.shader_int64(caps.has_shader_int64)
 			.depth_clamp(caps.has_depth_clamp);
+		let mut use_indexing = vk::PhysicalDeviceDescriptorIndexingFeatures::default()
+			.runtime_descriptor_array(true)
+			.shader_sampled_image_array_non_uniform_indexing(true)
+			.descriptor_binding_partially_bound(true)
+			.descriptor_binding_sampled_image_update_after_bind(true);
+		let mut use_dynamic_rendering = vk::PhysicalDeviceDynamicRenderingFeatures::default().dynamic_rendering(true);
+		let mut use_synchronization2 = vk::PhysicalDeviceSynchronization2Features::default().synchronization2(true);
 
 		let mut device_create_info = vk::DeviceCreateInfo::default()
 			.queue_create_infos(&queue_create_infos)
 			.enabled_extension_names(&enabled_dev_extensions)
-			.enabled_features(&features);
-
-		if device_api_version >= vk::API_VERSION_1_3 {
-			device_create_info = device_create_info.push_next(&mut features12).push_next(&mut features13);
-		} else if device_api_version >= vk::API_VERSION_1_2 {
-			device_create_info = device_create_info.push_next(&mut features12);
-			if caps.has_dynamic_rendering_khr {
-				device_create_info = device_create_info.push_next(&mut features_dyn_khr);
-			}
-			if caps.has_synchronization2_khr {
-				device_create_info = device_create_info.push_next(&mut features_sync2_khr);
-			}
-		} else {
-			if caps.has_buffer_device_address_khr {
-				device_create_info = device_create_info.push_next(&mut features_bda_khr);
-			}
-			if caps.has_descriptor_indexing {
-				device_create_info = device_create_info.push_next(&mut features_di_ext);
-			}
-			if caps.has_scalar_block_layout {
-				device_create_info = device_create_info.push_next(&mut features_sbl_ext);
-			}
-			if caps.has_dynamic_rendering_khr {
-				device_create_info = device_create_info.push_next(&mut features_dyn_khr);
-			}
-			if caps.has_synchronization2_khr {
-				device_create_info = device_create_info.push_next(&mut features_sync2_khr);
-			}
+			.enabled_features(&features)
+			.push_next(&mut use_indexing);
+		if dynamic_rendering {
+			device_create_info = device_create_info.push_next(&mut use_dynamic_rendering);
+		}
+		if synchronization2 {
+			device_create_info = device_create_info.push_next(&mut use_synchronization2);
 		}
 
 		let device = unsafe {
@@ -692,17 +567,10 @@ impl VkDevice {
 		} else {
 			None
 		};
-		let buffer_device_address_khr = if caps.has_buffer_device_address_khr && !caps.has_buffer_device_address_core {
-			Some(ash::khr::buffer_device_address::Device::new(&instance, &device))
-		} else {
-			None
-		};
-
 		let compat = Arc::new(DeviceCompat {
 			caps,
 			dynamic_rendering_khr,
 			synchronization2_khr,
-			buffer_device_address_khr,
 			render_pass_cache: RenderPassCache::new(),
 		});
 
@@ -712,7 +580,7 @@ impl VkDevice {
 			device: device.clone(),
 			physical_device,
 			debug_settings: Default::default(),
-			buffer_device_address: caps.has_buffer_device_address_core || caps.has_buffer_device_address_khr,
+			buffer_device_address: false,
 			// The default is one block of 256 MB, most of the memory that a phone gives to a program.
 			allocation_sizes: AllocationSizes::new(8 * MB, 4 * MB)
 				.with_max_device_memblock_size(64 * MB)

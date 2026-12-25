@@ -97,7 +97,25 @@ impl VkPipelineGraphics {
 		let dynamic_states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
 		let dynamic_state = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
 
-		let vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
+		let mut vertex_bindings = Vec::with_capacity(desc.vertex_buffers.len());
+		let mut vertex_attributes = Vec::new();
+		for (slot, buffer) in desc.vertex_buffers.iter().enumerate() {
+			let rate = if buffer.per_instance { vk::VertexInputRate::INSTANCE } else { vk::VertexInputRate::VERTEX };
+			vertex_bindings.push(vk::VertexInputBindingDescription {
+				binding: slot as u32,
+				stride: buffer.stride,
+				input_rate: rate,
+			});
+			vertex_attributes.extend(buffer.attributes.iter().map(|a| vk::VertexInputAttributeDescription {
+				location: a.location,
+				binding: slot as u32,
+				format: to_vk_format(a.format),
+				offset: a.offset,
+			}));
+		}
+		let vertex_input = vk::PipelineVertexInputStateCreateInfo::default()
+			.vertex_binding_descriptions(&vertex_bindings)
+			.vertex_attribute_descriptions(&vertex_attributes);
 
 		let input_assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
 			.topology(to_vk_primitive_topology(topology))

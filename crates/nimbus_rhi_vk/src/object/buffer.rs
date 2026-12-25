@@ -22,7 +22,6 @@ pub struct BufferInner {
 	handle: vk::Buffer,
 	allocation: Option<Allocation>,
 	size: u64,
-	device_address: u64,
 }
 
 unsafe impl Send for BufferInner {}
@@ -51,26 +50,24 @@ unsafe impl Send for VkBuffer {}
 unsafe impl Sync for VkBuffer {}
 
 impl VkBuffer {
-	pub fn new(device: &Arc<DeviceInner>, handle: vk::Buffer, allocation: Allocation, size: u64, device_address: u64) -> Self {
+	pub fn new(device: &Arc<DeviceInner>, handle: vk::Buffer, allocation: Allocation, size: u64) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(BufferInner {
 				device: device.clone(),
 				handle,
 				allocation: Some(allocation),
 				size,
-				device_address,
 			})),
 		}
 	}
 
-	pub fn new_unowned(device: &Arc<DeviceInner>, handle: vk::Buffer, size: u64, device_address: u64) -> Self {
+	pub fn new_unowned(device: &Arc<DeviceInner>, handle: vk::Buffer, size: u64) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(BufferInner {
 				device: device.clone(),
 				handle,
 				allocation: None,
 				size,
-				device_address,
 			})),
 		}
 	}
@@ -83,10 +80,6 @@ impl VkBuffer {
 impl Buffer for VkBuffer {
 	fn size(&self) -> u64 {
 		self.inner.lock().unwrap().size
-	}
-
-	fn address(&self) -> u64 {
-		self.inner.lock().unwrap().device_address
 	}
 
 	fn flush(&mut self, _rng: Range<u64>) {}

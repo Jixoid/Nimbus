@@ -9,7 +9,9 @@
 
 use std::{debug_assert_matches, sync::Arc};
 
-use crate::{AsAny, CullMode, Format, MsaaSamples, PipelineLayout, PipelineManager, PolygonMode, PrimitiveTopology, RhiResult, Shader};
+use crate::{
+	AsAny, CullMode, Format, MsaaSamples, PipelineLayout, PipelineManager, PolygonMode, PrimitiveTopology, RhiResult, Shader, VertexBufferLayout,
+};
 
 
 /// Graphics Pipeline Object
@@ -20,6 +22,7 @@ pub trait PipelineGraphics: AsAny + Send + Sync {}
 pub struct PipelineGraphicsBuilder<'a> {
 	pub layout: &'a dyn PipelineLayout,
 	pub shaders: Vec<&'a dyn Shader>,
+	pub vertex_buffers: Vec<VertexBufferLayout>,
 	pub polymode: Option<PolygonMode>,
 	pub topology: Option<PrimitiveTopology>,
 	pub cull_mode: Option<CullMode>,
@@ -35,6 +38,7 @@ impl<'a> PipelineGraphicsBuilder<'a> {
 		Self {
 			layout,
 			shaders,
+			vertex_buffers: Vec::new(),
 			polymode: None,
 			topology: None,
 			cull_mode: None,
@@ -50,6 +54,12 @@ impl<'a> PipelineGraphicsBuilder<'a> {
 		pipemng.create_pipeline_graphics(self)
 	}
 
+
+	/// Adds the next vertex buffer; the first one is slot 0.
+	pub fn vertex_buffer(mut self, layout: VertexBufferLayout) -> Self {
+		self.vertex_buffers.push(layout);
+		self
+	}
 
 	pub fn polygon_mode(mut self, polymode: PolygonMode) -> Self {
 		debug_assert_matches!(self.polymode, None);

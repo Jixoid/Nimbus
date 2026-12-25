@@ -7,25 +7,12 @@
 // Copyright Kadir Aydın
 
 #version 450
-#extension GL_EXT_buffer_reference : require
-#extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_buffer_reference_uvec2 : require
 
-struct CurveInstance {
-    vec2 p0;
-    vec2 p1;
-    vec2 p2;
-    float thickness;
-    float _pad;
-    vec4 color;
-};
-
-layout(buffer_reference, scalar) readonly buffer CurveBuffer {
-    CurveInstance instances[];
-};
+layout(location = 0) in vec4 i_p0_p1;
+layout(location = 1) in vec4 i_p2_thickness;
+layout(location = 2) in vec4 i_color;
 
 layout(push_constant) uniform PushConstants {
-    uvec2 instance_addr;
     vec2 screen_size;
 } pc;
 
@@ -46,23 +33,25 @@ const vec2 QUAD_VERTICES[6] = vec2[6](
 );
 
 void main() {
-    CurveBuffer buf = CurveBuffer(pc.instance_addr);
-    CurveInstance inst = buf.instances[gl_InstanceIndex];
+    vec2 p0 = i_p0_p1.xy;
+    vec2 p1 = i_p0_p1.zw;
+    vec2 p2 = i_p2_thickness.xy;
+    float thickness = i_p2_thickness.z;
 
     vec2 uv = QUAD_VERTICES[gl_VertexIndex];
-    float pad = inst.thickness * 0.5 + 2.0;
+    float pad = thickness * 0.5 + 2.0;
 
-    vec2 bmin = min(min(inst.p0, inst.p1), inst.p2) - vec2(pad);
-    vec2 bmax = max(max(inst.p0, inst.p1), inst.p2) + vec2(pad);
+    vec2 bmin = min(min(p0, p1), p2) - vec2(pad);
+    vec2 bmax = max(max(p0, p1), p2) + vec2(pad);
     vec2 screen_pos = mix(bmin, bmax, uv);
 
     vec2 ndc = (screen_pos / pc.screen_size) * 2.0 - 1.0;
     gl_Position = vec4(ndc, 0.0, 1.0);
 
     v_pos = screen_pos;
-    v_p0 = inst.p0;
-    v_p1 = inst.p1;
-    v_p2 = inst.p2;
-    v_half_thickness = inst.thickness * 0.5;
-    v_color = inst.color;
+    v_p0 = p0;
+    v_p1 = p1;
+    v_p2 = p2;
+    v_half_thickness = thickness * 0.5;
+    v_color = i_color;
 }

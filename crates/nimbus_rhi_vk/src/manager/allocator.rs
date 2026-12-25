@@ -103,20 +103,7 @@ impl Allocator for VkAllocator {
 				.map_err(|e| RhiError::BackendError(format!("Failed to bind buffer memory: {e}")))?;
 		}
 
-		let device_address = if usage.contains(BufferUsage::DeviceAddress) {
-			let addr_info = vk::BufferDeviceAddressInfo::default().buffer(buffer);
-			if self.device.compat().caps.has_buffer_device_address_core {
-				unsafe { self.device.device().get_buffer_device_address(&addr_info) }
-			} else if let Some(bda_khr) = &self.device.compat().buffer_device_address_khr {
-				unsafe { bda_khr.get_buffer_device_address(&addr_info) }
-			} else {
-				0
-			}
-		} else {
-			0
-		};
-
-		Ok(Box::new(VkBuffer::new(&self.device, buffer, allocation, desc.size, device_address)))
+		Ok(Box::new(VkBuffer::new(&self.device, buffer, allocation, desc.size)))
 	}
 
 	fn try_alloc_image2(&self, desc: Image2Builder) -> RhiResult<Box<dyn Image2>> {

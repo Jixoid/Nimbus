@@ -104,10 +104,9 @@ impl CurveShape {
 }
 
 
-#[repr(C, align(16))]
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CurvePushConstants {
-	pub(crate) instance_addr: u64,
 	pub(crate) screen_size: [f32; 2],
 }
 
@@ -132,6 +131,7 @@ impl CurvePipeline {
 		.expect("Failed to create curve pipeline layout");
 
 		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert_shader.as_ref(), frag_shader.as_ref()])
+			.vertex_buffer(super::instance_layout::<CurveInstance>(&[(0, Format::V4Float32, 0), (1, Format::V4Float32, 16), (2, Format::V4Float32, 32)]))
 			.polygon_mode(PolygonMode::Fill)
 			.topology(PrimitiveTopology::TriangleList)
 			.color_format(color_format)

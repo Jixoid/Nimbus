@@ -198,7 +198,7 @@ impl Canvas2D {
 				let alloc_size = byte_size.max(INITIAL_BUFFER_CAPACITY as u64 * 96).next_power_of_two();
 				self.rect_buffers[slot] = Some(
 					BufferBuilder::new(alloc_size)
-						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+						.usage(BufferUsage::VertexBuffer)
 						.create(AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite)
 						.location(AllocationLocation::PreferHost)
 						.build(allocator),
@@ -224,7 +224,7 @@ impl Canvas2D {
 				let alloc_size = byte_size.max(INITIAL_BUFFER_CAPACITY as u64 * 48).next_power_of_two();
 				self.glyph_buffers[slot] = Some(
 					BufferBuilder::new(alloc_size)
-						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+						.usage(BufferUsage::VertexBuffer)
 						.create(AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite)
 						.location(AllocationLocation::PreferHost)
 						.build(allocator),
@@ -252,7 +252,7 @@ impl Canvas2D {
 					.next_power_of_two();
 				self.curve_buffers[slot] = Some(
 					BufferBuilder::new(alloc_size)
-						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+						.usage(BufferUsage::VertexBuffer)
 						.create(AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite)
 						.location(AllocationLocation::PreferHost)
 						.build(allocator),
@@ -299,8 +299,8 @@ impl Canvas2D {
 					if let Some(buf) = &self.rect_buffers[slot] {
 						if active_pipeline != Some(ActivePipeline::Rect) {
 							rec.bind_pipeline(self.rect_pipeline.pipeline());
+							rec.bind_vertex_buffer(0, buf.as_ref(), 0);
 							let pc = RectPushConstants {
-								instance_addr: buf.address(),
 								screen_size,
 							};
 							rec.push_constant(ShaderStage::Vertex, 0, &pc);
@@ -313,8 +313,8 @@ impl Canvas2D {
 					if let Some(buf) = &self.glyph_buffers[slot] {
 						if active_pipeline != Some(ActivePipeline::Text) {
 							rec.bind_pipeline(self.text_pipeline.pipeline());
+							rec.bind_vertex_buffer(0, buf.as_ref(), 0);
 							let pc = TextPushConstants {
-								glyph_addr: buf.address(),
 								screen_size,
 								texture_id: self.atlas.texture_id(),
 								_pad: 0,
@@ -329,8 +329,8 @@ impl Canvas2D {
 					if let Some(buf) = &self.curve_buffers[slot] {
 						if active_pipeline != Some(ActivePipeline::Curve) {
 							rec.bind_pipeline(self.curve_pipeline.pipeline());
+							rec.bind_vertex_buffer(0, buf.as_ref(), 0);
 							let pc = CurvePushConstants {
-								instance_addr: buf.address(),
 								screen_size,
 							};
 							rec.push_constant(ShaderStage::Vertex, 0, &pc);
