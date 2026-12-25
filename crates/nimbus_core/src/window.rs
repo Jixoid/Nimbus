@@ -819,6 +819,8 @@ impl Window {
 				if size.width > 0 && size.height > 0 && self.display.is_some() {
 					self.resize_pending = true;
 					self.tree.needs_redraw = true;
+					// Windows does not get to `about_to_wait` while an edge is dragged.
+					self.request_redraw();
 					redraw_needed = true;
 				}
 			}
