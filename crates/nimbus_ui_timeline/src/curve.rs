@@ -8,16 +8,17 @@
 
 
 use std::cell::Cell;
+use std::time::Instant;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
-	PropertyCtx, PropertyError, PropertyValue, Widget,
+	PropertyCtx, PropertyError, PropertyValue, TOUCH_HOLD_TIME, Widget,
 };
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
-use crate::model::{KeyframeInterp, TimelineTrack, parse_tracks_from_property};
+use crate::model::{Key, Keyframe, KeyframeInterp, TimelineTrack, copy_keys, parse_tracks_from_property, paste_keys, remove_keys, select_key, sort_tracks};
 
 
 const GUTTER_WIDTH: f32 = 44.0;
@@ -34,9 +35,13 @@ enum CurveHover {
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum CurveDrag {
-	Keyframe {
-		track_idx: usize,
-		kf_idx: usize,
+	/// Moves the selected keys; `from` is where the pressed one was.
+	Selection {
+		start: Vec2<f32>,
+		from: f32,
+	},
+	Box {
+		start: Vec2<f32>,
 	},
 	InTangent {
 		track_idx: usize,
@@ -69,11 +74,24 @@ pub struct CurveEditor {
 	pub corner_radius: Option<f32>,
 	pub font: Option<FontId>,
 	pub font_size: f32,
-	pub selected: Option<(usize, usize)>,
+	/// The selected keys: their track and their place in it.
+	pub selection: Vec<Key>,
+	/// Only the tangents can be changed.
+	pub fixed_keys: bool,
+	/// Also during a drag.
 	pub on_curve_changed: Option<MethodCallback>,
+	/// Once after each edit, such as when a drag ends.
+	pub on_submit: Option<MethodCallback>,
 
 	hovered: Option<CurveHover>,
 	drag: Option<CurveDrag>,
+	/// The keys that move, with the times and values they had.
+	moving: Vec<(Key, Vec2<f32>)>,
+	copied: Vec<(usize, Keyframe)>,
+	/// Since the last `on_submit`.
+	has_changed: bool,
+	/// A press beside the keys, which a finger may turn into a scroll.
+	lane_press: Option<Instant>,
 	last_pointer: Vec2<f32>,
 	last_bounds: Cell<Rect<f32>>,
 }
@@ -93,8 +111,14 @@ impl Default for CurveEditor {
 			corner_radius: None,
 			font: None,
 			font_size: 11.0,
-			selected: None,
+			selection: Vec::new(),
+			fixed_keys: false,
 			on_curve_changed: None,
+			on_submit: None,
+			moving: Vec::new(),
+			copied: Vec::new(),
+			has_changed: false,
+			lane_press: None,
 			hovered: None,
 			drag: None,
 			last_pointer: Vec2::ZERO,
@@ -106,6 +130,74 @@ impl Default for CurveEditor {
 impl CurveEditor {
 	pub fn new() -> Self {
 		Self::default()
+	}
+
+	/// The only selected key, which shows its tangents.
+	fn active(&self) -> Option<Key> {
+		if let [key] = self.selection[..] { Some(key) } else { None }
+	}
+
+	fn changed(&mut self) {
+		self.has_changed = true;
+		if let Some(call) = &self.on_curve_changed {
+			call.call0();
+		}
+	}
+
+	fn submit(&mut self) {
+		if std::mem::take(&mut self.has_changed)
+			&& let Some(call) = &self.on_submit
+		{
+			call.call0();
+		}
+	}
+
+	fn keys(&self) -> impl Iterator<Item = (Key, &Keyframe)> {
+		let shown = self.tracks.iter().enumerate().filter(|(_, track)| !track.muted);
+		shown.flat_map(|(t, track)| track.keyframes.iter().enumerate().map(move |(k, key)| ((t, k), key)))
+	}
+
+	fn key_at(&self, plot: Rect<f32>, at: Vec2<f32>) -> Option<Key> {
+		self.keys().find(|(_, key)| (at - self.to_screen(plot, key.time, key.value)).length() <= NODE_HIT_RADIUS).map(|(key, _)| key)
+	}
+
+	fn move_selection(&mut self, plot: Rect<f32>, start: Vec2<f32>, from: f32, to: Vec2<f32>) {
+		if (to - start).length() < 3.0 && !self.has_changed {
+			return;
+		}
+		let ((t0, v0), (t1, v1)) = (self.to_curve(plot, start), self.to_curve(plot, to));
+		let first = self.moving.iter().map(|m| m.1.x).fold(f32::MAX, f32::min);
+		let mut time = from + t1 - t0;
+		if self.snap && self.fps > 0.0 {
+			time = (time * self.fps).round() / self.fps;
+		}
+		let by = Vec2::new((time - from).max(-first), v1 - v0);
+		for ((t, k), was) in &self.moving {
+			if let Some(key) = self.tracks.get_mut(*t).and_then(|track| track.keyframes.get_mut(*k)) {
+				(key.time, key.value) = (was.x + by.x, was.y + by.y);
+			}
+		}
+		self.changed();
+	}
+
+	fn box_to(&self, start: Vec2<f32>) -> Rect<f32> {
+		let to = self.last_pointer;
+		let min = Vec2::new(start.x.min(to.x), start.y.min(to.y));
+		Rect::new(min.x, min.y, (to.x - start.x).abs(), (to.y - start.y).abs())
+	}
+
+	fn command(&mut self, key_name: &str) -> bool {
+		match key_name.to_ascii_lowercase().as_str() {
+			"c" => self.copied = copy_keys(&self.tracks, &self.selection),
+			"v" if !self.copied.is_empty() && !self.fixed_keys => {
+				self.selection = paste_keys(&mut self.tracks, &self.copied, self.playhead);
+				self.changed();
+				self.submit();
+			}
+			"a" => self.selection = self.keys().map(|(key, _)| key).collect(),
+			_ => return false,
+		}
+		true
 	}
 
 	fn pan(&mut self, plot: Rect<f32>, delta: Vec2<f32>) {
@@ -259,10 +351,10 @@ impl Widget for CurveEditor {
 			// Keyframe nodes & tangent handles
 			for (ki, kf) in track.keyframes.iter().enumerate() {
 				let p = self.to_screen(plot, kf.time, kf.value);
-				let is_sel = self.selected == Some((ti, ki));
+				let is_sel = self.selection.contains(&(ti, ki));
 				let is_hov = self.hovered == Some(CurveHover::Keyframe(ti, ki));
 
-				if is_sel && kf.interp == KeyframeInterp::Bezier {
+				if self.active() == Some((ti, ki)) && kf.interp == KeyframeInterp::Bezier {
 					let h_in = self.to_screen(plot, kf.time + kf.in_tangent.x.min(0.0), kf.value + kf.in_tangent.y);
 					let h_out = self.to_screen(plot, kf.time + kf.out_tangent.x.max(0.0), kf.value + kf.out_tangent.y);
 					let hcol = monet[MonetRole::OnSurfaceVariant];
@@ -307,6 +399,12 @@ impl Widget for CurveEditor {
 			canvas.draw(RectShape::new(Rect::new(sp.x - 4.5, sp.y - 4.5, 9.0, 9.0), monet[MonetRole::Error]).radius(4.5));
 		}
 
+		if let Some(CurveDrag::Box { start }) = self.drag {
+			let mut fill = monet[MonetRole::Primary];
+			fill.a = 0.15;
+			canvas.draw(RectShape::new(self.box_to(start), fill).border(monet[MonetRole::Primary], 1.0));
+		}
+
 		// Playhead vertical line
 		let ph_x = self.to_screen(plot, self.playhead, 0.0).x;
 		canvas.draw(RectShape::new(
@@ -319,10 +417,11 @@ impl Widget for CurveEditor {
 	}
 
 	fn blocks_touch_scroll(&self, _delta: Vec2<f32>) -> bool {
-		matches!(
-			self.drag,
-			Some(CurveDrag::Keyframe { .. } | CurveDrag::InTangent { .. } | CurveDrag::OutTangent { .. })
-		)
+		match self.drag {
+			None | Some(CurveDrag::Pan { .. }) => false,
+			Some(CurveDrag::Box { .. }) => self.lane_press.is_none_or(|since| since.elapsed() >= TOUCH_HOLD_TIME),
+			Some(_) => true,
+		}
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
@@ -334,25 +433,11 @@ impl Widget for CurveEditor {
 				self.last_pointer = *position;
 				if let Some(drag) = self.drag {
 					match drag {
-						CurveDrag::Keyframe { track_idx, kf_idx } => {
-							let (mut t, v) = self.to_curve(plot, *position);
-							t = t.max(0.0);
-							if self.snap && self.fps > 0.0 {
-								let step = 1.0 / self.fps;
-								t = (t / step).round() * step;
-							}
-							if let Some(track) = self.tracks.get_mut(track_idx)
-								&& !track.locked
-								&& let Some(kf) = track.keyframes.get_mut(kf_idx)
-							{
-								kf.time = t;
-								kf.value = v;
-								if let Some(cb) = &self.on_curve_changed {
-									cb.call0();
-								}
-								ctx.request_redraw();
-							}
+						CurveDrag::Selection { start, from } => {
+							self.move_selection(plot, start, from, *position);
+							ctx.request_redraw();
 						}
+						CurveDrag::Box { .. } => ctx.request_redraw(),
 						CurveDrag::InTangent { track_idx, kf_idx } => {
 							let (t, v) = self.to_curve(plot, *position);
 							if let Some(track) = self.tracks.get_mut(track_idx)
@@ -360,9 +445,7 @@ impl Widget for CurveEditor {
 								&& let Some(kf) = track.keyframes.get_mut(kf_idx)
 							{
 								kf.in_tangent = Vec2::new((t - kf.time).min(0.0), v - kf.value);
-								if let Some(cb) = &self.on_curve_changed {
-									cb.call0();
-								}
+								self.changed();
 								ctx.request_redraw();
 							}
 						}
@@ -373,9 +456,7 @@ impl Widget for CurveEditor {
 								&& let Some(kf) = track.keyframes.get_mut(kf_idx)
 							{
 								kf.out_tangent = Vec2::new((t - kf.time).max(0.0), v - kf.value);
-								if let Some(cb) = &self.on_curve_changed {
-									cb.call0();
-								}
+								self.changed();
 								ctx.request_redraw();
 							}
 						}
@@ -403,7 +484,7 @@ impl Widget for CurveEditor {
 
 				// Hover feedback for handles and keyframe nodes
 				let mut new_hov = None;
-				if let Some((ti, ki)) = self.selected
+				if let Some((ti, ki)) = self.active()
 					&& let Some(track) = self.tracks.get(ti)
 					&& !track.muted
 					&& let Some(kf) = track.keyframes.get(ki)
@@ -418,18 +499,7 @@ impl Widget for CurveEditor {
 					}
 				}
 				if new_hov.is_none() {
-					'nodes: for (ti, track) in self.tracks.iter().enumerate() {
-						if track.muted {
-							continue;
-						}
-						for (ki, kf) in track.keyframes.iter().enumerate() {
-							let p = self.to_screen(plot, kf.time, kf.value);
-							if (*position - p).length() <= NODE_HIT_RADIUS {
-								new_hov = Some(CurveHover::Keyframe(ti, ki));
-								break 'nodes;
-							}
-						}
-					}
+					new_hov = self.key_at(plot, *position).map(|(t, k)| CurveHover::Keyframe(t, k));
 				}
 				if new_hov != self.hovered {
 					self.hovered = new_hov;
@@ -471,7 +541,7 @@ impl Widget for CurveEditor {
 				position,
 			} => {
 				// 1. Check tangent handles of currently selected keyframe
-				if let Some((ti, ki)) = self.selected
+				if let Some((ti, ki)) = self.active()
 					&& let Some(track) = self.tracks.get(ti)
 					&& !track.muted
 					&& !track.locked
@@ -490,27 +560,23 @@ impl Widget for CurveEditor {
 					}
 				}
 
-				// 2. Check keyframe nodes
-				for (ti, track) in self.tracks.iter().enumerate() {
-					if track.muted {
-						continue;
-					}
-					for (ki, kf) in track.keyframes.iter().enumerate() {
-						let p = self.to_screen(plot, kf.time, kf.value);
-						if (*position - p).length() <= NODE_HIT_RADIUS {
-							self.selected = Some((ti, ki));
-							if !track.locked {
-								self.drag = Some(CurveDrag::Keyframe { track_idx: ti, kf_idx: ki });
-							}
-							ctx.request_redraw();
-							return EventResponse::Handled;
-						}
-					}
-				}
-
-				self.selected = None;
+				self.last_pointer = *position;
 				ctx.request_redraw();
-				EventResponse::Ignored
+				if let Some(key) = self.key_at(plot, *position) {
+					select_key(&mut self.selection, key, ctx.modifiers());
+					if self.selection.contains(&key) && !self.fixed_keys {
+						let place = |&(t, k): &Key| {
+							let key = self.tracks.get(t).filter(|track| !track.locked)?.keyframes.get(k)?;
+							Some(((t, k), Vec2::new(key.time, key.value)))
+						};
+						self.moving = self.selection.iter().filter_map(place).collect();
+						self.drag = Some(CurveDrag::Selection { start: *position, from: self.tracks[key.0].keyframes[key.1].time });
+					}
+				} else {
+					self.lane_press = Some(Instant::now());
+					self.drag = Some(CurveDrag::Box { start: *position });
+				}
+				EventResponse::Handled
 			}
 
 			InputEvent::PointerButton {
@@ -519,17 +585,20 @@ impl Widget for CurveEditor {
 				..
 			} => {
 				if let Some(drag) = self.drag.take() {
-					if let CurveDrag::Keyframe { track_idx, kf_idx } = drag
-						&& let Some(track) = self.tracks.get_mut(track_idx)
-					{
-						let moved_t = track.keyframes.get(kf_idx).map(|k| k.time);
-						track.sort_keyframes();
-						if let Some(t) = moved_t
-							&& let Some(new_idx) = track.keyframes.iter().position(|k| (k.time - t).abs() < 1e-4)
-						{
-							self.selected = Some((track_idx, new_idx));
+					match drag {
+						CurveDrag::Selection { .. } => sort_tracks(&mut self.tracks, &mut self.selection),
+						CurveDrag::Box { start } => {
+							if !(ctx.modifiers().shift || ctx.modifiers().command()) {
+								self.selection.clear();
+							}
+							let area = self.box_to(start);
+							let inside = |key: &Keyframe| area.contains_point(self.to_screen(plot, key.time, key.value));
+							let found: Vec<_> = self.keys().filter(|(key, k)| inside(k) && !self.selection.contains(key)).map(|(key, _)| key).collect();
+							self.selection.extend(found);
 						}
+						_ => {}
 					}
+					self.submit();
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
@@ -548,8 +617,28 @@ impl Widget for CurveEditor {
 				EventResponse::Handled
 			}
 
+			InputEvent::Key { key_name, pressed: true, .. } => {
+				if matches!(key_name.as_str(), "Delete" | "Backspace") && !self.selection.is_empty() && !self.fixed_keys {
+					remove_keys(&mut self.tracks, &std::mem::take(&mut self.selection));
+					self.changed();
+					self.submit();
+				} else if !(ctx.modifiers().command() && self.command(key_name)) {
+					return EventResponse::Ignored;
+				}
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
 			InputEvent::PointerCancel => {
-				self.drag = None;
+				if matches!(self.drag.take(), Some(CurveDrag::Selection { .. })) {
+					for ((t, k), was) in std::mem::take(&mut self.moving) {
+						if let Some(key) = self.tracks.get_mut(t).and_then(|track| track.keyframes.get_mut(k)) {
+							(key.time, key.value) = (was.x, was.y);
+						}
+					}
+					self.changed();
+				}
+				self.submit();
 				ctx.request_redraw();
 				EventResponse::Handled
 			}
@@ -582,7 +671,8 @@ impl Widget for CurveEditor {
 	fn cursor(&self) -> Cursor {
 		match self.drag {
 			Some(CurveDrag::Pan { .. }) => Cursor::Grabbing,
-			Some(CurveDrag::Keyframe { .. } | CurveDrag::InTangent { .. } | CurveDrag::OutTangent { .. }) => Cursor::Move,
+			Some(CurveDrag::Selection { .. } | CurveDrag::InTangent { .. } | CurveDrag::OutTangent { .. }) => Cursor::Move,
+			Some(CurveDrag::Box { .. }) => Cursor::Crosshair,
 			None => Cursor::Default,
 		}
 	}
@@ -613,16 +703,16 @@ impl Widget for CurveEditor {
 	}
 
 	fn is_method(&self, name: &str) -> bool {
-		matches!(name, "on_curve_changed")
+		matches!(name, "on_curve_changed" | "on_submit")
 	}
 
 	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {
-		if method_name == "on_curve_changed" {
-			self.on_curve_changed = Some(callback);
-			true
-		} else {
-			false
+		match method_name {
+			"on_curve_changed" => self.on_curve_changed = Some(callback),
+			"on_submit" => self.on_submit = Some(callback),
+			_ => return false,
 		}
+		true
 	}
 }
 
@@ -661,6 +751,16 @@ impl CurveEditorBuilder {
 		self
 	}
 
+	pub fn fixed_keys(mut self, fixed: bool) -> Self {
+		self.inner.fixed_keys = fixed;
+		self
+	}
+
+	pub fn on_submit<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_submit = Some(MethodCallback::new(callback));
+		self
+	}
+
 	pub fn build(self) -> CurveEditor {
 		self.inner
 	}
@@ -669,5 +769,45 @@ impl CurveEditorBuilder {
 impl From<CurveEditorBuilder> for CurveEditor {
 	fn from(builder: CurveEditorBuilder) -> Self {
 		builder.build()
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use std::rc::Rc;
+
+	use nimbus_core::UiTree;
+
+	use super::*;
+
+	#[test]
+	fn a_box_selects_a_drag_moves_and_delete_removes() {
+		let submits = Rc::new(Cell::new(0));
+		let count = Rc::clone(&submits);
+		let keys = [1.0, 2.0, 5.0].map(|t| Keyframe::new(t, 0.0)).to_vec();
+		let editor = CurveEditorBuilder::new().tracks(vec![TimelineTrack::new("a").with_keyframes(keys)]).on_submit(move || count.set(count.get() + 1));
+		let mut tree = UiTree::new();
+		let id = tree.insert_root(editor.build());
+		tree.layout_all(Vec2::new(700.0, 300.0));
+		let view = tree.get_widget::<CurveEditor>(id).unwrap();
+		view.last_bounds.set(tree.bounds(id));
+		let plot = view.plot_rect(tree.bounds(id));
+		let at = |t: f32, v: f32| tree.get_widget::<CurveEditor>(id).unwrap().to_screen(plot, t, v);
+		let [from, to, first, moved] = [at(0.5, 0.5), at(2.5, -0.5), at(1.0, 0.0), at(2.0, 0.5)];
+		let mut drag = |from: Vec2<f32>, to: Vec2<f32>| {
+			tree.dispatch_pointer_move(from);
+			tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, from);
+			tree.dispatch_pointer_move(to);
+			tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, to);
+		};
+		drag(from, to);
+		drag(first, moved);
+		let view = tree.get_widget::<CurveEditor>(id).unwrap();
+		assert_eq!((view.selection.clone(), submits.get()), (vec![(0, 0), (0, 1)], 1));
+		let places: Vec<_> = view.tracks[0].keyframes.iter().map(|k| ((k.time * 10.0).round(), (k.value * 10.0).round())).collect();
+		assert_eq!(places, [(20.0, 5.0), (30.0, 5.0), (50.0, 0.0)]);
+		tree.dispatch_key(&InputEvent::Key { key_name: "Delete".into(), text: None, pressed: true });
+		assert_eq!((tree.get_widget::<CurveEditor>(id).unwrap().tracks[0].keyframes.len(), submits.get()), (1, 2));
 	}
 }

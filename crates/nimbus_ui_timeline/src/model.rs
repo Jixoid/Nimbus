@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use nimbus_core::PropertyValue;
+use nimbus_core::{Modifiers, PropertyValue};
 use nimbus_math::{Color, Vec2};
 use nimbus_theme::{DColor, Monet, MonetRole};
 
@@ -276,6 +276,79 @@ pub(crate) fn parse_tracks_from_property(value: &PropertyValue) -> Option<Vec<Ti
 }
 
 
+/// A key: its track and its place in it.
+pub(crate) type Key = (usize, usize);
+
+/// Brings the keys into order again after some moved; `selection` still means the same ones.
+pub(crate) fn sort_tracks(tracks: &mut [TimelineTrack], selection: &mut [Key]) {
+	for (t, track) in tracks.iter_mut().enumerate() {
+		let mut order: Vec<usize> = (0..track.keyframes.len()).collect();
+		order.sort_by(|a, b| track.keyframes[*a].time.total_cmp(&track.keyframes[*b].time));
+		for key in selection.iter_mut().filter(|key| key.0 == t) {
+			key.1 = order.iter().position(|old| *old == key.1).unwrap_or(key.1);
+		}
+		track.sort_keyframes();
+	}
+}
+
+/// Removes the keys that are not in a locked track.
+pub(crate) fn remove_keys(tracks: &mut [TimelineTrack], keys: &[Key]) {
+	for (t, track) in tracks.iter_mut().enumerate().filter(|(_, track)| !track.locked) {
+		let mut k = 0;
+		track.keyframes.retain(|_| {
+			k += 1;
+			!keys.contains(&(t, k - 1))
+		});
+	}
+}
+
+/// The keys and their tracks, with times from the first one on.
+pub(crate) fn copy_keys(tracks: &[TimelineTrack], keys: &[Key]) -> Vec<(usize, Keyframe)> {
+	let mut copied: Vec<_> = keys.iter().filter_map(|&(t, k)| Some((t, *tracks.get(t)?.keyframes.get(k)?))).collect();
+	let first = copied.iter().map(|(_, key)| key.time).fold(f32::MAX, f32::min);
+	copied.iter_mut().for_each(|(_, key)| key.time -= first);
+	copied
+}
+
+/// Puts copied keys at `time`, instead of keys that are there, and returns where they are.
+pub(crate) fn paste_keys(tracks: &mut [TimelineTrack], copied: &[(usize, Keyframe)], time: f32) -> Vec<Key> {
+	let mut selection = Vec::new();
+	for (t, key) in copied {
+		let Some(track) = tracks.get_mut(*t).filter(|track| !track.locked) else { continue };
+		let key = Keyframe { time: time + key.time, ..*key };
+		match track.keyframes.iter().position(|k| (k.time - key.time).abs() < 1e-4) {
+			Some(at) => {
+				track.keyframes[at] = key;
+				selection.push((*t, at));
+			}
+			None => {
+				track.keyframes.push(key);
+				selection.push((*t, track.keyframes.len() - 1));
+			}
+		}
+	}
+	sort_tracks(tracks, &mut selection);
+	selection
+}
+
+/// What a press on `key` selects: Ctrl adds it or takes it out, Shift adds it and those up to it in its track.
+pub(crate) fn select_key(selection: &mut Vec<Key>, key: Key, modifiers: Modifiers) {
+	if modifiers.command() {
+		match selection.iter().position(|k| *k == key) {
+			Some(at) => drop(selection.remove(at)),
+			None => selection.push(key),
+		}
+	} else if modifiers.shift {
+		let from = selection.last().filter(|last| last.0 == key.0).map_or(key.1, |last| last.1);
+		let range = (from.min(key.1)..=from.max(key.1)).map(|k| (key.0, k));
+		let new: Vec<_> = range.filter(|k| !selection.contains(k)).collect();
+		selection.extend(new);
+	} else if !selection.contains(&key) {
+		*selection = vec![key];
+	}
+}
+
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -296,5 +369,48 @@ mod tests {
 		let mid_bezier = track.sample(5.0);
 		assert!((mid_bezier - 10.0).abs() < 0.25);
 		assert!((track.sample(8.0) - 0.0).abs() < 1e-4);
+	}
+
+	fn tracks() -> Vec<TimelineTrack> {
+		let keys = |times: &[f32]| times.iter().map(|t| Keyframe::new(*t, *t)).collect();
+		vec![TimelineTrack::new("a").with_keyframes(keys(&[0.0, 1.0, 2.0])), TimelineTrack::new("b").with_keyframes(keys(&[1.0]))]
+	}
+
+	fn times(tracks: &[TimelineTrack], t: usize) -> Vec<f32> {
+		tracks[t].keyframes.iter().map(|k| k.time).collect()
+	}
+
+	#[test]
+	fn a_selection_stays_on_its_keys() {
+		let (mut tracks, mut selection) = (tracks(), vec![(0, 0), (1, 0)]);
+		tracks[0].keyframes[0].time = 1.5;
+		sort_tracks(&mut tracks, &mut selection);
+		assert_eq!((times(&tracks, 0), selection), (vec![1.0, 1.5, 2.0], vec![(0, 1), (1, 0)]));
+	}
+
+	#[test]
+	fn keys_are_copied_pasted_and_removed() {
+		let mut tracks = tracks();
+		let copied = copy_keys(&tracks, &[(0, 1), (0, 2), (1, 0)]);
+		assert_eq!(paste_keys(&mut tracks, &copied, 2.0), [(0, 2), (0, 3), (1, 1)]);
+		assert_eq!((times(&tracks, 0), times(&tracks, 1)), (vec![0.0, 1.0, 2.0, 3.0], vec![1.0, 2.0]));
+		assert_eq!(tracks[0].keyframes[2].value, 1.0);
+		tracks[1].locked = true;
+		remove_keys(&mut tracks, &[(0, 0), (0, 3), (1, 0)]);
+		assert_eq!((times(&tracks, 0), times(&tracks, 1).len()), (vec![1.0, 2.0], 2));
+	}
+
+	#[test]
+	fn modifiers_toggle_and_extend() {
+		let mut selection = vec![(0, 0)];
+		select_key(&mut selection, (0, 2), Modifiers { shift: true, ..Default::default() });
+		assert_eq!(selection, [(0, 0), (0, 1), (0, 2)]);
+		let command = Modifiers { ctrl: !cfg!(target_os = "macos"), super_key: cfg!(target_os = "macos"), ..Default::default() };
+		select_key(&mut selection, (0, 1), command);
+		assert_eq!(selection, [(0, 0), (0, 2)]);
+		select_key(&mut selection, (0, 2), Modifiers::default());
+		assert_eq!(selection.len(), 2, "a press on a selected key moves all");
+		select_key(&mut selection, (1, 0), Modifiers::default());
+		assert_eq!(selection, [(1, 0)]);
 	}
 }

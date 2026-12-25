@@ -18,7 +18,7 @@ use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
-use crate::model::{Keyframe, TimelineTrack, parse_tracks_from_property};
+use crate::model::{Key, Keyframe, TimelineTrack, copy_keys, parse_tracks_from_property, paste_keys, remove_keys, select_key, sort_tracks};
 
 
 const RULER_HEIGHT: f32 = 30.0;
@@ -36,10 +36,6 @@ enum DragAction {
 	Pan {
 		start_x: f32,
 		start_scroll: f32,
-	},
-	MoveKeyframe {
-		track_idx: usize,
-		kf_idx: usize,
 	},
 	/// Moves all of [`TimelineView::selection`] by the same time.
 	MoveSelection {
@@ -103,15 +99,15 @@ pub struct TimelineView {
 	pub font_size: f32,
 
 	pub selected_track: Option<usize>,
-	pub selected_keyframe: Option<(usize, usize)>,
-	/// All selected keys, with an `on_edit`.
+	/// The selected keys: their track and their place in it.
 	pub selection: Vec<(usize, usize)>,
 	/// The mute and lock buttons of the tracks.
 	pub track_buttons: bool,
 
-	/// Takes the edits instead of `on_keyframe_changed` and `on_track_selected`.
+	/// Takes the edits, instead of the view changing its own `tracks`.
 	pub on_edit: Option<OnTimelineEdit>,
 	pub on_time_changed: Option<MethodCallback>,
+	/// Once after each edit, with the track and the time of its first key, when there is no `on_edit`.
 	pub on_keyframe_changed: Option<MethodCallback>,
 	pub on_track_selected: Option<MethodCallback>,
 
@@ -124,7 +120,8 @@ pub struct TimelineView {
 	last_pointer: Vec2<f32>,
 	last_click: Option<(Instant, Vec2<f32>)>,
 	/// A press beside the keys, which a finger may turn into a scroll.
-	lane_press: Option<(Instant, Vec2<f32>)>,
+	lane_press: Option<Instant>,
+	copied: Vec<(usize, Keyframe)>,
 	last_tick: Cell<Option<Instant>>,
 	playhead_cell: Cell<f32>,
 	last_bounds: Cell<Rect<f32>>,
@@ -150,7 +147,6 @@ impl Default for TimelineView {
 			font: None,
 			font_size: 12.0,
 			selected_track: Some(0),
-			selected_keyframe: None,
 			selection: Vec::new(),
 			track_buttons: true,
 			on_edit: None,
@@ -164,6 +160,7 @@ impl Default for TimelineView {
 			last_pointer: Vec2::ZERO,
 			last_click: None,
 			lane_press: None,
+			copied: Vec::new(),
 			last_tick: Cell::new(None),
 			playhead_cell: Cell::new(0.0),
 			last_bounds: Cell::new(Rect::ZERO),
@@ -248,12 +245,74 @@ impl TimelineView {
 	}
 
 	fn is_selected(&self, key: (usize, usize)) -> bool {
-		if self.on_edit.is_some() { self.selection.contains(&key) } else { self.selected_keyframe == Some(key) }
+		self.selection.contains(&key)
 	}
 
 	fn tell(&mut self, edit: TimelineEdit) {
 		if let Some(on_edit) = &mut self.on_edit {
 			on_edit(edit);
+			return;
+		}
+		let first = match edit {
+			TimelineEdit::KeysMoved { .. } => {
+				sort_tracks(&mut self.tracks, &mut self.selection);
+				self.selection.first().copied()
+			}
+			TimelineEdit::KeysRemoved(keys) => {
+				self.selection.clear();
+				remove_keys(&mut self.tracks, &keys);
+				return self.changed(keys.first().map_or(0, |key| key.0), self.playhead);
+			}
+			TimelineEdit::KeyAdded { track, time } => {
+				let Some(row) = self.tracks.get(track).filter(|row| !row.locked) else { return };
+				let key = Keyframe::new(0.0, row.sample(time));
+				self.selection = paste_keys(&mut self.tracks, &[(track, key)], time);
+				self.selection.first().copied()
+			}
+			TimelineEdit::Selected => {
+				if let (Some(track), Some(call)) = (self.selected_track, &self.on_track_selected) {
+					call.call1(track as i32);
+				}
+				return;
+			}
+			TimelineEdit::Pressed(_) => return,
+		};
+		if let Some((t, k)) = first {
+			self.changed(t, self.tracks[t].keyframes[k].time);
+		}
+	}
+
+	fn changed(&self, track: usize, time: f32) {
+		if let Some(call) = &self.on_keyframe_changed {
+			call.call2(track as i32, time);
+		}
+	}
+
+	/// Copies, pastes or selects all of the keys that the view keeps itself.
+	fn command(&mut self, key_name: &str) -> bool {
+		match key_name.to_ascii_lowercase().as_str() {
+			"c" => self.copied = copy_keys(&self.tracks, &self.selection),
+			"v" if !self.copied.is_empty() => {
+				self.selection = paste_keys(&mut self.tracks, &self.copied, self.playhead);
+				self.changed(self.selection.first().map_or(0, |key| key.0), self.playhead);
+			}
+			"a" => {
+				self.selection = self.keys().collect();
+				self.tell(TimelineEdit::Selected);
+			}
+			_ => return false,
+		}
+		true
+	}
+
+	fn keys(&self) -> impl Iterator<Item = Key> {
+		self.tracks.iter().enumerate().flat_map(|(t, track)| (0..track.keyframes.len()).map(move |k| (t, k)))
+	}
+
+	fn go_to(&mut self, time: f32) {
+		self.set_playhead(time);
+		if let Some(call) = &self.on_time_changed {
+			call.call1(time);
 		}
 	}
 
@@ -270,47 +329,51 @@ impl TimelineView {
 	}
 
 	/// The left button with an `on_edit`, right of the headers and below the ruler.
-	fn press_keys(&mut self, ctx: &mut EventCtx, bounds: Rect<f32>, at: Vec2<f32>) {
-		let add = ctx.modifiers().shift || ctx.modifiers().ctrl;
-		let hit = self.hit_keyframe(bounds, at);
-		let track = self.track_at_y(bounds, at.y);
-		if let Some(key) = hit {
-			let was = self.selection.contains(&key);
-			match (was, add) {
-				(true, true) => self.selection.retain(|k| *k != key),
-				(false, true) => self.selection.push(key),
-				(false, false) => self.selection = vec![key],
-				(true, false) => {}
-			}
+	fn press_keys(&mut self, ctx: &EventCtx, bounds: Rect<f32>, at: Vec2<f32>) {
+		if let Some(key) = self.hit_keyframe(bounds, at) {
+			select_key(&mut self.selection, key, ctx.modifiers());
 			self.selected_track = Some(key.0);
 			if self.selection.contains(&key) {
-				self.moving = self.selection.iter().filter_map(|&(t, k)| Some((t, k, self.tracks.get(t)?.keyframes.get(k)?.time))).collect();
+				let time = |&(t, k): &Key| {
+					let track = self.tracks.get(t).filter(|track| !track.locked)?;
+					Some((t, k, track.keyframes.get(k)?.time))
+				};
+				self.moving = self.selection.iter().filter_map(time).collect();
 				self.drag = Some(DragAction::MoveSelection { from: self.tracks[key.0].keyframes[key.1].time, start_x: at.x });
 			}
 			self.tell(TimelineEdit::Selected);
 			return;
 		}
-		if add {
-			self.drag = Some(DragAction::Box { from: at });
-			return;
-		}
-		let time = self.snap_time(self.x_to_time(bounds, at.x));
 		let double = self.last_click.is_some_and(|(when, place)| when.elapsed().as_millis() < 350 && (at - place).length() < 6.0);
 		self.last_click = Some((Instant::now(), at));
-		if track != self.selected_track || !self.selection.is_empty() {
-			self.selection.clear();
-			self.selected_track = track.or(self.selected_track);
-			self.tell(TimelineEdit::Selected);
-		}
-		if let Some(track) = track.filter(|_| double) {
+		if let Some(track) = self.track_at_y(bounds, at.y).filter(|_| double) {
+			let time = self.snap_time(self.x_to_time(bounds, at.x));
 			self.tell(TimelineEdit::KeyAdded { track, time });
 			return;
 		}
-		self.set_playhead(time);
-		self.drag = Some(DragAction::ScrubPlayhead);
-		if let Some(cb) = &self.on_time_changed {
-			cb.call1(time);
+		self.lane_press = Some(Instant::now());
+		self.drag = Some(DragAction::Box { from: at });
+	}
+
+	/// Selects what is in the box; a press that did not move sets the time.
+	fn end_box(&mut self, ctx: &EventCtx, bounds: Rect<f32>, from: Vec2<f32>) {
+		let adds = ctx.modifiers().shift || ctx.modifiers().command();
+		if !adds {
+			self.selection.clear();
 		}
+		if (self.last_pointer - from).length() < 4.0 {
+			self.selected_track = self.track_at_y(bounds, from.y).or(self.selected_track);
+			self.go_to(self.snap_time(self.x_to_time(bounds, from.x)));
+		} else {
+			let area = self.drag_box(from);
+			let inside = |&(t, k): &Key| {
+				let y = self.track_y(bounds, t) + self.row_height * 0.5;
+				area.contains_point(Vec2::new(self.time_to_x(bounds, self.tracks[t].keyframes[k].time), y))
+			};
+			let found: Vec<_> = self.keys().filter(inside).filter(|key| !self.selection.contains(key)).collect();
+			self.selection.extend(found);
+		}
+		self.tell(TimelineEdit::Selected);
 	}
 
 	fn header_btn_rects(&self, bounds: Rect<f32>, ti: usize) -> (Rect<f32>, Rect<f32>) {
@@ -684,7 +747,7 @@ impl Widget for TimelineView {
 	fn blocks_touch_scroll(&self, _delta: Vec2<f32>) -> bool {
 		match self.drag {
 			None | Some(DragAction::Pan { .. }) => false,
-			Some(DragAction::ScrubPlayhead | DragAction::Box { .. }) => self.lane_press.is_none_or(|(since, _)| since.elapsed() >= TOUCH_HOLD_TIME),
+			Some(DragAction::ScrubPlayhead | DragAction::Box { .. }) => self.lane_press.is_none_or(|since| since.elapsed() >= TOUCH_HOLD_TIME),
 			Some(_) => true,
 		}
 	}
@@ -695,14 +758,6 @@ impl Widget for TimelineView {
 		match event {
 			InputEvent::PointerMoved { position } => {
 				self.last_pointer = *position;
-				if let Some((since, from)) = self.lane_press
-					&& ctx.is_touch()
-					&& self.on_edit.is_some()
-					&& self.drag == Some(DragAction::ScrubPlayhead)
-					&& since.elapsed() >= TOUCH_HOLD_TIME
-				{
-					self.drag = Some(DragAction::Box { from });
-				}
 				if let Some(action) = self.drag {
 					match action {
 						DragAction::ScrubPlayhead => {
@@ -716,19 +771,6 @@ impl Widget for TimelineView {
 						DragAction::Pan { start_x, start_scroll } => {
 							self.scroll_x = (start_scroll - (position.x - start_x)).max(0.0);
 							ctx.request_redraw();
-						}
-						DragAction::MoveKeyframe { track_idx, kf_idx } => {
-							let t = self.snap_time(self.x_to_time(bounds, position.x));
-							if let Some(track) = self.tracks.get_mut(track_idx)
-								&& !track.locked
-								&& let Some(kf) = track.keyframes.get_mut(kf_idx)
-							{
-								kf.time = t;
-								if let Some(cb) = &self.on_keyframe_changed {
-									cb.call2(track_idx as i32, t);
-								}
-								ctx.request_redraw();
-							}
 						}
 						DragAction::MoveSelection { from, start_x } => {
 							let way = position.x - start_x;
@@ -831,25 +873,10 @@ impl Widget for TimelineView {
 				state: ButtonState::Pressed,
 				position,
 			} => {
-				if self.on_edit.is_some()
-					&& let Some(key) = self.hit_keyframe(bounds, *position)
-				{
+				if let Some(key) = self.hit_keyframe(bounds, *position) {
 					let keys = if self.selection.contains(&key) { std::mem::take(&mut self.selection) } else { vec![key] };
 					self.selection.clear();
 					self.tell(TimelineEdit::KeysRemoved(keys));
-					return EventResponse::Handled;
-				}
-				// Right-click on a keyframe deletes it; otherwise right-drag pans
-				if let Some((ti, ki)) = self.hit_keyframe(bounds, *position)
-					&& let Some(track) = self.tracks.get_mut(ti)
-					&& !track.locked
-					&& ki < track.keyframes.len()
-				{
-					track.keyframes.remove(ki);
-					self.selected_keyframe = None;
-					if let Some(cb) = &self.on_keyframe_changed {
-						cb.call2(ti as i32, -1.0f32);
-					}
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
@@ -894,9 +921,6 @@ impl Widget for TimelineView {
 						} else {
 							self.selected_track = Some(ti);
 							self.selection.clear();
-							if let Some(cb) = &self.on_track_selected {
-								cb.call1(ti as i32);
-							}
 							self.tell(TimelineEdit::Selected);
 						}
 						ctx.request_redraw();
@@ -905,110 +929,52 @@ impl Widget for TimelineView {
 					return EventResponse::Ignored;
 				}
 
-				self.lane_press = (position.y > bounds.y() + RULER_HEIGHT).then(|| (Instant::now(), *position));
+				self.lane_press = None;
 				// Ruler scrubbing
 				if position.y <= bounds.y() + RULER_HEIGHT {
 					let t = self.snap_time(self.x_to_time(bounds, position.x));
-					self.set_playhead(t);
+					self.go_to(t);
 					self.drag = Some(DragAction::ScrubPlayhead);
-					if let Some(cb) = &self.on_time_changed {
-						cb.call1(t);
-					}
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
 
-				if self.on_edit.is_some() {
-					self.last_pointer = *position;
-					self.press_keys(ctx, bounds, *position);
-					ctx.request_redraw();
-					return EventResponse::Handled;
-				}
-
-				// Keyframe hit
-				if let Some((ti, ki)) = self.hit_keyframe(bounds, *position) {
-					self.selected_track = Some(ti);
-					self.selected_keyframe = Some((ti, ki));
-					if !self.tracks[ti].locked {
-						self.drag = Some(DragAction::MoveKeyframe { track_idx: ti, kf_idx: ki });
-					}
-					if let Some(cb) = &self.on_track_selected {
-						cb.call1(ti as i32);
-					}
-					ctx.request_redraw();
-					return EventResponse::Handled;
-				}
-
+				self.last_pointer = *position;
 				// Clip hit (resize left/right or move)
-				if let Some(ti) = self.track_at_y(bounds, position.y) {
-					self.selected_track = Some(ti);
-					if let Some(cb) = &self.on_track_selected {
-						cb.call1(ti as i32);
-					}
-					if !self.tracks[ti].locked {
-						for (ci, clip) in self.tracks[ti].clips.iter().enumerate() {
-							let x0 = self.time_to_x(bounds, clip.start);
-							let x1 = self.time_to_x(bounds, clip.end());
-							if position.x >= x0 - 2.0 && position.x <= x1 + 2.0 {
-								if (position.x - x0).abs() <= CLIP_EDGE_WIDTH {
-									self.drag = Some(DragAction::ResizeClipLeft {
-										track_idx: ti,
-										clip_idx: ci,
-										orig_end: clip.end(),
-									});
-								} else if (position.x - x1).abs() <= CLIP_EDGE_WIDTH {
-									self.drag = Some(DragAction::ResizeClipRight {
-										track_idx: ti,
-										clip_idx: ci,
-									});
-								} else {
-									let t_click = self.x_to_time(bounds, position.x);
-									self.drag = Some(DragAction::MoveClip {
-										track_idx: ti,
-										clip_idx: ci,
-										grab_offset_sec: t_click - clip.start,
-									});
-								}
-								ctx.request_redraw();
-								return EventResponse::Handled;
-							}
-						}
-
-						// Double-click on empty track lane inserts a keyframe
-						let now = Instant::now();
-						let is_double = self
-							.last_click
-							.is_some_and(|(prev_t, prev_p)| now.duration_since(prev_t).as_millis() < 350 && (*position - prev_p).length() < 6.0);
-						self.last_click = Some((now, *position));
-
-						if is_double {
-							let t = self.snap_time(self.x_to_time(bounds, position.x));
-							let val = self.tracks[ti].sample(t);
-							self.tracks[ti].keyframes.push(Keyframe::new(t, val));
-							self.tracks[ti].sort_keyframes();
-							if let Some(ki) = self.tracks[ti].keyframes.iter().position(|k| (k.time - t).abs() < 1e-4) {
-								self.selected_keyframe = Some((ti, ki));
-							}
-							if let Some(cb) = &self.on_keyframe_changed {
-								cb.call2(ti as i32, t);
+				let has_clips = |ti: &usize| self.on_edit.is_none() && !self.tracks[*ti].locked && self.hit_keyframe(bounds, *position).is_none();
+				if let Some(ti) = self.track_at_y(bounds, position.y).filter(has_clips) {
+					for (ci, clip) in self.tracks[ti].clips.iter().enumerate() {
+						let x0 = self.time_to_x(bounds, clip.start);
+						let x1 = self.time_to_x(bounds, clip.end());
+						if position.x >= x0 - 2.0 && position.x <= x1 + 2.0 {
+							if (position.x - x0).abs() <= CLIP_EDGE_WIDTH {
+								self.drag = Some(DragAction::ResizeClipLeft {
+									track_idx: ti,
+									clip_idx: ci,
+									orig_end: clip.end(),
+								});
+							} else if (position.x - x1).abs() <= CLIP_EDGE_WIDTH {
+								self.drag = Some(DragAction::ResizeClipRight {
+									track_idx: ti,
+									clip_idx: ci,
+								});
+							} else {
+								let t_click = self.x_to_time(bounds, position.x);
+								self.drag = Some(DragAction::MoveClip {
+									track_idx: ti,
+									clip_idx: ci,
+									grab_offset_sec: t_click - clip.start,
+								});
 							}
 							ctx.request_redraw();
 							return EventResponse::Handled;
 						}
 					}
-
-					// Single click/drag on empty lane scrubs playhead for effortless control
-					let t = self.snap_time(self.x_to_time(bounds, position.x));
-					self.set_playhead(t);
-					self.drag = Some(DragAction::ScrubPlayhead);
-					if let Some(cb) = &self.on_time_changed {
-						cb.call1(t);
-					}
-					ctx.request_redraw();
-					return EventResponse::Handled;
 				}
 
-				EventResponse::Ignored
+				self.press_keys(ctx, bounds, *position);
+				ctx.request_redraw();
+				EventResponse::Handled
 			}
 
 			InputEvent::PointerButton {
@@ -1026,29 +992,8 @@ impl Widget for TimelineView {
 								self.tell(TimelineEdit::KeysMoved { keys: moving.iter().map(|m| (m.0, m.1)).collect(), by });
 							}
 						}
-						DragAction::Box { from } => {
-							let area = self.drag_box(from);
-							let keys = self.tracks.iter().enumerate().flat_map(|(t, track)| (0..track.keyframes.len()).map(move |k| (t, k)));
-							let inside = |&(t, k): &(usize, usize)| {
-								let y = self.track_y(bounds, t) + self.row_height * 0.5;
-								area.contains_point(Vec2::new(self.time_to_x(bounds, self.tracks[t].keyframes[k].time), y))
-							};
-							let found: Vec<_> = keys.filter(inside).filter(|k| !self.selection.contains(k)).collect();
-							self.selection.extend(found);
-							self.tell(TimelineEdit::Selected);
-						}
+						DragAction::Box { from } => self.end_box(ctx, bounds, from),
 						_ => {}
-					}
-					if let DragAction::MoveKeyframe { track_idx, kf_idx } = action
-						&& let Some(track) = self.tracks.get_mut(track_idx)
-					{
-						let moved_t = track.keyframes.get(kf_idx).map(|k| k.time);
-						track.sort_keyframes();
-						if let Some(t) = moved_t
-							&& let Some(new_idx) = track.keyframes.iter().position(|k| (k.time - t).abs() < 1e-4)
-						{
-							self.selected_keyframe = Some((track_idx, new_idx));
-						}
 					}
 					ctx.request_redraw();
 					return EventResponse::Handled;
@@ -1099,15 +1044,18 @@ impl Widget for TimelineView {
 				EventResponse::Handled
 			}
 
-			InputEvent::Key { key_name, pressed: true, .. } if self.on_edit.is_some() => {
+			InputEvent::Key { key_name, pressed: true, .. } => {
 				if matches!(key_name.as_str(), "Delete" | "Backspace") {
 					let keys = std::mem::take(&mut self.selection);
 					if !keys.is_empty() {
 						self.tell(TimelineEdit::KeysRemoved(keys));
 					}
-				} else {
+				} else if self.on_edit.is_some() {
 					self.tell(TimelineEdit::Pressed(key_name.clone()));
+				} else if !(ctx.modifiers().command() && self.command(key_name)) {
+					return EventResponse::Ignored;
 				}
+				ctx.request_redraw();
 				EventResponse::Handled
 			}
 
@@ -1122,7 +1070,6 @@ impl Widget for TimelineView {
 			Some(DragAction::Pan { .. }) => Cursor::Grabbing,
 			Some(
 				DragAction::ScrubPlayhead
-				| DragAction::MoveKeyframe { .. }
 				| DragAction::MoveSelection { .. }
 				| DragAction::MoveClip { .. }
 				| DragAction::ResizeClipLeft { .. }
@@ -1234,5 +1181,73 @@ impl TimelineViewBuilder {
 impl From<TimelineViewBuilder> for TimelineView {
 	fn from(builder: TimelineViewBuilder) -> Self {
 		builder.build()
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use std::cell::RefCell;
+	use std::rc::Rc;
+
+	use nimbus_core::{ObjectID, UiTree};
+
+	use super::*;
+
+	const SIZE: Vec2<f32> = Vec2::new(900.0, 200.0);
+
+	fn view(edits: &Rc<RefCell<Vec<(i32, f32)>>>) -> (UiTree, ObjectID) {
+		let log = Rc::clone(edits);
+		let keys = |times: &[f32]| times.iter().map(|t| Keyframe::new(*t, 0.0)).collect();
+		let tracks = vec![
+			TimelineTrack::new("a").with_keyframes(keys(&[1.0, 2.0, 4.0])),
+			TimelineTrack::new("b").with_keyframes(keys(&[1.0, 3.0])),
+		];
+		let mut view = TimelineView { tracks, pixels_per_sec: 100.0, snap: false, ..Default::default() };
+		view.on_keyframe_changed = Some(MethodCallback::new(move |track: i32, time: f32| log.borrow_mut().push((track, time))));
+		let mut tree = UiTree::new();
+		let id = tree.insert_root(view);
+		tree.layout_all(SIZE);
+		let view = tree.get_widget::<TimelineView>(id).unwrap();
+		view.last_bounds.set(Rect::new(0.0, 0.0, SIZE.x, SIZE.y));
+		(tree, id)
+	}
+
+	fn at(tree: &UiTree, id: ObjectID, track: usize, time: f32) -> Vec2<f32> {
+		let view = tree.get_widget::<TimelineView>(id).unwrap();
+		let bounds = view.last_bounds.get();
+		Vec2::new(view.time_to_x(bounds, time), view.track_y(bounds, track) + view.row_height * 0.5)
+	}
+
+	fn drag(tree: &mut UiTree, from: Vec2<f32>, to: Vec2<f32>) {
+		tree.dispatch_pointer_move(from);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, from);
+		tree.dispatch_pointer_move(to);
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, to);
+	}
+
+	#[test]
+	fn a_box_selects_and_a_drag_moves_all_in_one_edit() {
+		let edits = Rc::default();
+		let (mut tree, id) = view(&edits);
+		let (from, to) = (at(&tree, id, 0, 0.5), at(&tree, id, 1, 2.5));
+		drag(&mut tree, from, to);
+		assert_eq!(tree.get_widget::<TimelineView>(id).unwrap().selection, [(0, 0), (0, 1), (1, 0)]);
+		let (from, to) = (at(&tree, id, 0, 1.0), at(&tree, id, 0, 3.5));
+		drag(&mut tree, from, to);
+		let view = tree.get_widget::<TimelineView>(id).unwrap();
+		let times = |t: usize| view.tracks[t].keyframes.iter().map(|k| (k.time * 10.0).round() / 10.0).collect::<Vec<_>>();
+		assert_eq!((times(0), times(1)), (vec![3.5, 4.0, 4.5], vec![3.0, 3.5]));
+		assert_eq!(view.selection, [(0, 0), (0, 2), (1, 1)]);
+		assert_eq!(edits.borrow().len(), 1);
+	}
+
+	#[test]
+	fn a_click_beside_the_keys_sets_the_time() {
+		let (mut tree, id) = view(&Rc::default());
+		let place = at(&tree, id, 1, 2.0);
+		drag(&mut tree, place, place);
+		let view = tree.get_widget::<TimelineView>(id).unwrap();
+		assert!((view.playhead - 2.0).abs() < 0.01 && view.selected_track == Some(1), "{}", view.playhead);
 	}
 }
