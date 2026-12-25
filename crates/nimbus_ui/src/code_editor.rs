@@ -82,7 +82,7 @@ pub struct Completion {
 }
 
 /// What the editor asks its program for. `at` is a byte of the text.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub enum CodeRequest {
 	/// Answered by [`CodeEditor::set_completions`]; `typed` is the character that caused it.
 	Complete { at: usize, typed: Option<char> },
@@ -95,6 +95,8 @@ pub enum CodeRequest {
 	Rename { at: usize },
 	Format,
 	Find { replace: bool },
+	/// A right click at `point` of the window.
+	Menu { point: Vec2<f32> },
 }
 
 #[derive(Default)]
@@ -239,6 +241,12 @@ impl CodeEditor {
 	pub fn word_at(&self, position: usize) -> &str {
 		let position = self.floor(position);
 		&self.text()[self.editor.word_start(position)..self.editor.word_end(position)]
+	}
+
+	/// Where the caret is in the window, at the bottom of its line.
+	pub fn caret_point(&self) -> Vec2<f32> {
+		let point = self.point_of(self.cursor());
+		Vec2::new(point.x, point.y + self.cell().y)
 	}
 
 	pub fn is_read_only(&self) -> bool {
@@ -913,6 +921,7 @@ impl CodeEditor {
 		self.filter_completions();
 		match typed {
 			_ if before == self.revision && typed != Some(')') => {}
+			Some(_) if self.is_text(self.cursor()) => {}
 			Some('(' | ',') => self.request(CodeRequest::Signature { at: self.cursor() }),
 			Some(')') => self.signature = None,
 			Some(c) if (is_word(c) && self.list.is_none()) || ".:".contains(c) => {
@@ -1242,6 +1251,19 @@ impl Widget for CodeEditor {
 				}
 				None => self.press(ctx, *position),
 			},
+
+			InputEvent::PointerButton {
+				button: MouseButton::Right,
+				state: ButtonState::Pressed,
+				position,
+			} => {
+				self.close_popups();
+				let at = self.position_at(*position);
+				if !self.selection().contains(&at) {
+					self.editor.move_to(at, false);
+				}
+				self.request(CodeRequest::Menu { point: *position });
+			}
 
 			InputEvent::PointerMoved { position } if self.is_dragging => {
 				self.move_to(self.position_at(*position), true);
@@ -1658,6 +1680,17 @@ mod tests {
 		assert_eq!(page.shown(), "\t|abc\nx\nabcdefgh");
 		page.key("Home");
 		assert_eq!(page.editor().cursor(), 0);
+	}
+
+	#[test]
+	fn a_right_click_moves_the_caret_and_asks_for_a_menu() {
+		let mut page = Page::new("one two");
+		page.at(5);
+		let point = page.editor().caret_point() - Vec2::new(0.0, 4.0);
+		page.at(0);
+		page.tree.dispatch_pointer_button(MouseButton::Right, ButtonState::Pressed, point);
+		assert_eq!(page.shown(), "one t|wo");
+		assert_eq!(*page.requests.borrow(), [CodeRequest::Menu { point }]);
 	}
 
 	#[test]

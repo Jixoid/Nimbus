@@ -999,6 +999,7 @@ impl UiTree {
 				self.count_press(button, pos);
 				self.focus_visible = false;
 				let hit = self.hit_test(pos);
+				let focused = self.focused_node;
 				let mut handled_target = None;
 				let mut curr = hit;
 				while let Some(id) = curr {
@@ -1021,7 +1022,8 @@ impl UiTree {
 
 				let target_opt = handled_target.or(hit);
 				let widget = target_opt.and_then(|id| self.widgets.get(id)).and_then(|w| w.as_ref());
-				if widget.is_none_or(|w| w.takes_focus_on_press()) {
+				// What the press opened, such as a menu, may have taken the focus already.
+				if self.focused_node == focused && widget.is_none_or(|w| w.takes_focus_on_press()) {
 					self.move_focus(target_opt, &mut redraw_requested, &mut layout_requested);
 				}
 				if let Some(target) = target_opt {
