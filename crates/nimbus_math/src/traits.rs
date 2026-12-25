@@ -10,7 +10,7 @@
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 
-pub const trait Number:
+pub trait Number:
 	Copy
 	+ Clone
 	+ Zero
@@ -31,23 +31,23 @@ pub const trait Number:
 {
 }
 
-const impl Number for f32 {}
-const impl Number for f64 {}
+impl Number for f32 {}
+impl Number for f64 {}
 
-const impl Number for i8 {}
-const impl Number for i16 {}
-const impl Number for i32 {}
-const impl Number for i64 {}
-const impl Number for i128 {}
+impl Number for i8 {}
+impl Number for i16 {}
+impl Number for i32 {}
+impl Number for i64 {}
+impl Number for i128 {}
 
-const impl Number for u8 {}
-const impl Number for u16 {}
-const impl Number for u32 {}
-const impl Number for u64 {}
-const impl Number for u128 {}
+impl Number for u8 {}
+impl Number for u16 {}
+impl Number for u32 {}
+impl Number for u64 {}
+impl Number for u128 {}
 
 
-pub const trait Float:
+pub trait Float:
 	Number
 	+ Copy
 	+ Clone
@@ -60,7 +60,8 @@ pub const trait Float:
 	+ Min
 	+ Max
 	+ Clamp
-	+ const Neg<Output = Self>
+	+ ConstNegOne
+	+ Neg<Output = Self>
 	+ Add<Self, Output = Self>
 	+ Sub<Self, Output = Self>
 	+ Mul<Self, Output = Self>
@@ -80,7 +81,7 @@ pub const trait Float:
 }
 
 
-const impl Float for f32 {
+impl Float for f32 {
 	const EPSILON: Self = f32::EPSILON;
 	const MIN_POSITIVE: Self = f32::MIN_POSITIVE;
 	const HALF: Self = 0.5_f32;
@@ -100,7 +101,7 @@ const impl Float for f32 {
 	}
 }
 
-const impl Float for f64 {
+impl Float for f64 {
 	const EPSILON: Self = f64::EPSILON;
 	const MIN_POSITIVE: Self = f64::MIN_POSITIVE;
 	const HALF: Self = 0.5_f64;
@@ -293,136 +294,136 @@ impl ConstOne for u128 {
 }
 
 
-pub const trait Zero {
+pub trait Zero {
 	fn zero() -> Self;
 }
 
-const impl Zero for f32 {
+impl Zero for f32 {
 	fn zero() -> Self {
 		0.0_f32
 	}
 }
-const impl Zero for f64 {
+impl Zero for f64 {
 	fn zero() -> Self {
 		0.0_f64
 	}
 }
 
-const impl Zero for i8 {
+impl Zero for i8 {
 	fn zero() -> Self {
 		0_i8
 	}
 }
-const impl Zero for i16 {
+impl Zero for i16 {
 	fn zero() -> Self {
 		0_i16
 	}
 }
-const impl Zero for i32 {
+impl Zero for i32 {
 	fn zero() -> Self {
 		0_i32
 	}
 }
-const impl Zero for i64 {
+impl Zero for i64 {
 	fn zero() -> Self {
 		0_i64
 	}
 }
-const impl Zero for i128 {
+impl Zero for i128 {
 	fn zero() -> Self {
 		0_i128
 	}
 }
 
-const impl Zero for u8 {
+impl Zero for u8 {
 	fn zero() -> Self {
 		0_u8
 	}
 }
-const impl Zero for u16 {
+impl Zero for u16 {
 	fn zero() -> Self {
 		0_u16
 	}
 }
-const impl Zero for u32 {
+impl Zero for u32 {
 	fn zero() -> Self {
 		0_u32
 	}
 }
-const impl Zero for u64 {
+impl Zero for u64 {
 	fn zero() -> Self {
 		0_u64
 	}
 }
-const impl Zero for u128 {
+impl Zero for u128 {
 	fn zero() -> Self {
 		0_u128
 	}
 }
 
 
-pub const trait One {
+pub trait One {
 	fn one() -> Self;
 }
 
-const impl One for f32 {
+impl One for f32 {
 	fn one() -> Self {
 		1.0_f32
 	}
 }
-const impl One for f64 {
+impl One for f64 {
 	fn one() -> Self {
 		1.0_f64
 	}
 }
 
-const impl One for i8 {
+impl One for i8 {
 	fn one() -> Self {
 		1_i8
 	}
 }
-const impl One for i16 {
+impl One for i16 {
 	fn one() -> Self {
 		1_i16
 	}
 }
-const impl One for i32 {
+impl One for i32 {
 	fn one() -> Self {
 		1_i32
 	}
 }
-const impl One for i64 {
+impl One for i64 {
 	fn one() -> Self {
 		1_i64
 	}
 }
-const impl One for i128 {
+impl One for i128 {
 	fn one() -> Self {
 		1_i128
 	}
 }
 
-const impl One for u8 {
+impl One for u8 {
 	fn one() -> Self {
 		1_u8
 	}
 }
-const impl One for u16 {
+impl One for u16 {
 	fn one() -> Self {
 		1_u16
 	}
 }
-const impl One for u32 {
+impl One for u32 {
 	fn one() -> Self {
 		1_u32
 	}
 }
-const impl One for u64 {
+impl One for u64 {
 	fn one() -> Self {
 		1_u64
 	}
 }
-const impl One for u128 {
+impl One for u128 {
 	fn one() -> Self {
 		1_u128
 	}
@@ -497,147 +498,147 @@ impl Sqrt for u128 {
 }
 
 
-pub const trait Min {
+pub trait Min {
 	fn min(self, min: Self) -> Self;
 }
 
-const impl Min for f32 {
+impl Min for f32 {
 	fn min(self, min: Self) -> Self {
 		if self < min { self } else { min }
 	}
 }
-const impl Min for f64 {
-	fn min(self, min: Self) -> Self {
-		if self < min { self } else { min }
-	}
-}
-
-const impl Min for i8 {
-	fn min(self, min: Self) -> Self {
-		if self < min { self } else { min }
-	}
-}
-const impl Min for i16 {
-	fn min(self, min: Self) -> Self {
-		if self < min { self } else { min }
-	}
-}
-const impl Min for i32 {
-	fn min(self, min: Self) -> Self {
-		if self < min { self } else { min }
-	}
-}
-const impl Min for i64 {
-	fn min(self, min: Self) -> Self {
-		if self < min { self } else { min }
-	}
-}
-const impl Min for i128 {
+impl Min for f64 {
 	fn min(self, min: Self) -> Self {
 		if self < min { self } else { min }
 	}
 }
 
-const impl Min for u8 {
+impl Min for i8 {
 	fn min(self, min: Self) -> Self {
 		if self < min { self } else { min }
 	}
 }
-const impl Min for u16 {
+impl Min for i16 {
 	fn min(self, min: Self) -> Self {
 		if self < min { self } else { min }
 	}
 }
-const impl Min for u32 {
+impl Min for i32 {
 	fn min(self, min: Self) -> Self {
 		if self < min { self } else { min }
 	}
 }
-const impl Min for u64 {
+impl Min for i64 {
 	fn min(self, min: Self) -> Self {
 		if self < min { self } else { min }
 	}
 }
-const impl Min for u128 {
+impl Min for i128 {
+	fn min(self, min: Self) -> Self {
+		if self < min { self } else { min }
+	}
+}
+
+impl Min for u8 {
+	fn min(self, min: Self) -> Self {
+		if self < min { self } else { min }
+	}
+}
+impl Min for u16 {
+	fn min(self, min: Self) -> Self {
+		if self < min { self } else { min }
+	}
+}
+impl Min for u32 {
+	fn min(self, min: Self) -> Self {
+		if self < min { self } else { min }
+	}
+}
+impl Min for u64 {
+	fn min(self, min: Self) -> Self {
+		if self < min { self } else { min }
+	}
+}
+impl Min for u128 {
 	fn min(self, min: Self) -> Self {
 		if self < min { self } else { min }
 	}
 }
 
 
-pub const trait Max {
+pub trait Max {
 	fn max(self, max: Self) -> Self;
 }
 
-const impl Max for f32 {
+impl Max for f32 {
 	fn max(self, max: Self) -> Self {
 		if self > max { self } else { max }
 	}
 }
-const impl Max for f64 {
-	fn max(self, max: Self) -> Self {
-		if self > max { self } else { max }
-	}
-}
-
-const impl Max for i8 {
-	fn max(self, max: Self) -> Self {
-		if self > max { self } else { max }
-	}
-}
-const impl Max for i16 {
-	fn max(self, max: Self) -> Self {
-		if self > max { self } else { max }
-	}
-}
-const impl Max for i32 {
-	fn max(self, max: Self) -> Self {
-		if self > max { self } else { max }
-	}
-}
-const impl Max for i64 {
-	fn max(self, max: Self) -> Self {
-		if self > max { self } else { max }
-	}
-}
-const impl Max for i128 {
+impl Max for f64 {
 	fn max(self, max: Self) -> Self {
 		if self > max { self } else { max }
 	}
 }
 
-const impl Max for u8 {
+impl Max for i8 {
 	fn max(self, max: Self) -> Self {
 		if self > max { self } else { max }
 	}
 }
-const impl Max for u16 {
+impl Max for i16 {
 	fn max(self, max: Self) -> Self {
 		if self > max { self } else { max }
 	}
 }
-const impl Max for u32 {
+impl Max for i32 {
 	fn max(self, max: Self) -> Self {
 		if self > max { self } else { max }
 	}
 }
-const impl Max for u64 {
+impl Max for i64 {
 	fn max(self, max: Self) -> Self {
 		if self > max { self } else { max }
 	}
 }
-const impl Max for u128 {
+impl Max for i128 {
+	fn max(self, max: Self) -> Self {
+		if self > max { self } else { max }
+	}
+}
+
+impl Max for u8 {
+	fn max(self, max: Self) -> Self {
+		if self > max { self } else { max }
+	}
+}
+impl Max for u16 {
+	fn max(self, max: Self) -> Self {
+		if self > max { self } else { max }
+	}
+}
+impl Max for u32 {
+	fn max(self, max: Self) -> Self {
+		if self > max { self } else { max }
+	}
+}
+impl Max for u64 {
+	fn max(self, max: Self) -> Self {
+		if self > max { self } else { max }
+	}
+}
+impl Max for u128 {
 	fn max(self, max: Self) -> Self {
 		if self > max { self } else { max }
 	}
 }
 
 
-pub const trait Clamp {
+pub trait Clamp {
 	fn clamp(self, min: Self, max: Self) -> Self;
 }
 
-const impl Clamp for f32 {
+impl Clamp for f32 {
 	fn clamp(self, min: Self, max: Self) -> Self {
 		if self > max {
 			max
@@ -648,63 +649,7 @@ const impl Clamp for f32 {
 		}
 	}
 }
-const impl Clamp for f64 {
-	fn clamp(self, min: Self, max: Self) -> Self {
-		if self > max {
-			max
-		} else if self < min {
-			min
-		} else {
-			self
-		}
-	}
-}
-
-const impl Clamp for i8 {
-	fn clamp(self, min: Self, max: Self) -> Self {
-		if self > max {
-			max
-		} else if self < min {
-			min
-		} else {
-			self
-		}
-	}
-}
-const impl Clamp for i16 {
-	fn clamp(self, min: Self, max: Self) -> Self {
-		if self > max {
-			max
-		} else if self < min {
-			min
-		} else {
-			self
-		}
-	}
-}
-const impl Clamp for i32 {
-	fn clamp(self, min: Self, max: Self) -> Self {
-		if self > max {
-			max
-		} else if self < min {
-			min
-		} else {
-			self
-		}
-	}
-}
-const impl Clamp for i64 {
-	fn clamp(self, min: Self, max: Self) -> Self {
-		if self > max {
-			max
-		} else if self < min {
-			min
-		} else {
-			self
-		}
-	}
-}
-const impl Clamp for i128 {
+impl Clamp for f64 {
 	fn clamp(self, min: Self, max: Self) -> Self {
 		if self > max {
 			max
@@ -716,7 +661,7 @@ const impl Clamp for i128 {
 	}
 }
 
-const impl Clamp for u8 {
+impl Clamp for i8 {
 	fn clamp(self, min: Self, max: Self) -> Self {
 		if self > max {
 			max
@@ -727,7 +672,7 @@ const impl Clamp for u8 {
 		}
 	}
 }
-const impl Clamp for u16 {
+impl Clamp for i16 {
 	fn clamp(self, min: Self, max: Self) -> Self {
 		if self > max {
 			max
@@ -738,7 +683,7 @@ const impl Clamp for u16 {
 		}
 	}
 }
-const impl Clamp for u32 {
+impl Clamp for i32 {
 	fn clamp(self, min: Self, max: Self) -> Self {
 		if self > max {
 			max
@@ -749,7 +694,7 @@ const impl Clamp for u32 {
 		}
 	}
 }
-const impl Clamp for u64 {
+impl Clamp for i64 {
 	fn clamp(self, min: Self, max: Self) -> Self {
 		if self > max {
 			max
@@ -760,7 +705,63 @@ const impl Clamp for u64 {
 		}
 	}
 }
-const impl Clamp for u128 {
+impl Clamp for i128 {
+	fn clamp(self, min: Self, max: Self) -> Self {
+		if self > max {
+			max
+		} else if self < min {
+			min
+		} else {
+			self
+		}
+	}
+}
+
+impl Clamp for u8 {
+	fn clamp(self, min: Self, max: Self) -> Self {
+		if self > max {
+			max
+		} else if self < min {
+			min
+		} else {
+			self
+		}
+	}
+}
+impl Clamp for u16 {
+	fn clamp(self, min: Self, max: Self) -> Self {
+		if self > max {
+			max
+		} else if self < min {
+			min
+		} else {
+			self
+		}
+	}
+}
+impl Clamp for u32 {
+	fn clamp(self, min: Self, max: Self) -> Self {
+		if self > max {
+			max
+		} else if self < min {
+			min
+		} else {
+			self
+		}
+	}
+}
+impl Clamp for u64 {
+	fn clamp(self, min: Self, max: Self) -> Self {
+		if self > max {
+			max
+		} else if self < min {
+			min
+		} else {
+			self
+		}
+	}
+}
+impl Clamp for u128 {
 	fn clamp(self, min: Self, max: Self) -> Self {
 		if self > max {
 			max
@@ -773,69 +774,102 @@ const impl Clamp for u128 {
 }
 
 
-pub const trait Abs {
+pub trait Abs {
 	fn abs(self) -> Self;
 }
 
-const impl Abs for f32 {
+impl Abs for f32 {
 	fn abs(self) -> Self {
 		self.abs()
 	}
 }
-const impl Abs for f64 {
-	fn abs(self) -> Self {
-		self.abs()
-	}
-}
-
-const impl Abs for i8 {
-	fn abs(self) -> Self {
-		self.abs()
-	}
-}
-const impl Abs for i16 {
-	fn abs(self) -> Self {
-		self.abs()
-	}
-}
-const impl Abs for i32 {
-	fn abs(self) -> Self {
-		self.abs()
-	}
-}
-const impl Abs for i64 {
-	fn abs(self) -> Self {
-		self.abs()
-	}
-}
-const impl Abs for i128 {
+impl Abs for f64 {
 	fn abs(self) -> Self {
 		self.abs()
 	}
 }
 
-const impl Abs for u8 {
+impl Abs for i8 {
+	fn abs(self) -> Self {
+		self.abs()
+	}
+}
+impl Abs for i16 {
+	fn abs(self) -> Self {
+		self.abs()
+	}
+}
+impl Abs for i32 {
+	fn abs(self) -> Self {
+		self.abs()
+	}
+}
+impl Abs for i64 {
+	fn abs(self) -> Self {
+		self.abs()
+	}
+}
+impl Abs for i128 {
+	fn abs(self) -> Self {
+		self.abs()
+	}
+}
+
+impl Abs for u8 {
 	fn abs(self) -> Self {
 		self
 	}
 }
-const impl Abs for u16 {
+impl Abs for u16 {
 	fn abs(self) -> Self {
 		self
 	}
 }
-const impl Abs for u32 {
+impl Abs for u32 {
 	fn abs(self) -> Self {
 		self
 	}
 }
-const impl Abs for u64 {
+impl Abs for u64 {
 	fn abs(self) -> Self {
 		self
 	}
 }
-const impl Abs for u128 {
+impl Abs for u128 {
 	fn abs(self) -> Self {
 		self
 	}
+}
+
+
+pub trait ConstNegOne {
+	const NEG_ONE: Self;
+}
+
+impl ConstNegOne for f32 {
+	const NEG_ONE: Self = -1.0;
+}
+
+impl ConstNegOne for f64 {
+	const NEG_ONE: Self = -1.0;
+}
+
+impl ConstNegOne for i8 {
+	const NEG_ONE: Self = -1;
+}
+
+impl ConstNegOne for i16 {
+	const NEG_ONE: Self = -1;
+}
+
+impl ConstNegOne for i32 {
+	const NEG_ONE: Self = -1;
+}
+
+impl ConstNegOne for i64 {
+	const NEG_ONE: Self = -1;
+}
+
+impl ConstNegOne for i128 {
+	const NEG_ONE: Self = -1;
 }
