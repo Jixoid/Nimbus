@@ -272,13 +272,14 @@ impl Application {
 			pipeline_manager: None,
 			cmd_manager: None,
 			uploader: None,
+			start_error: None,
 		};
 
 		event_loop
 			.run_app(&mut runner)
 			.map_err(|e| format!("Event loop exited with error: {e}"))?;
 
-		Ok(())
+		runner.start_error.take().map_or(Ok(()), Err)
 	}
 }
 
@@ -301,9 +302,32 @@ struct AppRunner {
 	pipeline_manager: Option<Arc<dyn PipelineManager>>,
 	allocator: Option<Arc<dyn Allocator>>,
 	device: Option<Arc<dyn Device>>,
+	/// Why the application could not open; `run` returns it.
+	start_error: Option<String>,
 }
 
 impl AppRunner {
+	fn init_device(&mut self) -> Result<(), String> {
+		let mut vk_device = VkDevice::new_with_options("Nimbus Application", 0, 1, 0, 0, true)
+			.map_err(|e| format!("Failed to initialize RHI device: {e}"))?;
+		let allocator: Arc<dyn Allocator> = Arc::new(vk_device.create_allocator());
+		let pipeline_manager: Arc<dyn PipelineManager> = Arc::new(vk_device.create_pipeline_manager());
+		let cmd_manager: Arc<dyn CommandManager> = Arc::new(
+			vk_device
+				.create_command_manager()
+				.map_err(|e| format!("Failed to create RHI command manager: {e}"))?,
+		);
+		let uploader: Arc<dyn Uploader> = Arc::new(vk_device.create_uploader(allocator.clone(), cmd_manager.clone()));
+		vk_device.init_descriptor_heap(allocator.as_ref());
+
+		self.device = Some(Arc::new(vk_device));
+		self.allocator = Some(allocator);
+		self.pipeline_manager = Some(pipeline_manager);
+		self.cmd_manager = Some(cmd_manager);
+		self.uploader = Some(uploader);
+		Ok(())
+	}
+
 	fn init_pending_windows(&mut self, event_loop: &ActiveEventLoop) {
 		let (Some(device), Some(allocator), Some(pipeline_manager), Some(cmd_manager)) = (
 			self.device.as_ref(),
@@ -333,6 +357,9 @@ impl AppRunner {
 					Err(e) => {
 						nimbus_error!("Failed to create window \"{}\": {}", window.title, e);
 						window.should_close = true;
+						if self.winit_map.is_empty() {
+							self.start_error = Some(format!("Failed to create window \"{}\": {e}", window.title));
+						}
 					}
 				}
 			}
@@ -414,21 +441,11 @@ impl ApplicationHandler for AppRunner {
 	fn resumed(&mut self, event_loop: &ActiveEventLoop) {
 		if self.device.is_none() {
 			nimbus_log!("Initializing Application shared RHI Device");
-
-			let mut vk_device = VkDevice::new_with_options("Nimbus Application", 0, 1, 0, 0, true).expect("Failed to initialize RHI device");
-			let allocator: Arc<dyn Allocator> = Arc::new(vk_device.create_allocator());
-			let pipeline_manager: Arc<dyn PipelineManager> = Arc::new(vk_device.create_pipeline_manager());
-			let cmd_manager: Arc<dyn CommandManager> =
-				Arc::new(vk_device.create_command_manager().expect("Failed to create RHI command manager"));
-			let uploader: Arc<dyn Uploader> = Arc::new(vk_device.create_uploader(allocator.clone(), cmd_manager.clone()));
-			vk_device.init_descriptor_heap(allocator.as_ref());
-			let device: Arc<dyn Device> = Arc::new(vk_device);
-
-			self.device = Some(device);
-			self.allocator = Some(allocator);
-			self.pipeline_manager = Some(pipeline_manager);
-			self.cmd_manager = Some(cmd_manager);
-			self.uploader = Some(uploader);
+			if let Err(e) = self.init_device() {
+				self.start_error = Some(e);
+				event_loop.exit();
+				return;
+			}
 		}
 
 		self.is_resumed = true;
@@ -601,6 +618,7 @@ mod tests {
 			pipeline_manager: None,
 			allocator: None,
 			device: None,
+			start_error: None,
 		}
 	}
 
