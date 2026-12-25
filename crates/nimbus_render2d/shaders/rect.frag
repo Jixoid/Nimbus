@@ -7,7 +7,9 @@
 // Copyright Kadir Aydın
 
 #version 450
-#extension GL_EXT_nonuniform_qualifier : enable
+#ifdef TEXTURE_ARRAY
+#extension GL_EXT_nonuniform_qualifier : require
+#endif
 
 layout(location = 0) in vec2 v_local_pos;
 layout(location = 1) in vec2 v_rect_half_size;
@@ -23,7 +25,13 @@ layout(location = 10) flat in uint v_texture_id;
 
 layout(location = 0) out vec4 out_color;
 
+#ifdef TEXTURE_ARRAY
 layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+#define TEXTURE(id) u_textures[nonuniformEXT(id)]
+#else
+layout(set = 0, binding = 0) uniform sampler2D u_texture;
+#define TEXTURE(id) u_texture
+#endif
 
 float hash(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -63,7 +71,7 @@ void main() {
     if (v_texture_id != 0xFFFFFFFFu) {
         vec2 rect_size = max(v_rect_half_size * 2.0, vec2(1.0));
         vec2 tex_uv = clamp((v_local_pos / rect_size) + vec2(0.5), vec2(0.0), vec2(1.0));
-        base_fill *= texture(u_textures[nonuniformEXT(v_texture_id)], tex_uv);
+        base_fill *= texture(TEXTURE(v_texture_id), tex_uv);
     }
 
     // Border handling

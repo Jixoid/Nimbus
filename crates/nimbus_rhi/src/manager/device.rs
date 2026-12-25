@@ -99,6 +99,9 @@ pub trait Device: AsAny + Send + Sync {
 	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>>;
 	fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<Box<dyn Swapchain>>;
 
+	/// Whether shaders see all textures as one array. Without it they see one at a time, and the array holds only that one.
+	fn texture_array(&self) -> bool;
+
 	fn create_texture_slot(&self, view: &dyn View2, sampler: &dyn Sampler2) -> RhiResult<Box<dyn TextureSlot>>;
 
 	/// Takes an id that is never given back; see [`create_texture_slot`](Self::create_texture_slot) for one that is.

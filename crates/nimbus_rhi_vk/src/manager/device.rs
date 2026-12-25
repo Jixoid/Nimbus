@@ -29,14 +29,166 @@ use crate::render_pass_cache::RenderPassCache;
 use crate::render_target::VkRenderTarget;
 
 
-pub struct VkBindlessHeap {
-	pub layout: vk::DescriptorSetLayout,
-	pub pool: vk::DescriptorPool,
-	pub set: vk::DescriptorSet,
-	pub slots: Mutex<SlotPool>,
+const MAX_TEXTURES: u32 = 4096;
+const SETS_PER_POOL: u32 = 128;
+
+/// The descriptors of all textures. Devices with descriptor indexing keep them in one array, others in a set for each texture.
+pub struct TextureHeap {
+	layout: vk::DescriptorSetLayout,
+	slots: Mutex<SlotPool>,
+	sets: TextureSets,
 }
 
-/// Gives out the indices of the bindless texture array.
+enum TextureSets {
+	Array { pool: vk::DescriptorPool, set: vk::DescriptorSet },
+	Single(Mutex<SingleSets>),
+}
+
+/// `sets` goes by texture id. A set stays when its id is given back, for the next texture that gets the id.
+#[derive(Default)]
+struct SingleSets {
+	pools: Vec<vk::DescriptorPool>,
+	sets: Vec<vk::DescriptorSet>,
+}
+
+impl TextureHeap {
+	fn new(device: &ash::Device, array: bool) -> Result<Self, vk::Result> {
+		let bindings = [vk::DescriptorSetLayoutBinding::default()
+			.binding(0)
+			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+			.descriptor_count(if array { MAX_TEXTURES } else { 1 })
+			.stage_flags(vk::ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::COMPUTE)];
+		let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND];
+		let mut binding_flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
+		let mut layout_info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
+		if array {
+			layout_info = layout_info
+				.flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
+				.push_next(&mut binding_flags_info);
+		}
+		let layout = unsafe { device.create_descriptor_set_layout(&layout_info, None)? };
+
+		let sets = if array {
+			let made = Self::create_pool(device, vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND, 1, MAX_TEXTURES)
+				.and_then(|pool| match Self::allocate(device, pool, &[layout]) {
+					Ok(sets) => Ok((pool, sets[0])),
+					Err(e) => {
+						unsafe { device.destroy_descriptor_pool(pool, None) };
+						Err(e)
+					}
+				});
+			match made {
+				Ok((pool, set)) => TextureSets::Array { pool, set },
+				Err(e) => {
+					unsafe { device.destroy_descriptor_set_layout(layout, None) };
+					return Err(e);
+				}
+			}
+		} else {
+			TextureSets::Single(Mutex::default())
+		};
+		Ok(Self {
+			layout,
+			slots: Mutex::new(SlotPool::new(MAX_TEXTURES)),
+			sets,
+		})
+	}
+
+	fn create_pool(
+		device: &ash::Device,
+		flags: vk::DescriptorPoolCreateFlags,
+		sets: u32,
+		textures: u32,
+	) -> Result<vk::DescriptorPool, vk::Result> {
+		let sizes = [vk::DescriptorPoolSize::default()
+			.ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+			.descriptor_count(textures)];
+		let info = vk::DescriptorPoolCreateInfo::default().flags(flags).max_sets(sets).pool_sizes(&sizes);
+		unsafe { device.create_descriptor_pool(&info, None) }
+	}
+
+	fn allocate(
+		device: &ash::Device,
+		pool: vk::DescriptorPool,
+		layouts: &[vk::DescriptorSetLayout],
+	) -> Result<Vec<vk::DescriptorSet>, vk::Result> {
+		let info = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(layouts);
+		unsafe { device.allocate_descriptor_sets(&info) }
+	}
+
+	pub fn is_array(&self) -> bool {
+		matches!(self.sets, TextureSets::Array { .. })
+	}
+
+	pub fn layout(&self) -> vk::DescriptorSetLayout {
+		self.layout
+	}
+
+	pub fn array_set(&self) -> Option<vk::DescriptorSet> {
+		match &self.sets {
+			TextureSets::Array { set, .. } => Some(*set),
+			TextureSets::Single(_) => None,
+		}
+	}
+
+	/// The set that holds only this texture; None on devices with the array.
+	pub fn single_set(&self, id: u32) -> Option<vk::DescriptorSet> {
+		match &self.sets {
+			TextureSets::Array { .. } => None,
+			TextureSets::Single(single) => single.lock().unwrap().sets.get(id as usize).copied(),
+		}
+	}
+
+	fn acquire(&self, device: &ash::Device) -> RhiResult<u32> {
+		let id = self.slots.lock().unwrap().acquire();
+		let id = id.ok_or_else(|| RhiError::ResourceCreation("All texture slots are in use".into()))?;
+		if let TextureSets::Single(single) = &self.sets {
+			let mut single = single.lock().unwrap();
+			if id as usize >= single.sets.len() {
+				let made = Self::create_pool(device, vk::DescriptorPoolCreateFlags::empty(), SETS_PER_POOL, SETS_PER_POOL).and_then(|pool| {
+					single.pools.push(pool);
+					Self::allocate(device, pool, &[self.layout; SETS_PER_POOL as usize])
+				});
+				match made {
+					Ok(sets) => single.sets.extend(sets),
+					Err(e) => {
+						self.slots.lock().unwrap().release(id);
+						return Err(RhiError::ResourceCreation(format!("Failed to allocate texture descriptors: {e}")));
+					}
+				}
+			}
+		}
+		Ok(id)
+	}
+
+	fn release(&self, id: u32) {
+		self.slots.lock().unwrap().release(id);
+	}
+
+	/// Where the descriptor of a texture is: the set and the index in it.
+	fn place(&self, id: u32) -> Option<(vk::DescriptorSet, u32)> {
+		match &self.sets {
+			TextureSets::Array { set, .. } => Some((*set, id)),
+			TextureSets::Single(_) => self.single_set(id).map(|set| (set, 0)),
+		}
+	}
+
+	fn destroy(&self, device: &ash::Device) {
+		unsafe {
+			match &self.sets {
+				TextureSets::Array { pool, .. } => device.destroy_descriptor_pool(*pool, None),
+				TextureSets::Single(single) => {
+					for pool in single.lock().unwrap().pools.drain(..) {
+						device.destroy_descriptor_pool(pool, None);
+					}
+				}
+			}
+			device.destroy_descriptor_set_layout(self.layout, None);
+		}
+	}
+}
+
+/// Gives out the ids of textures.
 #[derive(Debug)]
 pub struct SlotPool {
 	next: u32,
@@ -88,9 +240,8 @@ impl TextureSlot for VkTextureSlot {
 impl Drop for VkTextureSlot {
 	fn drop(&mut self) {
 		self.device.wait_idle();
-		if let Some(heap) = &self.device.inner.bindless_heap {
-			heap.slots.lock().unwrap().release(self.id);
-		}
+		self.device.inner.compat.textures.release(self.id);
+
 	}
 }
 
@@ -121,6 +272,7 @@ pub struct DeviceCompat {
 	pub dynamic_rendering_khr: Option<ash::khr::dynamic_rendering::Device>,
 	pub synchronization2_khr: Option<ash::khr::synchronization2::Device>,
 	pub render_pass_cache: RenderPassCache,
+	pub textures: TextureHeap,
 }
 
 pub struct DeviceInner {
@@ -138,7 +290,6 @@ pub struct DeviceInner {
 	graphic_q: QueueGroup,
 	compute_q: QueueGroup,
 	transfer_q: QueueGroup,
-	bindless_heap: Option<VkBindlessHeap>,
 	compat: Arc<DeviceCompat>,
 }
 
@@ -165,14 +316,6 @@ impl DeviceInner {
 	pub fn compat(&self) -> &Arc<DeviceCompat> {
 		&self.compat
 	}
-
-	pub fn bindless_layout(&self) -> Option<vk::DescriptorSetLayout> {
-		self.bindless_heap.as_ref().map(|h| h.layout)
-	}
-
-	pub fn bindless_set(&self) -> Option<vk::DescriptorSet> {
-		self.bindless_heap.as_ref().map(|h| h.set)
-	}
 }
 
 impl Drop for DeviceInner {
@@ -181,10 +324,7 @@ impl Drop for DeviceInner {
 			if let Some(device) = &self.device {
 				let _ = device.device_wait_idle();
 				self.compat.render_pass_cache.destroy_all(device);
-				if let Some(heap) = &self.bindless_heap {
-					device.destroy_descriptor_pool(heap.pool, None);
-					device.destroy_descriptor_set_layout(heap.layout, None);
-				}
+				self.compat.textures.destroy(device);
 			}
 			drop(self.allocator.take());
 			if let Some(device) = self.device.take() {
@@ -489,7 +629,7 @@ impl VkDevice {
 			max_image_dimension_2d: props.limits.max_image_dimension2_d,
 		};
 
-		let missing: Vec<&str> = [
+		let texture_array = [
 			("runtimeDescriptorArray", has_indexing.runtime_descriptor_array),
 			("shaderSampledImageArrayNonUniformIndexing", has_indexing.shader_sampled_image_array_non_uniform_indexing),
 			("descriptorBindingPartiallyBound", has_indexing.descriptor_binding_partially_bound),
@@ -499,19 +639,23 @@ impl VkDevice {
 			),
 		]
 		.into_iter()
-		.filter_map(|(name, supported)| (!has(name, supported)).then_some(name))
-		.collect();
-		if !missing.is_empty() {
-			return Err(RhiError::Unsupported(format!(
-				"{} (Vulkan {}.{}) does not have the Vulkan features that Nimbus needs: {}",
-				unsafe { std::ffi::CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy(),
-				vk::api_version_major(device_api_version),
-				vk::api_version_minor(device_api_version),
-				missing.join(", ")
-			)));
-		}
+		.all(|(name, supported)| has(name, supported))
+			&& {
+				let mut limits = vk::PhysicalDeviceDescriptorIndexingProperties::default();
+				let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut limits);
+				unsafe { instance.get_physical_device_properties2(physical_device, &mut props) };
+				[
+					limits.max_per_stage_descriptor_update_after_bind_samplers,
+					limits.max_per_stage_descriptor_update_after_bind_sampled_images,
+					limits.max_per_stage_update_after_bind_resources,
+					limits.max_descriptor_set_update_after_bind_samplers,
+					limits.max_descriptor_set_update_after_bind_sampled_images,
+				]
+				.into_iter()
+				.all(|limit| limit >= MAX_TEXTURES)
+			};
 
-		if !is_1_2 {
+		if texture_array && !is_1_2 {
 			enabled_dev_extensions.push(ash::ext::descriptor_indexing::NAME.as_ptr());
 		}
 		if caps.has_dynamic_rendering_khr {
@@ -540,8 +684,10 @@ impl VkDevice {
 		let mut device_create_info = vk::DeviceCreateInfo::default()
 			.queue_create_infos(&queue_create_infos)
 			.enabled_extension_names(&enabled_dev_extensions)
-			.enabled_features(&features)
-			.push_next(&mut use_indexing);
+			.enabled_features(&features);
+		if texture_array {
+			device_create_info = device_create_info.push_next(&mut use_indexing);
+		}
 		if dynamic_rendering {
 			device_create_info = device_create_info.push_next(&mut use_dynamic_rendering);
 		}
@@ -567,11 +713,15 @@ impl VkDevice {
 		} else {
 			None
 		};
+		let textures = TextureHeap::new(&device, texture_array)
+			.map_err(|e| RhiError::InitializationFailed(format!("Failed to create the texture descriptors: {e}")))?;
+
 		let compat = Arc::new(DeviceCompat {
 			caps,
 			dynamic_rendering_khr,
 			synchronization2_khr,
 			render_pass_cache: RenderPassCache::new(),
+			textures,
 		});
 
 		const MB: u64 = 1024 * 1024;
@@ -602,67 +752,10 @@ impl VkDevice {
 		let vk_major = vk::api_version_major(caps.api_version);
 		let vk_minor = vk::api_version_minor(caps.api_version);
 		nimbus_log!(
-			"Device initialized: {dev_name} ({pdt}, Vulkan {vk_major}.{vk_minor}, dynamic_rendering={}, sync2={})",
+			"Device initialized: {dev_name} ({pdt}, Vulkan {vk_major}.{vk_minor}, dynamic_rendering={}, sync2={}, texture_array={texture_array})",
 			caps.use_dynamic_rendering(),
 			caps.use_synchronization2()
 		);
-
-		const MAX_BINDLESS_TEXTURES: u32 = 4096;
-
-		let binding = vk::DescriptorSetLayoutBinding::default()
-			.binding(0)
-			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-			.descriptor_count(MAX_BINDLESS_TEXTURES)
-			.stage_flags(vk::ShaderStageFlags::ALL);
-
-		let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND];
-
-		let mut binding_flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
-
-		let bindings = [binding];
-		let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
-			.flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
-			.bindings(&bindings)
-			.push_next(&mut binding_flags_info);
-
-		let bindless_layout = unsafe {
-			device
-				.create_descriptor_set_layout(&layout_info, None)
-				.map_err(|e| RhiError::InitializationFailed(format!("Failed to create bindless set layout: {e}")))?
-		};
-
-		let pool_size = [vk::DescriptorPoolSize::default()
-			.ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-			.descriptor_count(MAX_BINDLESS_TEXTURES)];
-
-		let pool_info = vk::DescriptorPoolCreateInfo::default()
-			.flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND)
-			.max_sets(1)
-			.pool_sizes(&pool_size);
-
-		let bindless_pool = unsafe {
-			device
-				.create_descriptor_pool(&pool_info, None)
-				.map_err(|e| RhiError::InitializationFailed(format!("Failed to create bindless pool: {e}")))?
-		};
-
-		let set_layouts = [bindless_layout];
-		let alloc_info = vk::DescriptorSetAllocateInfo::default()
-			.descriptor_pool(bindless_pool)
-			.set_layouts(&set_layouts);
-
-		let bindless_sets = unsafe {
-			device
-				.allocate_descriptor_sets(&alloc_info)
-				.map_err(|e| RhiError::InitializationFailed(format!("Failed to allocate bindless descriptor set: {e}")))?
-		};
-
-		let bindless_heap = VkBindlessHeap {
-			layout: bindless_layout,
-			pool: bindless_pool,
-			set: bindless_sets[0],
-			slots: Mutex::new(SlotPool::new(MAX_BINDLESS_TEXTURES)),
-		};
 
 		let main_q = Queue::new(queue_family);
 		let mut graphic_q = QueueGroup::new();
@@ -685,7 +778,6 @@ impl VkDevice {
 			surface_loader: Some(surface_loader),
 			debug_utils_loader,
 			debug_messenger,
-			bindless_heap: Some(bindless_heap),
 			compat,
 		};
 
@@ -698,14 +790,6 @@ impl VkDevice {
 
 	pub fn compat(&self) -> &Arc<DeviceCompat> {
 		&self.inner.compat
-	}
-
-	pub fn bindless_layout(&self) -> Option<vk::DescriptorSetLayout> {
-		self.inner.bindless_layout()
-	}
-
-	pub fn bindless_set(&self) -> Option<vk::DescriptorSet> {
-		self.inner.bindless_set()
 	}
 
 	pub fn device(&self) -> &ash::Device {
@@ -748,8 +832,6 @@ impl VkDevice {
 		VkPipelineManager::new(
 			self.inner.device(),
 			self.inner.compat.clone(),
-			self.inner.bindless_layout(),
-			self.inner.bindless_set(),
 		)
 	}
 
@@ -796,26 +878,22 @@ impl VkDevice {
 	}
 
 	pub fn write_raw_texture_descriptor(&self, view: vk::ImageView, sampler: vk::Sampler) -> RhiResult<u32> {
-		let Some(heap) = &self.inner.bindless_heap else {
-			return Ok(0);
-		};
-		let id = heap.slots.lock().unwrap().acquire();
-		let id = id.ok_or_else(|| RhiError::ResourceCreation("All bindless texture slots are in use".into()))?;
+		let id = self.inner.compat.textures.acquire(self.inner.device())?;
 		self.update_raw_texture_descriptor(id, view, sampler);
 		Ok(id)
 	}
 
 	pub fn update_raw_texture_descriptor(&self, id: u32, view: vk::ImageView, sampler: vk::Sampler) {
-		if let Some(heap) = &self.inner.bindless_heap {
+		if let Some((set, index)) = self.inner.compat.textures.place(id) {
 			let image_info = [vk::DescriptorImageInfo::default()
 				.sampler(sampler)
 				.image_view(view)
 				.image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
 
 			let write = [vk::WriteDescriptorSet::default()
-				.dst_set(heap.set)
+				.dst_set(set)
 				.dst_binding(0)
-				.dst_array_element(id)
+				.dst_array_element(index)
 				.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
 				.image_info(&image_info)];
 
@@ -882,6 +960,10 @@ impl Device for VkDevice {
 			.downcast_ref::<VkSampler2>()
 			.expect("Invalid Sampler2 backend type");
 		VkDevice::write_texture_descriptor(self, vk_view, vk_sampler).expect("RHI: failed to write texture descriptor")
+	}
+
+	fn texture_array(&self) -> bool {
+		self.inner.compat.textures.is_array()
 	}
 
 	fn create_texture_slot(&self, view: &dyn View2, sampler: &dyn Sampler2) -> RhiResult<Box<dyn TextureSlot>> {

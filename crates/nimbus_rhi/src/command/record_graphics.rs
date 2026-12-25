@@ -32,6 +32,10 @@ pub trait RecordGraphics {
 		sampler_size: u64,
 	);
 
+	/// Makes a texture the one that shaders sample where the device has no [`texture_array`](crate::Device::texture_array).
+	/// Call it after `bind_pipeline`; it does nothing on other devices.
+	fn bind_texture(&mut self, id: u32);
+
 	// Push Constant
 	fn push_constant_bytes(&mut self, stage: ShaderStage, offset: u32, bytes: &[u8]);
 

@@ -18,6 +18,7 @@ use nimbus_rhi::{
 
 pub static RECT_VERT_SPV: &[u8] = include_bytes!("../../shaders/rect.vert.spv");
 pub static RECT_FRAG_SPV: &[u8] = include_bytes!("../../shaders/rect.frag.spv");
+pub static RECT_ARRAY_FRAG_SPV: &[u8] = include_bytes!("../../shaders/rect_array.frag.spv");
 
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
@@ -111,11 +112,11 @@ pub struct RectPipeline {
 }
 
 impl RectPipeline {
-	pub fn new(pipeline_manager: &dyn PipelineManager, color_format: Format) -> Self {
+	pub fn new(pipeline_manager: &dyn PipelineManager, color_format: Format, texture_array: bool) -> Self {
 		let vert_shader = ShaderBuilder::new(ShaderStage::Vertex, RECT_VERT_SPV, "main")
 			.build(pipeline_manager)
 			.expect("Failed to create rect vertex shader");
-		let frag_shader = ShaderBuilder::new(ShaderStage::Pixel, RECT_FRAG_SPV, "main")
+		let frag_shader = ShaderBuilder::new(ShaderStage::Pixel, if texture_array { RECT_ARRAY_FRAG_SPV } else { RECT_FRAG_SPV }, "main")
 			.build(pipeline_manager)
 			.expect("Failed to create rect fragment shader");
 

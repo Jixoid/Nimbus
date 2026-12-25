@@ -24,7 +24,8 @@ const FRAME_BUFFER_SLOTS: usize = 3;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum DrawBatch {
-	Rects { start: u32, count: u32, clip: Option<Rect<f32>> },
+	/// `texture` is only set where the device has no texture array.
+	Rects { start: u32, count: u32, clip: Option<Rect<f32>>, texture: Option<u32> },
 	Text { start: u32, count: u32, clip: Option<Rect<f32>> },
 	Curves { start: u32, count: u32, clip: Option<Rect<f32>> },
 }
@@ -61,12 +62,14 @@ pub struct Canvas2D {
 	curve_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
 	frame_slot: usize,
 	scale_factor: f32,
+	texture_array: bool,
 }
 
 impl Canvas2D {
 	pub fn new(device: &dyn Device, allocator: &dyn Allocator, pipeline_manager: &dyn PipelineManager, color_format: Format) -> Self {
-		let rect_pipeline = RectPipeline::new(pipeline_manager, color_format);
-		let text_pipeline = TextPipeline::new(pipeline_manager, color_format);
+		let texture_array = device.texture_array();
+		let rect_pipeline = RectPipeline::new(pipeline_manager, color_format, texture_array);
+		let text_pipeline = TextPipeline::new(pipeline_manager, color_format, texture_array);
 		let curve_pipeline = CurvePipeline::new(pipeline_manager, color_format);
 		let atlas = GlyphAtlas::new(device, allocator);
 
@@ -86,6 +89,7 @@ impl Canvas2D {
 			curve_buffers: std::array::from_fn(|_| None),
 			frame_slot: 0,
 			scale_factor: 1.0,
+			texture_array,
 		}
 	}
 
@@ -274,6 +278,7 @@ impl Canvas2D {
 
 		let mut current_scissor: Option<Rect2D> = None;
 		let mut active_pipeline: Option<ActivePipeline> = None;
+		let mut rect_texture = None;
 
 		for batch in &self.batches {
 			let desired_scissor = match batch.clip() {
@@ -295,7 +300,7 @@ impl Canvas2D {
 			}
 
 			match batch {
-				DrawBatch::Rects { start, count, .. } => {
+				DrawBatch::Rects { start, count, texture, .. } => {
 					if let Some(buf) = &self.rect_buffers[slot] {
 						if active_pipeline != Some(ActivePipeline::Rect) {
 							rec.bind_pipeline(self.rect_pipeline.pipeline());
@@ -305,6 +310,13 @@ impl Canvas2D {
 							};
 							rec.push_constant(ShaderStage::Vertex, 0, &pc);
 							active_pipeline = Some(ActivePipeline::Rect);
+							rect_texture = None;
+						}
+						// The shader needs one, even for rects that do not use it.
+						let wanted = texture.or(rect_texture).unwrap_or(self.atlas.texture_id());
+						if rect_texture != Some(wanted) {
+							rec.bind_texture(wanted);
+							rect_texture = Some(wanted);
 						}
 						rec.draw(6, *count, 0, *start);
 					}
@@ -320,6 +332,7 @@ impl Canvas2D {
 								_pad: 0,
 							};
 							rec.push_constant(ShaderStage::Vertex | ShaderStage::Pixel, 0, &pc);
+							rec.bind_texture(self.atlas.texture_id());
 							active_pipeline = Some(ActivePipeline::Text);
 						}
 						rec.draw(6, *count, 0, *start);
@@ -364,11 +377,18 @@ impl DrawShape for RectShape {
 		let idx = canvas.rect_instances.len() as u32;
 		canvas.rect_instances.push(shape.inst);
 
+		let id = shape.inst.texture_id;
+		let texture = (!canvas.texture_array && id != u32::MAX).then_some(id);
 		if let Some(DrawBatch::Rects {
-			count, clip: batch_clip, ..
+			count,
+			clip: batch_clip,
+			texture: batch_texture,
+			..
 		}) = canvas.batches.last_mut()
 			&& *batch_clip == clip
+			&& (texture.is_none() || batch_texture.is_none() || *batch_texture == texture)
 		{
+			*batch_texture = batch_texture.or(texture);
 			*count += 1;
 			return;
 		}
@@ -377,6 +397,7 @@ impl DrawShape for RectShape {
 			start: idx,
 			count: 1,
 			clip,
+			texture,
 		});
 	}
 }

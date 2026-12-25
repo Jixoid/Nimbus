@@ -22,14 +22,23 @@ const STEPS: &[(&str, &[&str])] = &[
 		&["clippy", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"],
 	),
 	("Tests", &["test", "--workspace"]),
+	(OLD_PHONE, &["test", "-p", "nimbus_render2d"]),
 ];
+
+const OLD_PHONE: &str = "Drawing with the Vulkan features of an old phone";
+const MISSING_ON_OLD_PHONES: &str = "dynamicRendering,synchronization2,runtimeDescriptorArray";
 
 fn main() -> ExitCode {
 	let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
 	for (i, (label, args)) in STEPS.iter().enumerate() {
 		println!("\n[{}/{}] {label}", i + 1, STEPS.len());
 		let start = Instant::now();
-		match Command::new(&cargo).args(*args).status() {
+		let mut command = Command::new(&cargo);
+		command.args(*args);
+		if *label == OLD_PHONE {
+			command.env("NIMBUS_TEST_VK_MISSING", MISSING_ON_OLD_PHONES);
+		}
+		match command.status() {
 			Ok(status) if status.success() => println!("OK {label} ({:.2}s)", start.elapsed().as_secs_f64()),
 			Ok(status) => {
 				eprintln!("FAILED {label} ({status}): cargo {}", args.join(" "));

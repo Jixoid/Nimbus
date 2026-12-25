@@ -20,6 +20,7 @@ use crate::Font;
 
 pub static TEXT_VERT_SPV: &[u8] = include_bytes!("../../shaders/text.vert.spv");
 pub static TEXT_FRAG_SPV: &[u8] = include_bytes!("../../shaders/text.frag.spv");
+pub static TEXT_ARRAY_FRAG_SPV: &[u8] = include_bytes!("../../shaders/text_array.frag.spv");
 
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
@@ -69,11 +70,11 @@ pub struct TextPipeline {
 }
 
 impl TextPipeline {
-	pub fn new(pipeline_manager: &dyn PipelineManager, color_format: Format) -> Self {
+	pub fn new(pipeline_manager: &dyn PipelineManager, color_format: Format, texture_array: bool) -> Self {
 		let vert_shader = ShaderBuilder::new(ShaderStage::Vertex, TEXT_VERT_SPV, "main")
 			.build(pipeline_manager)
 			.expect("Failed to create text vertex shader");
-		let frag_shader = ShaderBuilder::new(ShaderStage::Pixel, TEXT_FRAG_SPV, "main")
+		let frag_shader = ShaderBuilder::new(ShaderStage::Pixel, if texture_array { TEXT_ARRAY_FRAG_SPV } else { TEXT_FRAG_SPV }, "main")
 			.build(pipeline_manager)
 			.expect("Failed to create text fragment shader");
 

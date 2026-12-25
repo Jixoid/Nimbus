@@ -23,8 +23,6 @@ use crate::pipeline::{VkPipelineCompute, VkPipelineGraphics, VkPipelineLayout, V
 pub struct VkPipelineManager {
 	device: ash::Device,
 	compat: Arc<DeviceCompat>,
-	bindless_layout: Option<vk::DescriptorSetLayout>,
-	bindless_set: Option<vk::DescriptorSet>,
 }
 
 unsafe impl Send for VkPipelineManager {}
@@ -34,14 +32,10 @@ impl VkPipelineManager {
 	pub fn new(
 		device: &ash::Device,
 		compat: Arc<DeviceCompat>,
-		bindless_layout: Option<vk::DescriptorSetLayout>,
-		bindless_set: Option<vk::DescriptorSet>,
 	) -> Self {
 		Self {
 			device: device.clone(),
 			compat,
-			bindless_layout,
-			bindless_set,
 		}
 	}
 }
@@ -76,17 +70,17 @@ impl PipelineManager for VkPipelineManager {
 	}
 
 	fn create_pipeline_layout(&self, desc: PipelineLayoutBuilder) -> RhiResult<Arc<dyn PipelineLayout>> {
-		let layout = VkPipelineLayout::create(&self.device, self.bindless_layout, &desc.push)?;
+		let layout = VkPipelineLayout::create(&self.device, Some(self.compat.textures.layout()), &desc.push)?;
 		Ok(Arc::new(layout))
 	}
 
 	fn create_pipeline_graphics(&self, desc: PipelineGraphicsBuilder) -> RhiResult<Arc<dyn PipelineGraphics>> {
-		let pipeline = VkPipelineGraphics::create(&self.device, &self.compat, self.bindless_set, desc)?;
+		let pipeline = VkPipelineGraphics::create(&self.device, &self.compat, self.compat.textures.array_set(), desc)?;
 		Ok(Arc::new(pipeline))
 	}
 
 	fn create_pipeline_compute(&self, desc: PipelineComputeBuilder) -> RhiResult<Arc<dyn PipelineCompute>> {
-		let pipeline = VkPipelineCompute::create(&self.device, self.bindless_set, desc)?;
+		let pipeline = VkPipelineCompute::create(&self.device, self.compat.textures.array_set(), desc)?;
 		Ok(Arc::new(pipeline))
 	}
 }
