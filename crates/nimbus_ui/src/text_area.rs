@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, TextSelection, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
@@ -133,6 +133,12 @@ impl TextArea {
 	fn x_of(&self, position: usize) -> f32 {
 		let start = self.lines()[self.line_of(position)].start;
 		text_width(&self.text()[start..position], self.style().font())
+	}
+
+	fn caret_rect(&self, position: usize) -> Rect<f32> {
+		let (area, height) = (Self::text_rect(self.last_bounds.get()), self.line_height());
+		let x = area.x() + self.x_of(position).min(area.width() - CARET_WIDTH);
+		Rect::new(x, area.y() + self.line_of(position) as f32 * height - self.scroll.offset, CARET_WIDTH, height)
 	}
 
 	fn position_in_line(&self, line: usize, x: f32) -> usize {
@@ -295,9 +301,7 @@ impl Widget for TextArea {
 		}
 		if ctx.focused && self.editor.caret_visible(ctx) {
 			let caret = self.editor.cursor();
-			let y = area.y() + self.line_of(caret) as f32 * height - self.scroll.offset;
-			let x = area.x() + self.x_of(caret).min(area.width() - CARET_WIDTH);
-			canvas.draw(RectShape::new(Rect::new(x, y, CARET_WIDTH, height), monet[MonetRole::Primary]));
+			canvas.draw(RectShape::new(self.caret_rect(caret), monet[MonetRole::Primary]));
 		}
 		canvas.pop_clip();
 
@@ -311,6 +315,17 @@ impl Widget for TextArea {
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		self.last_bounds.set(ctx.bounds());
 		if !self.is_dragging && self.scroll.handle_event(ctx, event, self.last_bounds.get(), true) == EventResponse::Handled {
+			return EventResponse::Handled;
+		}
+		let touched = self.editor.touch_point(ctx, event).map(|at| self.position_at(at));
+		if self.editor.handle_touch(ctx, event, touched, true) {
+			self.is_dragging = false;
+			self.column = None;
+			if !matches!(event, InputEvent::PointerButton { state: ButtonState::Pressed, .. }) {
+				self.show_caret();
+				ctx.request_layout();
+			}
+			ctx.request_redraw();
 			return EventResponse::Handled;
 		}
 		match event {
@@ -389,6 +404,11 @@ impl Widget for TextArea {
 
 	fn takes_handwriting(&self) -> bool {
 		true
+	}
+
+	fn text_selection(&self) -> Option<TextSelection> {
+		let area = Self::text_rect(self.last_bounds.get());
+		Some(self.editor.text_selection(area, false, |position| self.caret_rect(position)))
 	}
 
 	fn ime_state(&self) -> Option<ImeState> {

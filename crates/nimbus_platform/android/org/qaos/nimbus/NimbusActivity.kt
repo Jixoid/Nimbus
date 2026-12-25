@@ -10,6 +10,8 @@ package org.qaos.nimbus
 
 import android.app.AlertDialog
 import android.app.NativeActivity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -26,7 +28,11 @@ import android.text.Editable
 import android.text.InputType
 import android.text.Selection
 import android.text.TextUtils
+import android.view.ActionMode
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -85,6 +91,7 @@ class NimbusActivity: NativeActivity() {
     external fun nativeOnImeKey(keyName: String)
     external fun nativeOnImeSetSelection(start: Int, end: Int)
     external fun nativeOnImeGesture(kind: Int, area: FloatArray, byWord: Boolean, text: String)
+    external fun nativeOnTextPanel(action: Int)
     external fun nativeOnInsets(left: Int, top: Int, right: Int, bottom: Int, keyboard: Int)
 
     // System Bars
@@ -461,6 +468,85 @@ class NimbusActivity: NativeActivity() {
                 imm?.hideSoftInputFromWindow(view.windowToken, 0)
                 imeView?.clearFocus()
             }
+        }
+    }
+
+    // Clipboard and Text Panel
+
+    private fun clipboard() = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+
+    fun clipboardText(): String? {
+        val clip = clipboard()?.primaryClip ?: return null
+        return if (clip.itemCount > 0) clip.getItemAt(0).coerceToText(this)?.toString() else null
+    }
+
+    fun setClipboardText(text: String) {
+        clipboard()?.setPrimaryClip(ClipData.newPlainText(null, text))
+    }
+
+    fun vibrateForHold() {
+        runOnUiThread { window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+    }
+
+    private var textPanel: ActionMode? = null
+    private var textPanelItems = 0
+    private val textPanelArea = Rect()
+
+    private val textPanelCallback = object : ActionMode.Callback2() {
+        // The numbers are those of nativeOnTextPanel. Asking for the description does not count as reading the clipboard.
+        private fun fill(menu: Menu): Boolean {
+            menu.clear()
+            val canPaste = clipboard()?.primaryClipDescription?.hasMimeType("text/*") == true
+            if (textPanelItems and 1 != 0) menu.add(Menu.NONE, 0, 0, android.R.string.cut)
+            if (textPanelItems and 2 != 0) menu.add(Menu.NONE, 1, 1, android.R.string.copy)
+            if (textPanelItems and 4 != 0 && canPaste) menu.add(Menu.NONE, 2, 2, android.R.string.paste)
+            if (textPanelItems and 8 != 0) menu.add(Menu.NONE, 3, 3, android.R.string.selectAll)
+            return menu.size() > 0
+        }
+
+        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean = fill(menu)
+
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+            fill(menu)
+            return true
+        }
+
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+            nativeOnTextPanel(item.itemId)
+            return true
+        }
+
+        override fun onDestroyActionMode(mode: ActionMode) {
+            if (textPanel !== mode) return
+            textPanel = null
+            nativeOnTextPanel(-1)
+        }
+
+        override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+            outRect.set(textPanelArea)
+        }
+    }
+
+    fun showTextPanel(items: Int, left: Int, top: Int, right: Int, bottom: Int) {
+        runOnUiThread {
+            textPanelArea.set(left, top, right, bottom)
+            val isSame = items == textPanelItems
+            textPanelItems = items
+            val panel = textPanel
+            if (panel == null) {
+                textPanel = window.decorView.startActionMode(textPanelCallback, ActionMode.TYPE_FLOATING)
+                return@runOnUiThread
+            }
+            if (!isSame) panel.invalidate()
+            panel.invalidateContentRect()
+        }
+    }
+
+    fun hideTextPanel() {
+        runOnUiThread {
+            val panel = textPanel
+            textPanel = null
+            panel?.finish()
         }
     }
 

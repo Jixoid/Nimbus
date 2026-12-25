@@ -27,6 +27,7 @@ use crate::event::{ButtonState, Cursor, InputEvent, MouseButton};
 use crate::id::WindowHandle;
 use crate::task::{IntoTask, Task, TaskQueue};
 use crate::shortcut::Modifiers;
+use crate::text_touch::TextTools;
 use crate::tree::UiTree;
 
 
@@ -159,6 +160,7 @@ impl WindowBuilder {
 			scale_override: None,
 			touch: TouchGestureState::default(),
 			pen: PenState::default(),
+			text_tools: TextTools::default(),
 			pending_app_tasks: Vec::new(),
 			input_tap: None,
 			cursor_captured: false,
@@ -200,6 +202,7 @@ pub struct Window {
 	pub(crate) scale_override: Option<f32>,
 	pub(crate) touch: TouchGestureState,
 	pub(crate) pen: PenState,
+	pub(crate) text_tools: TextTools,
 	pub(crate) pending_app_tasks: Vec<Task>,
 	pub(crate) input_tap: Option<InputTap>,
 	pub(crate) cursor_captured: bool,
@@ -219,6 +222,10 @@ pub(crate) enum TouchGesture {
 	Undecided,
 	Scrolling(crate::ObjectID),
 	DirectDrag,
+	/// The finger rested on text, and now selects.
+	Holding,
+	/// It moves a handle of the selection.
+	Handle,
 	/// The system reads what the pen writes.
 	Handwriting,
 }
@@ -230,6 +237,8 @@ pub(crate) struct TouchGestureState {
 	pub last_pos: Vec2<f32>,
 	pub last_time: std::time::Instant,
 	pub gesture: TouchGesture,
+	/// Whether the finger already rested for long enough.
+	pub was_held: bool,
 	pub velocity: Vec2<f32>,
 	pub fling_target: Option<crate::ObjectID>,
 	pub last_fling_time: std::time::Instant,
@@ -265,6 +274,7 @@ impl Default for TouchGestureState {
 			last_pos: Vec2::ZERO,
 			last_time: now,
 			gesture: TouchGesture::Undecided,
+			was_held: false,
 			velocity: Vec2::ZERO,
 			fling_target: None,
 			last_fling_time: now,
@@ -418,18 +428,25 @@ impl Window {
 		let ime_events = nimbus_platform::ime::drain_ime_events();
 		let had_ime_events = !ime_events.is_empty();
 		for ev in ime_events {
+			use nimbus_platform::ime::{ImeEvent, PenGestureKind};
+			if let ImeEvent::TextPanel(action) = ev {
+				self.run_text_action(action);
+				executed = true;
+				continue;
+			}
+			let selects = matches!(ev, ImeEvent::Gesture { kind: PenGestureKind::Select, .. });
 			let input = match ev {
-				nimbus_platform::ime::ImeEvent::Commit(text) => InputEvent::Key {
+				ImeEvent::Commit(text) => InputEvent::Key {
 					key_name: "Ime".to_string(),
 					text: Some(text),
 					pressed: true,
 				},
-				nimbus_platform::ime::ImeEvent::Key(key_name) => InputEvent::Key {
+				ImeEvent::Key(key_name) => InputEvent::Key {
 					key_name,
 					text: None,
 					pressed: true,
 				},
-				nimbus_platform::ime::ImeEvent::Gesture { kind, area, by_word, text } => {
+				ImeEvent::Gesture { kind, area, by_word, text } => {
 					let [left, top, right, bottom, left2, top2, right2, bottom2] = area.map(|v| v / self.scale_factor());
 					InputEvent::PenGesture(PenGesture {
 						kind,
@@ -439,13 +456,19 @@ impl Window {
 						text,
 					})
 				}
-				nimbus_platform::ime::ImeEvent::SetSelection { start, end } => InputEvent::ImeSetSelection {
+				ImeEvent::TextPanel(_) => continue,
+				ImeEvent::SetSelection { start, end } => InputEvent::ImeSetSelection {
 					start_utf16: start,
 					end_utf16: end,
 				},
 			};
 			if self.tree.dispatch_key(&input) {
 				self.tree.needs_redraw = true;
+			}
+			if selects {
+				self.show_text_tools(self.tree.focused_node, false, true);
+			} else {
+				self.text_tools.hide();
 			}
 			executed = true;
 		}
@@ -834,6 +857,7 @@ impl Window {
 
 			WindowEvent::MouseInput { state, button, .. } => {
 				self.tree.without_pen(false);
+				self.text_tools.hide();
 				if *button == WinitMouseButton::Left
 					&& *state == ElementState::Pressed
 					&& let Some(dir) = self.resize_direction_at(self.last_cursor)
@@ -890,6 +914,7 @@ impl Window {
 				let pressed = event.state == ElementState::Pressed;
 
 				let input_event = InputEvent::Key { key_name, text, pressed };
+				self.text_tools.hide();
 
 				if self.tree.dispatch_key(&input_event) {
 					redraw_needed = true;
@@ -950,7 +975,10 @@ impl Window {
 		if self.process_tasks() {
 			redraw_needed = true;
 		}
-		self.sync_ime(retrigger_ime);
+		// The keyboard would move the text away under the finger.
+		if !matches!(self.touch.gesture, TouchGesture::Holding | TouchGesture::Handle) {
+			self.sync_ime(retrigger_ime);
+		}
 
 		if redraw_needed || self.tree.needs_redraw || self.tree.needs_layout {
 			self.request_redraw();
@@ -1074,6 +1102,12 @@ impl Window {
 					self.touch.last_time = now;
 					self.touch.gesture = TouchGesture::Undecided;
 					self.touch.velocity = Vec2::ZERO;
+					self.touch.was_held = false;
+					if self.grab_handle(pos) {
+						self.touch.gesture = TouchGesture::Handle;
+						self.tree.needs_redraw = true;
+						return (true, false);
+					}
 				}
 				if self.tree.dispatch_pointer_move(pos) {
 					redraw_needed = true;
@@ -1103,7 +1137,8 @@ impl Window {
 							}
 						}
 						TouchGesture::Handwriting => {}
-						TouchGesture::DirectDrag => {
+						TouchGesture::Handle => redraw_needed |= self.drag_handle(pos),
+						TouchGesture::DirectDrag | TouchGesture::Holding => {
 							if self.tree.dispatch_pointer_move(pos) {
 								redraw_needed = true;
 							}
@@ -1151,6 +1186,9 @@ impl Window {
 							self.touch.last_fling_time = now;
 							redraw_needed = true;
 						}
+					} else if prev == TouchGesture::Handle {
+						self.drop_handle();
+						redraw_needed = true;
 					} else if prev == TouchGesture::Handwriting {
 						redraw_needed = true;
 					} else if touch.phase == TouchPhase::Cancelled {
@@ -1158,9 +1196,12 @@ impl Window {
 						redraw_needed = true;
 					} else {
 						retrigger_ime = true;
+						let target = self.tree.pressed_node;
 						if self.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, pos) {
 							redraw_needed = true;
 						}
+						let has_panel = prev == TouchGesture::Holding || self.tree.click_count() > 1;
+						self.show_text_tools(target, touch.id != PEN_ID, has_panel);
 					}
 				}
 			}
@@ -1294,6 +1335,7 @@ impl Window {
 		} else {
 			self.tree.draw(canvas, theme)
 		};
+		self.text_tools.draw(&self.tree, canvas, theme);
 		let anim_active = anim_active || focus_animating;
 		if anim_layout_needed {
 			self.tree.needs_layout = true;
@@ -1449,6 +1491,7 @@ mod tests {
 	#[derive(Default)]
 	struct Field {
 		events: Vec<(&'static str, Option<f32>)>,
+		selection: Option<crate::TextSelection>,
 	}
 
 	impl Widget for Field {
@@ -1466,6 +1509,10 @@ mod tests {
 			true
 		}
 
+		fn text_selection(&self) -> Option<crate::TextSelection> {
+			self.selection
+		}
+
 		fn takes_handwriting(&self) -> bool {
 			true
 		}
@@ -1478,6 +1525,8 @@ mod tests {
 				InputEvent::PointerButton { .. } => "release",
 				InputEvent::PointerCancel => "cancel",
 				InputEvent::TouchScroll { .. } => "scroll",
+				InputEvent::LongPress { .. } if self.selection.is_some() => "hold",
+				InputEvent::MoveTextHandle { .. } => "handle",
 				_ => return EventResponse::Ignored,
 			};
 			self.events.push((name, ctx.pressure()));
@@ -1627,5 +1676,53 @@ mod tests {
 		window.pen.seen = window.pen.seen.map(|seen| seen - PALM_TIME);
 		touch(&mut window, TouchPhase::Started, 700.0, None);
 		assert_eq!(names(&window, field), ["right press", "right release", "press"]);
+	}
+
+	/// The scale is 1, and "word" is selected at the left of the field.
+	fn phone_with_text() -> (Window, ObjectID) {
+		let (mut window, field) = phone_with_field();
+		window.set_scale_override(Some(1.0));
+		let area = window.tree.bounds(field);
+		window.tree.get_widget_mut::<Field>(field).unwrap().selection = Some(crate::TextSelection {
+			start: Rect::new(300.0, 500.0, 0.0, 20.0),
+			end: Rect::new(400.0, 500.0, 0.0, 20.0),
+			area,
+			is_caret: false,
+			is_all: false,
+			is_empty: false,
+			can_copy: true,
+			can_edit: true,
+		});
+		(window, field)
+	}
+
+	#[test]
+	fn a_finger_that_rests_on_text_selects_until_it_is_lifted() {
+		let (mut window, field) = phone_with_text();
+		touch(&mut window, TouchPhase::Started, 510.0, None);
+		let at = window.next_tick().unwrap();
+		window.tick(at - Duration::from_millis(1));
+		assert_eq!(names(&window, field), ["press"]);
+		window.tick(at);
+		assert_eq!(window.tree.focused_node, Some(field));
+		touch(&mut window, TouchPhase::Moved, 600.0, None);
+		touch(&mut window, TouchPhase::Ended, 600.0, None);
+		assert_eq!(names(&window, field), ["press", "hold", "release"], "it does not scroll");
+	}
+
+	#[test]
+	fn a_handle_moves_the_selection_and_the_field_sees_no_press() {
+		let (mut window, field) = phone_with_text();
+		touch(&mut window, TouchPhase::Started, 510.0, None);
+		touch(&mut window, TouchPhase::Ended, 510.0, None);
+		touch(&mut window, TouchPhase::Started, 530.0, None);
+		assert_eq!(window.touch.gesture, TouchGesture::Handle);
+		touch(&mut window, TouchPhase::Moved, 533.0, None);
+		touch(&mut window, TouchPhase::Moved, 560.0, None);
+		touch(&mut window, TouchPhase::Ended, 560.0, None);
+		assert_eq!(names(&window, field), ["press", "release", "handle"]);
+		window.text_tools.hide();
+		touch(&mut window, TouchPhase::Started, 530.0, None);
+		assert_eq!(names(&window, field).last(), Some(&"press"), "a hidden handle takes nothing");
 	}
 }

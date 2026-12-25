@@ -37,6 +37,10 @@ impl Clipboard {
 				Err(_) => {}
 			}
 		}
+		#[cfg(target_os = "android")]
+		if self.system {
+			return crate::dialog::android::clipboard_text();
+		}
 		self.text.clone()
 	}
 
@@ -45,6 +49,10 @@ impl Clipboard {
 		#[cfg(not(target_os = "android"))]
 		if let Some(handle) = self.handle() {
 			let _ = handle.set_text(text.clone());
+		}
+		#[cfg(target_os = "android")]
+		if self.system {
+			return crate::dialog::android::set_clipboard_text(&text);
 		}
 		self.text = Some(text);
 	}

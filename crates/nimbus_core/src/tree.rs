@@ -26,6 +26,7 @@ use crate::event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Mes
 use crate::id::ObjectID;
 use crate::layout::{BoxConstraints, LayoutCtx};
 use crate::node::NodeData;
+use crate::text_touch::TextSelection;
 use crate::shortcut::{Modifiers, Shortcut, ShortcutRegistry};
 use crate::task::{IntoTask, Task, TaskQueue};
 use crate::widget::Widget;
@@ -79,6 +80,7 @@ const MULTI_CLICK_TIME: Duration = Duration::from_millis(400);
 /// How long a finger rests before it drags instead of scrolling.
 pub const TOUCH_HOLD_TIME: Duration = Duration::from_millis(350);
 const MULTI_CLICK_DISTANCE: f32 = 5.0;
+const MULTI_TAP_DISTANCE: f32 = 24.0;
 
 impl UiTree {
 	pub fn new() -> Self {
@@ -885,11 +887,12 @@ impl UiTree {
 
 	fn count_press(&mut self, button: MouseButton, position: Vec2<f32>) -> u32 {
 		let at = Instant::now();
+		let distance = if self.is_touch { MULTI_TAP_DISTANCE } else { MULTI_CLICK_DISTANCE };
 		let count = match &self.last_press {
 			Some(last)
 				if last.button == button
 					&& at.duration_since(last.at) < MULTI_CLICK_TIME
-					&& (position - last.position).length() < MULTI_CLICK_DISTANCE =>
+					&& (position - last.position).length() < distance =>
 			{
 				last.count % 3 + 1
 			}
@@ -1322,7 +1325,6 @@ impl UiTree {
 		redraw_requested || layout_requested
 	}
 
-	/// Whether a finger that stayed for `held` before it moved drags what is under it, instead of scrolling.
 	/// The pressed text field gets the focus and no longer the pointer, when a pen can write into it.
 	pub(crate) fn take_handwriting(&mut self) -> Option<ObjectID> {
 		let id = self.pressed_node?;
@@ -1336,6 +1338,36 @@ impl UiTree {
 		Some(id)
 	}
 
+	pub(crate) fn dispatch_long_press(&mut self, position: Vec2<f32>) -> bool {
+		let Some(id) = self.pressed_node.filter(|_| self.drag_session.is_none()) else { return false };
+		let (mut redraw, mut layout) = (false, false);
+		let handled = self.send_event(id, &InputEvent::LongPress { position }, &mut redraw, &mut layout) == EventResponse::Handled;
+		if handled {
+			self.touch_focus = None;
+			self.move_focus(Some(id), &mut redraw, &mut layout);
+		}
+		self.needs_layout |= layout;
+		self.needs_redraw |= redraw | handled;
+		handled
+	}
+
+	/// The selection of the focused field, as far as its parents let it show.
+	pub(crate) fn text_selection(&self) -> Option<TextSelection> {
+		let id = self.focused_node?;
+		let mut selection = self.widgets.get(id)?.as_ref()?.text_selection()?;
+		for parent in self.focus_path().into_iter().skip(1) {
+			if self.nodes.get(parent).is_some_and(|n| n.clip_children) {
+				selection.area = selection.area.intersection(&self.bounds(parent))?;
+			}
+		}
+		Some(selection)
+	}
+
+	pub(crate) fn click_count(&self) -> u32 {
+		self.last_press.as_ref().map_or(1, |p| p.count)
+	}
+
+	/// Whether a finger that stayed for `held` before it moved drags what is under it, instead of scrolling.
 	pub(crate) fn touch_drags(&self, held: Duration) -> bool {
 		let selects_text = || self.pressed_node.and_then(|id| self.widgets.get(id)?.as_ref()).is_some_and(|w| w.accepts_text_input());
 		held >= TOUCH_HOLD_TIME && (self.drag_session.is_some() || selects_text())

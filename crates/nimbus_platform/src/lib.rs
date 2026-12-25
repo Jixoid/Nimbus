@@ -12,9 +12,11 @@ pub mod dialog;
 pub mod display;
 pub mod ime;
 pub mod insets;
+pub mod text_panel;
 
 pub use clipboard::*;
 pub use dialog::*;
 pub use display::*;
 pub use ime::*;
 pub use insets::*;
+pub use text_panel::*;

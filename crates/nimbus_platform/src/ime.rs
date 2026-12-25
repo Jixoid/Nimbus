@@ -67,6 +67,8 @@ pub enum ImeEvent {
 	Commit(String),
 	Key(String),
 	SetSelection { start: usize, end: usize },
+	/// Chosen in the panel for text; `None` when the system closed it.
+	TextPanel(Option<crate::text_panel::TextAction>),
 }
 
 static IME_QUEUE: OnceLock<Mutex<Vec<ImeEvent>>> = OnceLock::new();

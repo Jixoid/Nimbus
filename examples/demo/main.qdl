@@ -203,6 +203,10 @@ root qstd::vbox {
         text: "Edit 1"
         title: "edit 1"
       }
+
+      node qstd::text_area {
+        text: "Hold a finger on a word to select it, then drag the handles over more of these lines."
+      }
       
       node qstd::combobox {
         title: "Render Backend"

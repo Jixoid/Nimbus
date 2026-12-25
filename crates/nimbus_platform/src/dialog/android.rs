@@ -108,6 +108,11 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 					fn_ptr: native_on_ime_gesture as *mut c_void,
 				},
 				NativeMethod {
+					name: "nativeOnTextPanel".into(),
+					sig: "(I)V".into(),
+					fn_ptr: native_on_text_panel as *mut c_void,
+				},
+				NativeMethod {
 					name: "nativeOnInsets".into(),
 					sig: "(IIIII)V".into(),
 					fn_ptr: native_on_insets as *mut c_void,
@@ -453,6 +458,69 @@ extern "system" fn native_on_ime_gesture(
 	}
 	let text = env.get_string(&text).map(Into::into).unwrap_or_default();
 	push_ime_event(ImeEvent::Gesture { kind, area: values, by_word: by_word != 0, text });
+}
+
+extern "system" fn native_on_text_panel(_env: JNIEnv<'_>, _class: JClass<'_>, action: jint) {
+	use crate::text_panel::TextAction;
+	let action = match action {
+		0 => Some(TextAction::Cut),
+		1 => Some(TextAction::Copy),
+		2 => Some(TextAction::Paste),
+		3 => Some(TextAction::SelectAll),
+		_ => None,
+	};
+	crate::ime::push_ime_event(crate::ime::ImeEvent::TextPanel(action));
+}
+
+pub fn set_text_panel(panel: Option<crate::text_panel::TextPanel>) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return };
+	let result = match panel {
+		Some(panel) => {
+			let items = [panel.can_cut, panel.can_copy, panel.can_paste, panel.can_select_all];
+			let items = items.iter().enumerate().fold(0, |bits, (i, can)| bits | i32::from(*can) << i);
+			let [left, top, right, bottom] = panel.area.map(Into::into);
+			env.call_method(&ctx.activity, "showTextPanel", "(IIIII)V", &[items.into(), left, top, right, bottom])
+		}
+		None => env.call_method(&ctx.activity, "hideTextPanel", "()V", &[]),
+	};
+	if let Err(e) = result {
+		nimbus_warn!("Failed to change the text panel: {e}");
+	}
+}
+
+pub fn vibrate_for_hold() {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	if let Ok(mut env) = ctx.vm.attach_current_thread()
+		&& let Err(e) = env.call_method(&ctx.activity, "vibrateForHold", "()V", &[])
+	{
+		nimbus_warn!("Failed to call vibrateForHold: {e}");
+	}
+}
+
+pub fn clipboard_text() -> Option<String> {
+	let ctx = ANDROID_CTX.get()?;
+	let mut env = ctx.vm.attach_current_thread().ok()?;
+	let text = env.call_method(&ctx.activity, "clipboardText", "()Ljava/lang/String;", &[]).and_then(|v| v.l());
+	match text {
+		Ok(text) if text.is_null() => None,
+		Ok(text) => env.get_string(&JString::from(text)).ok().map(Into::into),
+		Err(e) => {
+			let _ = env.exception_clear();
+			nimbus_warn!("Failed to read the clipboard: {e}");
+			None
+		}
+	}
+}
+
+pub fn set_clipboard_text(text: &str) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return };
+	let Ok(text) = env.new_string(text) else { return };
+	if let Err(e) = env.call_method(&ctx.activity, "setClipboardText", "(Ljava/lang/String;)V", &[(&text).into()]) {
+		let _ = env.exception_clear();
+		nimbus_warn!("Failed to write the clipboard: {e}");
+	}
 }
 
 extern "system" fn native_on_insets(

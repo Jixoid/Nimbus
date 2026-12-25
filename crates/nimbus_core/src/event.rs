@@ -18,6 +18,7 @@ use crate::dnd::{DragPayload, DropEffect};
 use crate::id::ObjectID;
 use crate::shortcut::Modifiers;
 use crate::property::PropertyValue;
+use crate::text_touch::TextHandle;
 use crate::task::{IntoTask, TaskQueue};
 
 
@@ -123,6 +124,15 @@ pub enum InputEvent {
 		pressed: bool,
 	},
 	PenGesture(PenGesture),
+	/// A finger rests. Whoever handles it gets the focus and the moves that follow.
+	LongPress {
+		position: Vec2<f32>,
+	},
+	/// An end of the selection goes to `position`; see [`crate::Widget::text_selection`].
+	MoveTextHandle {
+		handle: TextHandle,
+		position: Vec2<f32>,
+	},
 	ImeSetSelection {
 		start_utf16: usize,
 		end_utf16: usize,

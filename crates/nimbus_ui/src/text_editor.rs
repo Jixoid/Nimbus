@@ -12,7 +12,10 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use nimbus_core::{DrawCtx, EventCtx, ImeInputType, ImeState, PenGesture, PenGestureKind, utf16_to_utf8_offset, utf8_to_utf16_offset};
+use nimbus_core::{
+	ButtonState, DrawCtx, EventCtx, ImeInputType, ImeState, InputEvent, MouseButton, PenGesture, PenGestureKind, TextHandle, TextSelection,
+	 utf16_to_utf8_offset, utf8_to_utf16_offset,
+};
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
@@ -64,6 +67,14 @@ struct Change {
 	inserted: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Touch {
+	/// It may still scroll.
+	Pressed,
+	/// It rested on these characters.
+	Held(Range<usize>),
+}
+
 type Selection = (usize, Option<usize>);
 
 /// What one undo takes back.
@@ -109,6 +120,7 @@ pub struct TextEditor {
 	last_edit: Option<(EditKind, usize)>,
 	revision: u64,
 	caret_since: Cell<Instant>,
+	touch: Option<Touch>,
 }
 
 impl Default for TextEditor {
@@ -125,6 +137,7 @@ impl Default for TextEditor {
 			last_edit: None,
 			revision: 0,
 			caret_since: Cell::new(Instant::now()),
+			touch: None,
 		}
 	}
 }
@@ -400,6 +413,102 @@ impl TextEditor {
 		}
 	}
 
+	/// Where a finger does something to the text. A pen acts as a mouse until it rests.
+	pub fn touch_point(&self, ctx: &EventCtx, event: &InputEvent) -> Option<Vec2<f32>> {
+		match event {
+			InputEvent::PointerButton { button: MouseButton::Left, state: ButtonState::Pressed, position } => {
+				(ctx.is_touch() && ctx.pen().is_none()).then_some(*position)
+			}
+			InputEvent::PointerButton { button: MouseButton::Left, position, .. } | InputEvent::PointerMoved { position } => {
+				self.touch.is_some().then_some(*position)
+			}
+			InputEvent::LongPress { position } | InputEvent::MoveTextHandle { position, .. } => Some(*position),
+			_ => None,
+		}
+	}
+
+	/// Handles an event of a finger; `at` is the position nearest to its [`Self::touch_point`]. A tap puts the caret there,
+	/// a finger that rests selects a word, or everything without `by_word`.
+	pub fn handle_touch(&mut self, ctx: &EventCtx, event: &InputEvent, at: Option<usize>, by_word: bool) -> bool {
+		let Some(at) = at else {
+			if matches!(event, InputEvent::PointerCancel | InputEvent::FocusLost) {
+				self.touch = None;
+			}
+			return false;
+		};
+		match event {
+			InputEvent::PointerButton { state: ButtonState::Pressed, .. } => self.touch = Some(Touch::Pressed),
+			InputEvent::PointerButton { .. } => {
+				if self.touch.take() == Some(Touch::Pressed) {
+					let word = self.word_near(at).filter(|_| by_word && ctx.click_count() == 2);
+					match (ctx.click_count(), word) {
+						(_, Some(word)) => self.select(word.start, word.end),
+						(2, None) if !by_word => self.press(at, 3, false),
+						(2, None) => self.move_to(at, false),
+						(clicks, _) => self.press(at, clicks, false),
+					}
+				}
+			}
+			InputEvent::LongPress { .. } => {
+				let word = if by_word { self.word_near(at).unwrap_or(at..at) } else { 0..self.text.len() };
+				self.select(word.start, word.end);
+				self.touch = Some(Touch::Held(word));
+			}
+			InputEvent::MoveTextHandle { handle, .. } => {
+				let selection = self.selection();
+				match handle {
+					TextHandle::Start if !selection.is_empty() => self.select(selection.end, at.min(self.previous(selection.end))),
+					TextHandle::End if !selection.is_empty() => self.select(selection.start, at.max(self.next(selection.start))),
+					_ => self.move_to(at, false),
+				}
+			}
+			_ => {
+				if let Some(Touch::Held(held)) = self.touch.clone() {
+					let word = self.word_near(at).filter(|_| by_word).unwrap_or(at..at);
+					if at < held.start {
+						self.select(held.end, word.start);
+					} else {
+						self.select(held.start, word.end.max(held.end));
+					}
+				}
+			}
+		}
+		true
+	}
+
+	fn select(&mut self, anchor: usize, cursor: usize) {
+		self.move_to(anchor, false);
+		self.move_to(cursor, anchor != cursor);
+	}
+
+	/// The word at `position`, or the one that ends there.
+	fn word_near(&self, position: usize) -> Option<Range<usize>> {
+		let is_blank = |c: Option<char>| c.is_none_or(char::is_whitespace);
+		let at = if !is_blank(self.text[position..].chars().next()) {
+			position
+		} else if !is_blank(self.text[..position].chars().next_back()) {
+			self.previous(position)
+		} else {
+			return None;
+		};
+		Some(self.word_start(at)..self.word_end(at))
+	}
+
+	/// For [`nimbus_core::Widget::text_selection`]; `caret_at` is the place of a caret, and `area` where text shows.
+	pub fn text_selection(&self, area: Rect<f32>, is_secret: bool, caret_at: impl Fn(usize) -> Rect<f32>) -> TextSelection {
+		let selection = self.selection();
+		TextSelection {
+			start: caret_at(selection.start),
+			end: caret_at(selection.end),
+			area,
+			is_caret: selection.is_empty(),
+			is_all: selection == (0..self.text.len()),
+			is_empty: self.text.is_empty(),
+			can_copy: !is_secret,
+			can_edit: !self.read_only,
+		}
+	}
+
 	/// Does what a pen asks for, between the positions nearest to [`PenGesture::ends`].
 	pub fn pen_gesture(&mut self, gesture: &PenGesture, [from, to]: [usize; 2]) -> TextEdit {
 		let (start, end) = (from.min(to), from.max(to));
@@ -568,14 +677,25 @@ impl TextEditor {
 		}
 	}
 
+	fn x_of(&self, position: usize, style: &LineStyle) -> f32 {
+		match style.mask {
+			Some(mask) => self.text[..position].chars().count() as f32 * text_width(mask.encode_utf8(&mut [0; 4]), style.font()),
+			None => text_width(&self.text[..position], style.font()),
+		}
+	}
+
+	/// Where [`Self::draw_line`] draws a caret at `position`.
+	pub fn caret_in_line(&self, position: usize, area: Rect<f32>, style: &LineStyle, scroll_x: f32) -> Rect<f32> {
+		let height = style.font().measure_text(&self.text).1 + 4.0;
+		let x = area.x() - scroll_x + self.x_of(position, style);
+		Rect::new(x, area.center().y - height * 0.5, CARET_WIDTH, height)
+	}
+
 	/// Draws the text, the selection and the caret in `area`, scrolled by `scroll_x` until the caret is in view.
 	pub fn draw_line(&self, ctx: &DrawCtx, canvas: &mut Canvas2D, area: Rect<f32>, style: &LineStyle, scroll_x: &Cell<f32>) {
 		let monet = &ctx.theme.monet;
 		let shown = self.shown(style);
-		let x_of = |position: usize| match style.mask {
-			Some(mask) => self.text[..position].chars().count() as f32 * text_width(mask.encode_utf8(&mut [0; 4]), style.font()),
-			None => text_width(&self.text[..position], style.font()),
-		};
+		let x_of = |position: usize| self.x_of(position, style);
 		let caret = x_of(self.cursor);
 		let (_, height) = style.font().measure_text(&shown);
 		let scroll = if x_of(self.text.len()) <= area.width() {
@@ -837,5 +957,42 @@ mod tests {
 		editor.read_only = true;
 		editor.pen_gesture(&gesture, [0, 3]);
 		assert_eq!(editor.text(), "one two");
+	}
+
+	fn finger(editor: &mut TextEditor, event: InputEvent, at: usize) -> Range<usize> {
+		let (mut redraw, mut layout) = (false, false);
+		let ctx = EventCtx::new(nimbus_core::ObjectID::default(), &mut redraw, &mut layout);
+		assert!(editor.touch_point(&ctx, &event).is_some());
+		editor.handle_touch(&ctx, &event, Some(at), true);
+		editor.selection()
+	}
+
+	#[test]
+	fn a_finger_that_rests_selects_words() {
+		let position = Vec2::ZERO;
+		let (hold, moved) = (InputEvent::LongPress { position }, InputEvent::PointerMoved { position });
+		let up = InputEvent::PointerButton { button: MouseButton::Left, state: ButtonState::Released, position };
+		let mut editor = TextEditor::new("one two three");
+		assert_eq!(finger(&mut editor, hold.clone(), 7), 4..7, "not the space behind the word");
+		assert_eq!(finger(&mut editor, moved.clone(), 9), 4..13);
+		assert_eq!(finger(&mut editor, moved.clone(), 5), 4..7);
+		assert_eq!(finger(&mut editor, moved.clone(), 1), 0..7);
+		assert_eq!(finger(&mut editor, up, 1), 0..7);
+		assert_eq!(finger(&mut TextEditor::new("a   b"), hold.clone(), 2), 2..2);
+		assert_eq!(finger(&mut TextEditor::new(""), hold, 0), 0..0);
+	}
+
+	#[test]
+	fn the_handles_of_a_selection_do_not_pass_each_other() {
+		let to = |handle| InputEvent::MoveTextHandle { handle, position: Vec2::ZERO };
+		let mut editor = TextEditor::new("şemsiye");
+		editor.select_all();
+		let len = editor.text().len();
+		assert_eq!(finger(&mut editor, to(TextHandle::Start), 3), 3..len);
+		assert_eq!(finger(&mut editor, to(TextHandle::End), 5), 3..5);
+		assert_eq!(finger(&mut editor, to(TextHandle::End), 0), 3..4);
+		assert_eq!(finger(&mut editor, to(TextHandle::Start), len), 3..4);
+		editor.move_to(0, false);
+		assert_eq!(finger(&mut editor, to(TextHandle::Caret), 2), 2..2);
 	}
 }

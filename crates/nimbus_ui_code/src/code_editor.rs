@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget, utf8_to_utf16_offset, utf16_to_utf8_offset,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, TextSelection, Widget, utf8_to_utf16_offset, utf16_to_utf8_offset,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, FontManager, RectShape, TextShape};
@@ -1247,6 +1247,18 @@ impl Widget for CodeEditor {
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		self.bounds.set(ctx.bounds());
+		let is_tap = matches!(event, InputEvent::PointerButton { state: ButtonState::Pressed, .. });
+		let is_on_list = matches!(event, InputEvent::LongPress { position } if self.list_row(*position).is_some());
+		let touched = self.editor.touch_point(ctx, event).filter(|_| !is_tap && !is_on_list);
+		let touched = touched.map(|at| self.position_at(at));
+		if self.editor.handle_touch(ctx, event, touched, true) {
+			(self.touched, self.is_dragging, self.column) = (None, false, None);
+			self.close_popups();
+			self.reveal = Some(false);
+			ctx.request_layout();
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
 		if self.handle_scroll(ctx, event) {
 			return EventResponse::Handled;
 		}
@@ -1277,7 +1289,8 @@ impl Widget for CodeEditor {
 			}
 
 			InputEvent::PointerMoved { position } if self.touched.is_some() => {
-				if let Some(from) = self.touched.take_if(|from| (*from - *position).length() >= TOUCH_SLOP) {
+				if ctx.pen().is_some()
+					&& let Some(from) = self.touched.take_if(|from| (*from - *position).length() >= TOUCH_SLOP) {
 					self.press(ctx, from);
 					self.move_to(self.position_at(*position), true);
 				}
@@ -1353,6 +1366,14 @@ impl Widget for CodeEditor {
 
 	fn cursor(&self) -> Cursor {
 		Cursor::Text
+	}
+
+	fn text_selection(&self) -> Option<TextSelection> {
+		let caret_at = |position| {
+			let at = self.point_of(position);
+			Rect::new(at.x - 0.5, at.y, CARET_WIDTH, self.cell().y)
+		};
+		Some(self.editor.text_selection(self.text_rect(), false, caret_at))
 	}
 
 	/// The line with the caret: the whole text would be copied after every key.

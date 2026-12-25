@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, TextSelection, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
@@ -74,6 +74,12 @@ fn box_bounds_for(bounds: Rect<f32>, has_title: bool) -> Rect<f32> {
 	}
 }
 
+/// Left of the stepper buttons.
+fn text_area_for(box_bounds: Rect<f32>) -> Rect<f32> {
+	let width = stepper_rects(box_bounds).0.x() - box_bounds.x() - TEXT_PADDING * 2.0;
+	Rect::new(box_bounds.x() + TEXT_PADDING, box_bounds.y(), width.max(0.0), box_bounds.height())
+}
+
 fn stepper_rects(box_bounds: Rect<f32>) -> (Rect<f32>, Rect<f32>) {
 	let w = STEPPER_WIDTH.min(box_bounds.width() * 0.4);
 	let x = box_bounds.max.x - w;
@@ -119,7 +125,6 @@ fn draw_spinbox_chrome(
 	};
 
 	let (up_rect, down_rect) = stepper_rects(box_bounds);
-	let divider_x = up_rect.x();
 
 	// Outer border
 	let stroke_w = ctx.theme.stroke.thick;
@@ -172,9 +177,7 @@ fn draw_spinbox_chrome(
 		));
 	}
 
-	// Text viewport (left of stepper buttons)
-	let text_area_w = (divider_x - box_bounds.x() - TEXT_PADDING * 2.0).max(0.0);
-	let view_clip = Rect::new(box_bounds.x() + TEXT_PADDING, box_bounds.y(), text_area_w, box_bounds.height());
+	let view_clip = text_area_for(box_bounds);
 
 	match editor {
 		Some(editor) => editor.draw_line(ctx, canvas, view_clip, &style, scroll_x),
@@ -298,10 +301,12 @@ impl SpinBox {
 		}
 	}
 
+	fn text_area(&self) -> Rect<f32> {
+		text_area_for(box_bounds_for(self.last_bounds.get(), !self.title.is_empty()))
+	}
+
 	fn position_at(&self, x: f32) -> usize {
-		let bounds = box_bounds_for(self.last_bounds.get(), !self.title.is_empty());
-		let area = Rect::new(bounds.x() + TEXT_PADDING, bounds.y(), bounds.width(), bounds.height());
-		self.editor.position_at(x, area, &self.style(), self.scroll_x.get())
+		self.editor.position_at(x, self.text_area(), &self.style(), self.scroll_x.get())
 	}
 
 	fn show_value(&mut self) {
@@ -415,6 +420,26 @@ impl Widget for SpinBox {
 		let bounds = ctx.bounds();
 		self.last_bounds.set(bounds);
 		let box_bounds = box_bounds_for(bounds, !self.title.is_empty());
+
+		let is_on_stepper = match event {
+			InputEvent::PointerButton { state: ButtonState::Pressed, position, .. } | InputEvent::LongPress { position } => {
+				hit_stepper(box_bounds, *position) != StepperPart::None
+			}
+			_ => false,
+		};
+		if matches!(event, InputEvent::LongPress { .. }) && !is_on_stepper && !self.editing {
+			self.scrub_candidate = false;
+			self.begin_edit();
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
+		let touched = self.editor.touch_point(ctx, event).filter(|_| self.editing && !is_on_stepper);
+		let touched = touched.map(|at| self.position_at(at.x));
+		if self.editor.handle_touch(ctx, event, touched, true) {
+			self.is_dragging_text = false;
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
 
 		match event {
 			InputEvent::FocusGained => {
@@ -701,6 +726,12 @@ impl Widget for SpinBox {
 		}
 	}
 
+	fn text_selection(&self) -> Option<TextSelection> {
+		let (area, style, scroll_x) = (self.text_area(), self.style(), self.scroll_x.get());
+		let caret_at = |position| self.editor.caret_in_line(position, area, &style, scroll_x);
+		self.editing.then(|| self.editor.text_selection(area, false, caret_at))
+	}
+
 	fn ime_state(&self) -> Option<ImeState> {
 		if !self.editing {
 			return None;
@@ -925,10 +956,12 @@ impl FloatSpinBox {
 		}
 	}
 
+	fn text_area(&self) -> Rect<f32> {
+		text_area_for(box_bounds_for(self.last_bounds.get(), !self.title.is_empty()))
+	}
+
 	fn position_at(&self, x: f32) -> usize {
-		let bounds = box_bounds_for(self.last_bounds.get(), !self.title.is_empty());
-		let area = Rect::new(bounds.x() + TEXT_PADDING, bounds.y(), bounds.width(), bounds.height());
-		self.editor.position_at(x, area, &self.style(), self.scroll_x.get())
+		self.editor.position_at(x, self.text_area(), &self.style(), self.scroll_x.get())
 	}
 
 	fn show_value(&mut self) {
@@ -1044,6 +1077,26 @@ impl Widget for FloatSpinBox {
 		let bounds = ctx.bounds();
 		self.last_bounds.set(bounds);
 		let box_bounds = box_bounds_for(bounds, !self.title.is_empty());
+
+		let is_on_stepper = match event {
+			InputEvent::PointerButton { state: ButtonState::Pressed, position, .. } | InputEvent::LongPress { position } => {
+				hit_stepper(box_bounds, *position) != StepperPart::None
+			}
+			_ => false,
+		};
+		if matches!(event, InputEvent::LongPress { .. }) && !is_on_stepper && !self.editing {
+			self.scrub_candidate = false;
+			self.begin_edit();
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
+		let touched = self.editor.touch_point(ctx, event).filter(|_| self.editing && !is_on_stepper);
+		let touched = touched.map(|at| self.position_at(at.x));
+		if self.editor.handle_touch(ctx, event, touched, true) {
+			self.is_dragging_text = false;
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
 
 		match event {
 			InputEvent::FocusGained => {
@@ -1339,6 +1392,12 @@ impl Widget for FloatSpinBox {
 		} else {
 			Cursor::Default
 		}
+	}
+
+	fn text_selection(&self) -> Option<TextSelection> {
+		let (area, style, scroll_x) = (self.text_area(), self.style(), self.scroll_x.get());
+		let caret_at = |position| self.editor.caret_in_line(position, area, &style, scroll_x);
+		self.editing.then(|| self.editor.text_selection(area, false, caret_at))
 	}
 
 	fn ime_state(&self) -> Option<ImeState> {

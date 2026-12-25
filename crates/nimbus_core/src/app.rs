@@ -605,11 +605,12 @@ impl ApplicationHandler for AppRunner {
 
 		self.drop_closed_windows(event_loop);
 		for window in self.windows.values_mut() {
+			window.tick(Instant::now());
 			if window.tree.wake_up(Instant::now()) || window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
 				window.request_redraw();
 			}
 		}
-		let wake_at = self.windows.values().filter_map(|w| w.tree.wake_at()).min();
+		let wake_at = self.windows.values().flat_map(|w| [w.tree.wake_at(), w.next_tick()]).flatten().min();
 		event_loop.set_control_flow(wake_at.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
 	}
 }

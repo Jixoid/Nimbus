@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, PenGesture, PropertyCtx, PropertyValue, Widget,
+	MethodCallback, MouseButton, PenGesture, PropertyCtx, PropertyValue, TextSelection, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
@@ -195,13 +195,19 @@ impl Widget for Edit {
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		self.last_bounds.set(ctx.bounds());
+		let touched = self.editor.touch_point(ctx, event).map(|at| self.position_at(at.x));
+		// A double click must not tell where the words of a password end.
+		if self.editor.handle_touch(ctx, event, touched, !self.password) {
+			self.is_dragging = false;
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
 		match event {
 			InputEvent::PointerButton {
 				button: MouseButton::Left,
 				state: ButtonState::Pressed,
 				position,
 			} => {
-				// A double click must not tell where the words of a password end.
 				let clicks = if self.password && ctx.click_count() == 2 {
 					3
 				} else {
@@ -284,6 +290,12 @@ impl Widget for Edit {
 
 	fn takes_handwriting(&self) -> bool {
 		true
+	}
+
+	fn text_selection(&self) -> Option<TextSelection> {
+		let (area, style, scroll_x) = (self.text_area(self.last_bounds.get()), self.style(), self.scroll_x.get());
+		let caret_at = |position| self.editor.caret_in_line(position, area, &style, scroll_x);
+		Some(self.editor.text_selection(area, self.password, caret_at))
 	}
 
 	fn ime_state(&self) -> Option<ImeState> {

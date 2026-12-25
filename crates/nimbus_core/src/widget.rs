@@ -18,6 +18,7 @@ use crate::event::{Cursor, EventCtx, EventResponse, InputEvent};
 use crate::layout::{BoxConstraints, LayoutCtx};
 use crate::method::MethodCallback;
 use crate::shortcut::Shortcut;
+use crate::text_touch::TextSelection;
 use crate::property::{PropertyCtx, PropertyError, PropertyValue};
 
 
@@ -80,6 +81,12 @@ pub trait Widget: AsAny + 'static {
 	/// Whether a pen that moves over the text field writes into it, where the system reads handwriting.
 	fn takes_handwriting(&self) -> bool {
 		false
+	}
+
+	/// Where the selection is, for the handles that a finger drags. The widget then takes [`InputEvent::LongPress`] and
+	/// [`InputEvent::MoveTextHandle`].
+	fn text_selection(&self) -> Option<TextSelection> {
+		None
 	}
 
 	/// Tab stops here.
@@ -177,6 +184,10 @@ impl Widget for Box<dyn Widget> {
 
 	fn takes_handwriting(&self) -> bool {
 		(**self).takes_handwriting()
+	}
+
+	fn text_selection(&self) -> Option<TextSelection> {
+		(**self).text_selection()
 	}
 
 	fn focusable(&self) -> bool {
