@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
+	MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, TextSelection, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
@@ -65,6 +65,8 @@ pub struct ColorPicker {
 	editor: TextEditor,
 	is_typing: bool,
 	scroll_x: Cell<f32>,
+	/// Where it was drawn.
+	bounds: Cell<Rect<f32>>,
 }
 
 impl Default for ColorPicker {
@@ -82,6 +84,7 @@ impl Default for ColorPicker {
 			editor: TextEditor::new(""),
 			is_typing: false,
 			scroll_x: Cell::new(0.0),
+			bounds: Cell::new(Rect::ZERO),
 		};
 		picker.set_value(Color::WHITE);
 		picker
@@ -159,6 +162,10 @@ impl ColorPicker {
 		Some(Rect::new(bounds.x(), bounds.y() + r.y(), r.width(), r.height()))
 	}
 
+	fn hex_text(field: Rect<f32>) -> Rect<f32> {
+		Rect::new(field.x() + 8.0, field.y(), field.width() - field.height() - 8.0, field.height())
+	}
+
 	fn swatch(area: Rect<f32>, i: usize) -> Rect<f32> {
 		let columns = Self::columns(area.width());
 		let step = SWATCH + GAP;
@@ -198,7 +205,7 @@ impl ColorPicker {
 			}
 			Part::Hex => {
 				let Some(field) = self.rect(bounds, Part::Hex) else { return };
-				let at = self.editor.position_at(at.x, field, &STYLE, self.scroll_x.get());
+				let at = self.editor.position_at(at.x, Self::hex_text(field), &STYLE, self.scroll_x.get());
 				self.editor.press(at, ctx.click_count(), ctx.modifiers().shift);
 			}
 			part => {
@@ -236,6 +243,7 @@ impl Widget for ColorPicker {
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
 		const COLUMNS: usize = 32;
 		const ROWS: usize = 16;
+		self.bounds.set(ctx.bounds);
 		let monet = &ctx.theme.monet;
 		let (_, s, v) = self.color.to_hsv();
 		for (part, _) in self.parts(ctx.bounds.width()) {
@@ -294,7 +302,7 @@ impl Widget for ColorPicker {
 					canvas.draw(RectShape::new(r, monet[MonetRole::SurfaceContainerLowest]).radius(ctx.theme.radius.small).border(monet[role], 1.0));
 					let chip = Rect::new(r.max.x - r.height() + 5.0, r.y() + 5.0, r.height() - 10.0, r.height() - 10.0);
 					draw_color(canvas, chip, self.color, monet[MonetRole::SurfaceOutline], 1.0);
-					let text = Rect::new(r.x() + 8.0, r.y(), r.width() - r.height() - 8.0, r.height());
+					let text = Self::hex_text(r);
 					let mut own = ctx.with_bounds(text);
 					own.focused &= self.is_typing;
 					self.editor.draw_line(&own, canvas, text, &STYLE, &self.scroll_x);
@@ -315,6 +323,13 @@ impl Widget for ColorPicker {
 		self.hex
 	}
 
+	fn text_selection(&self) -> Option<TextSelection> {
+		let field = self.rect(self.bounds.get(), Part::Hex).filter(|_| self.is_typing)?;
+		let area = Self::hex_text(field);
+		let caret_at = |position| self.editor.caret_in_line(position, area, &STYLE, self.scroll_x.get());
+		Some(self.editor.text_selection(area, false, caret_at))
+	}
+
 	fn ime_state(&self) -> Option<ImeState> {
 		self.is_typing.then(|| self.editor.ime_state(ImeInputType::Text))
 	}
@@ -324,6 +339,16 @@ impl Widget for ColorPicker {
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
+		let is_press = matches!(event, InputEvent::PointerButton { state: ButtonState::Pressed, .. });
+		let field = self.rect(ctx.bounds(), Part::Hex).unwrap_or_default();
+		let touched = self.editor.touch_point(ctx, event);
+		let touched = touched.filter(|at| field.contains_point(*at) || !(is_press || matches!(event, InputEvent::LongPress { .. })));
+		let touched = touched.map(|at| self.editor.position_at(at.x, Self::hex_text(field), &STYLE, self.scroll_x.get()));
+		if self.editor.handle_touch(ctx, event, touched, true) {
+			self.is_typing |= !is_press;
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
 		match event {
 			InputEvent::PointerButton { button: MouseButton::Left, state: ButtonState::Pressed, position } => self.press(ctx, *position),
 			InputEvent::PointerMoved { position } => {
@@ -675,5 +700,21 @@ mod tests {
 		assert!(tree.node(popup).is_some());
 		press(&mut tree, Vec2::new(2.0, 2.0), ButtonState::Pressed);
 		assert!(tree.node(popup).is_none());
+	}
+
+	#[test]
+	fn a_finger_that_rests_selects_in_the_hex_field_only() {
+		let mut tree = UiTree::new();
+		let id = tree.insert_root(logging(&Log::default()));
+		tree.layout_all(Vec2::new(240.0, 300.0));
+		tree.set_focus(Some(id));
+		let area = center(&tree, id, Part::Area);
+		tree.dispatch_key(&InputEvent::LongPress { position: area });
+		assert!(!tree.get_widget::<ColorPicker>(id).unwrap().is_typing);
+		let mut field = center(&tree, id, Part::Hex);
+		field.x = tree.bounds(id).x() + 30.0;
+		tree.dispatch_key(&InputEvent::LongPress { position: field });
+		let picker = tree.get_widget::<ColorPicker>(id).unwrap();
+		assert_eq!((picker.is_typing, picker.editor.selected_text()), (true, "FF0000"));
 	}
 }

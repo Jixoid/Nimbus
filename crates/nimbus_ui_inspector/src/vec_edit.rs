@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
-	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
+	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, TextSelection, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2, Vec3, Vec4};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
@@ -186,6 +186,30 @@ impl<const N: usize> VecEdit<N> {
 		)
 	}
 
+	/// Of the number that is typed.
+	fn typed_rect(&self) -> Option<Rect<f32>> {
+		Some(Self::text_rect(self.segment_rects(self.last_bounds.get())[self.editing_axis?]))
+	}
+
+	/// A finger that rests edits the number under it; in that one it moves the caret and selects.
+	fn handle_touch(&mut self, ctx: &EventCtx, event: &InputEvent, segments: &[Rect<f32>; N]) -> bool {
+		let axis_at = |at: Vec2<f32>| segments.iter().position(|r| r.contains_point(at));
+		let starts = matches!(event, InputEvent::LongPress { .. } | InputEvent::PointerButton { state: ButtonState::Pressed, .. });
+		let touched = self.editor.touch_point(ctx, event);
+		if let (InputEvent::LongPress { position }, None | Some(ScrubState { dragging: false, .. })) = (event, &self.scrub)
+			&& let Some(axis) = axis_at(*position).filter(|axis| self.editing_axis != Some(*axis))
+		{
+			self.scrub = None;
+			self.commit_edit();
+			self.begin_edit(axis);
+			return true;
+		}
+		let touched = touched.filter(|at| self.editing_axis.is_some() && (!starts || axis_at(*at) == self.editing_axis));
+		let area = self.typed_rect().unwrap_or_default();
+		let at = touched.map(|at| self.editor.position_at(at.x, area, &self.style(), self.scroll_x.get()));
+		self.editor.handle_touch(ctx, event, at, true)
+	}
+
 	fn format_value(&self, v: f32) -> String {
 		if self.suffix.is_empty() {
 			format!("{:.*}", self.decimals, v)
@@ -323,8 +347,19 @@ impl<const N: usize> Widget for VecEdit<N> {
 		let bounds = ctx.bounds();
 		self.last_bounds.set(bounds);
 		let segments = self.segment_rects(bounds);
+		if self.handle_touch(ctx, event, &segments) {
+			ctx.request_redraw();
+			return EventResponse::Handled;
+		}
 
 		match event {
+			// The finger scrolls instead.
+			InputEvent::PointerCancel => {
+				self.scrub = None;
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
 			InputEvent::PointerMoved { position } => {
 				if let Some(scrub) = &mut self.scrub {
 					let dx = position.x - scrub.start_x;
@@ -555,6 +590,12 @@ impl<const N: usize> Widget for VecEdit<N> {
 		}
 	}
 
+	fn text_selection(&self) -> Option<TextSelection> {
+		let (area, style, scroll_x) = (self.typed_rect()?, self.style(), self.scroll_x.get());
+		let caret_at = |position| self.editor.caret_in_line(position, area, &style, scroll_x);
+		Some(self.editor.text_selection(area, false, caret_at))
+	}
+
 	fn ime_state(&self) -> Option<ImeState> {
 		self.editing_axis?;
 		Some(self.editor.ime_state(ImeInputType::Decimal))
@@ -641,5 +682,41 @@ impl<const N: usize> VecEdit<N> {
 	pub fn with_on_changed<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
 		self.on_changed = Some(MethodCallback::new(callback));
 		self
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use nimbus_core::{TextHandle, UiTree};
+
+	use super::*;
+
+	#[test]
+	fn a_finger_that_rests_edits_the_number_under_it() {
+		let mut tree = UiTree::new();
+		let id = tree.insert_root(Vec3Edit::new([1.5, 2.5, 3.5]));
+		tree.layout_all(Vec2::new(300.0, 32.0));
+		tree.set_focus(Some(id));
+		let selected = |tree: &UiTree| tree.get_widget::<Vec3Edit>(id).unwrap().editor.selected_text().to_string();
+		tree.dispatch_key(&InputEvent::LongPress { position: Vec2::new(150.0, 16.0) });
+		assert_eq!((tree.get_widget::<Vec3Edit>(id).unwrap().editing_axis, selected(&tree)), (Some(1), "2.50".into()));
+		let bar = tree.get_widget::<Vec3Edit>(id).unwrap().text_selection().unwrap().start;
+		assert!(bar.x() > 100.0 && bar.x() < 150.0, "in the second part");
+		tree.dispatch_key(&InputEvent::MoveTextHandle { handle: TextHandle::End, position: Vec2::new(0.0, 16.0) });
+		assert_eq!(selected(&tree), "2");
+		tree.dispatch_key(&InputEvent::LongPress { position: Vec2::new(250.0, 16.0) });
+		assert_eq!(selected(&tree), "3.50");
+	}
+
+	#[test]
+	fn a_scroll_that_starts_on_a_number_does_not_change_it() {
+		let mut tree = UiTree::new();
+		let id = tree.insert_root(Vec3Edit::new([1.5, 2.5, 3.5]));
+		tree.layout_all(Vec2::new(300.0, 32.0));
+		tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, Vec2::new(150.0, 16.0));
+		tree.cancel_pressed();
+		tree.dispatch_pointer_move(Vec2::new(250.0, 16.0));
+		assert_eq!(tree.get_widget::<Vec3Edit>(id).unwrap().values, [1.5, 2.5, 3.5]);
 	}
 }

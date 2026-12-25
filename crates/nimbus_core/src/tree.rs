@@ -791,9 +791,12 @@ impl UiTree {
 		true
 	}
 
-	/// Scrolls the parents of `id` until it is in view.
+	/// Scrolls the parents of `id` until it is in view, or the line with the caret of one with much more than a text field.
 	pub fn reveal(&mut self, id: ObjectID) {
-		let target = self.bounds(id);
+		let bounds = self.bounds(id);
+		let caret = self.widgets.get(id).and_then(|w| w.as_ref()?.text_selection()).map(|s| s.end);
+		let caret = caret.filter(|line| bounds.height() > line.height() * 4.0 && bounds.contains_point(line.center()));
+		let target = caret.unwrap_or(bounds);
 		let mut parent = self.parent(id);
 		while let Some(p) = parent {
 			let bounds = self.bounds(p);

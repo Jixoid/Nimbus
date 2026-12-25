@@ -466,7 +466,7 @@ impl Window {
 				self.tree.needs_redraw = true;
 			}
 			if selects {
-				self.show_text_tools(self.tree.focused_node, false, true);
+				self.show_text_tools(self.tree.focused_node, None, false, true);
 			} else {
 				self.text_tools.hide();
 			}
@@ -1201,7 +1201,7 @@ impl Window {
 							redraw_needed = true;
 						}
 						let has_panel = prev == TouchGesture::Holding || self.tree.click_count() > 1;
-						self.show_text_tools(target, touch.id != PEN_ID, has_panel);
+						self.show_text_tools(target, Some(self.touch.start_pos), touch.id != PEN_ID, has_panel);
 					}
 				}
 			}
@@ -1724,5 +1724,43 @@ mod tests {
 		window.text_tools.hide();
 		touch(&mut window, TouchPhase::Started, 530.0, None);
 		assert_eq!(names(&window, field).last(), Some(&"press"), "a hidden handle takes nothing");
+	}
+
+	#[test]
+	fn the_keyboard_shows_the_line_that_is_typed_in_a_tall_widget() {
+		let mut window = phone();
+		let page = window.tree.insert_root(Page::default());
+		let field = window.tree.insert_child(page, Field::default());
+		window.relayout();
+		window.tree.set_focus(Some(field));
+		let bounds = window.tree.bounds(field);
+		let line = Rect::new(bounds.x() + 10.0, bounds.max.y - 10.0, 1.0, 8.0);
+		let selection = crate::TextSelection {
+			start: line,
+			end: line,
+			area: bounds,
+			is_caret: true,
+			is_all: false,
+			is_empty: false,
+			can_copy: true,
+			can_edit: true,
+		};
+		let revealed = |window: &mut Window| {
+			window.tree.reveal(field);
+			window.tree.get_widget::<Page>(page).unwrap().revealed
+		};
+		assert_eq!(revealed(&mut window), Some(bounds));
+		window.tree.get_widget_mut::<Field>(field).unwrap().selection = Some(selection);
+		assert_eq!(revealed(&mut window), Some(line));
+	}
+
+	#[test]
+	fn a_tap_beside_the_text_of_a_field_shows_no_handles() {
+		let (mut window, field) = phone_with_text();
+		window.tree.get_widget_mut::<Field>(field).unwrap().selection.as_mut().unwrap().area = Rect::new(300.0, 500.0, 200.0, 20.0);
+		touch(&mut window, TouchPhase::Started, 700.0, None);
+		touch(&mut window, TouchPhase::Ended, 700.0, None);
+		touch(&mut window, TouchPhase::Started, 530.0, None);
+		assert_eq!(names(&window, field), ["press", "release", "press"]);
 	}
 }

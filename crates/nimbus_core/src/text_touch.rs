@@ -31,6 +31,8 @@ const CARET_HANDLE_TIME: Duration = Duration::from_secs(4);
 /// How often a finger beside the text moves the selection on.
 const EDGE_REPEAT_TIME: Duration = Duration::from_millis(60);
 const TAP_DISTANCE: f32 = 8.0;
+/// How far beside the text a tap still belongs to it.
+const TEXT_MARGIN: f32 = 12.0;
 
 
 /// The selection of a focused text field, for the handles and the commands that a finger needs.
@@ -188,9 +190,12 @@ impl Window {
 		self.tree.needs_redraw = true;
 	}
 
-	/// After a finger or a pen was lifted from `target`.
-	pub(crate) fn show_text_tools(&mut self, target: Option<ObjectID>, is_finger: bool, has_panel: bool) {
-		let selection = self.tree.text_selection().filter(|_| target == self.tree.focused_node);
+	/// After a finger or a pen that came down at `position` was lifted from `target`. A field may have other parts than
+	/// its text.
+	pub(crate) fn show_text_tools(&mut self, target: Option<ObjectID>, position: Option<Vec2<f32>>, is_finger: bool, has_panel: bool) {
+		let margin = Vec2::new(TEXT_MARGIN, TEXT_MARGIN);
+		let is_on = |area: Rect<f32>| position.is_none_or(|at| Rect::from_min_max(area.min - margin, area.max + margin).contains_point(at));
+		let selection = self.tree.text_selection().filter(|s| target == self.tree.focused_node && is_on(s.area));
 		match selection {
 			Some(selection) if is_finger || has_panel || !selection.is_caret => self.text_tools.show(target, has_panel),
 			_ => self.text_tools.hide(),

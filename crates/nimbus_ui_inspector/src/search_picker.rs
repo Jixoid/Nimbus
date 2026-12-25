@@ -9,13 +9,14 @@
 
 use std::cell::Cell;
 
-use nimbus_core::{BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, LayoutCtx, MouseButton, ObjectID, UiTree, Widget};
+use nimbus_core::{BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, LayoutCtx, MouseButton, ObjectID, TextSelection, UiTree, Widget};
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 use nimbus_ui::{LineStyle, ScrollState, TextEdit, TextEditor};
 
 
+const STYLE: LineStyle = LineStyle { font: None, font_size: 16.0, mask: None };
 const HEAD: f32 = 46.0;
 const FOOT: f32 = 62.0;
 const SIDE: f32 = 160.0;
@@ -339,7 +340,7 @@ impl Widget for SearchPicker {
 		if self.editor.text().is_empty() {
 			write(canvas, &self.hint, 16.0, field.x(), field.center().y, dim);
 		}
-		self.editor.draw_line(ctx, canvas, field, &LineStyle { font: None, font_size: 16.0, mask: None }, &self.scroll_x);
+		self.editor.draw_line(ctx, canvas, field, &STYLE, &self.scroll_x);
 		let list = self.list_rect();
 		canvas.draw(RectShape::new(Rect::new(self.card.x(), list.y() - 1.0, self.card.width(), 1.0), line));
 
@@ -411,6 +412,12 @@ impl Widget for SearchPicker {
 		true
 	}
 
+	fn text_selection(&self) -> Option<TextSelection> {
+		let area = self.field();
+		let caret_at = |position| self.editor.caret_in_line(position, area, &STYLE, self.scroll_x.get());
+		self.is_typing.then(|| self.editor.text_selection(area, false, caret_at))
+	}
+
 	fn ime_state(&self) -> Option<ImeState> {
 		self.is_typing.then(|| self.editor.ime_state(ImeInputType::Text))
 	}
@@ -418,6 +425,15 @@ impl Widget for SearchPicker {
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		let list = self.list_rect();
 		if self.scroll.handle_event(ctx, event, list, true) == EventResponse::Handled {
+			return EventResponse::Handled;
+		}
+		let (field, is_press) = (self.field(), matches!(event, InputEvent::PointerButton { state: ButtonState::Pressed, .. }));
+		let touched = self.editor.touch_point(ctx, event);
+		let touched = touched.filter(|at| field.contains_point(*at) || !(is_press || matches!(event, InputEvent::LongPress { .. })));
+		let touched = touched.map(|at| self.editor.position_at(at.x, field, &STYLE, self.scroll_x.get()));
+		if self.editor.handle_touch(ctx, event, touched, true) {
+			self.is_typing |= !is_press;
+			ctx.request_redraw();
 			return EventResponse::Handled;
 		}
 		match event {
@@ -539,5 +555,21 @@ mod tests {
 		tree.process_tasks();
 		assert_eq!(*chosen.borrow(), "item 39");
 		assert!(tree.node(id).is_none());
+	}
+
+	#[test]
+	fn a_finger_that_rests_selects_in_the_search_field_only() {
+		let mut tree = UiTree::new();
+		let id = SearchPicker::new(items(), |_| {}).open(&mut tree);
+		tree.layout_all(Vec2::new(800.0, 600.0));
+		let picker = tree.get_widget_mut::<SearchPicker>(id).unwrap();
+		picker.search("box collider");
+		picker.is_typing = false;
+		let (row, field) = (picker.row_rect(0).center(), picker.field());
+		tree.dispatch_key(&InputEvent::LongPress { position: row });
+		assert_eq!(tree.get_widget::<SearchPicker>(id).unwrap().text_selection(), None);
+		tree.dispatch_key(&InputEvent::LongPress { position: Vec2::new(field.x() + 10.0, field.center().y) });
+		let picker = tree.get_widget::<SearchPicker>(id).unwrap();
+		assert_eq!((picker.is_typing, picker.editor.selected_text()), (true, "box"));
 	}
 }

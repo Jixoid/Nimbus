@@ -1787,4 +1787,18 @@ mod tests {
 		tree.dispatch_key(&InputEvent::Key { key_name: "Escape".into(), text: None, pressed: true });
 		tree.process_tasks();
 		assert_eq!(tree.roots.len(), 1);
-	}}
+	}
+	#[test]
+	fn a_finger_selects_words_and_drags_the_ends() {
+		let mut page = Page::new("let abc = 1;\nlet b = 2;");
+		let point = |page: &mut Page, at| page.editor().point_of(at) + Vec2::new(1.0, 5.0);
+		let word = point(&mut page, 5);
+		page.tree.dispatch_key(&InputEvent::LongPress { position: word });
+		assert_eq!(page.editor().selected_text(), "abc");
+		let end = point(&mut page, 18);
+		page.tree.dispatch_key(&InputEvent::MoveTextHandle { handle: nimbus_core::TextHandle::End, position: end });
+		assert_eq!(page.editor().selected_text(), "abc = 1;\nlet b");
+		let selection = page.editor().text_selection().unwrap();
+		assert!(selection.start.y() < selection.end.y() && !selection.is_caret);
+	}
+}
