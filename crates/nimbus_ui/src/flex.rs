@@ -10,9 +10,9 @@
 use std::cell::Cell;
 
 use nimbus_core::{Anchor, BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, LayoutCtx, PropertyCtx, PropertyValue, Widget};
-use nimbus_math::{Rect, Vec2};
+use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
-use nimbus_theme::{DColor, MonetRole};
+use nimbus_theme::{DColor, MonetRole, Theme};
 
 use crate::scroll::{REVEAL_MARGIN, ScrollState};
 
@@ -163,6 +163,10 @@ impl Widget for VBox {
 		}
 
 		final_size
+	}
+
+	fn background_color(&self, theme: &Theme) -> Option<Color> {
+		self.background.map(|c| c.get(&theme.monet))
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
@@ -475,6 +479,10 @@ impl Widget for HBox {
 		}
 
 		final_size
+	}
+
+	fn background_color(&self, theme: &Theme) -> Option<Color> {
+		self.background.map(|c| c.get(&theme.monet))
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {

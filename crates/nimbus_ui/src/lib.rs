@@ -26,6 +26,7 @@ pub mod multi_progress;
 pub mod popup;
 pub mod progress;
 pub mod radio;
+pub mod safe_area;
 pub mod scroll;
 pub mod slider;
 pub mod spacer;
@@ -63,6 +64,7 @@ pub use multi_progress::{MultiProgressBar, MultiProgressBarBuilder, ProgressSegm
 pub use popup::{Popup, PopupBuilder, PopupItem, PopupItemBuilder};
 pub use progress::{ProgressBar, ProgressBarBuilder};
 pub use radio::{Radio, RadioBuilder};
+pub use safe_area::{SafeArea, SafeAreaBuilder};
 pub use scroll::{ScrollState, ScrollView, ScrollViewBuilder};
 pub use slider::{Slider, SliderBuilder};
 pub use spacer::{Spacer, SpacerBuilder};
@@ -104,6 +106,7 @@ pub fn register_widgets(registry: &mut WidgetRegistry) {
 	registry.register("qstd::tabs", || Box::new(Tabs::default()));
 	registry.register("qstd::choice", || Box::new(Choice::default()));
 	registry.register("qstd::scroll", || Box::new(ScrollView::default()));
+	registry.register("qstd::safearea", || Box::new(SafeArea::default()));
 	registry.register("qstd::spacer", || Box::new(Spacer::default()));
 	registry.register("qstd::stack", || Box::new(Stack::default()));
 	registry.register("qstd::collapsible", || Box::new(Collapsible::default()));

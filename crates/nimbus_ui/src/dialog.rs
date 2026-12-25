@@ -14,7 +14,7 @@ use nimbus_core::{
 	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, ObjectID,
 	PropertyCtx, PropertyError, PropertyValue, Shortcut, UiTree, Widget,
 };
-use nimbus_math::{Color, Rect, Vec2};
+use nimbus_math::{Color, Insets, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::{DColor, MonetRole};
 
@@ -47,6 +47,8 @@ pub struct Dialog {
 	close_hovered: bool,
 	last_bounds: Cell<Rect<f32>>,
 	last_card_rect: Cell<Rect<f32>>,
+	content_rect: Rect<f32>,
+	window_rect: Rect<f32>,
 	was_animating: Cell<bool>,
 }
 
@@ -77,6 +79,8 @@ impl Default for Dialog {
 			close_hovered: false,
 			last_bounds: Cell::new(Rect::ZERO),
 			last_card_rect: Cell::new(Rect::ZERO),
+			content_rect: Rect::ZERO,
+			window_rect: Rect::ZERO,
 			was_animating: Cell::new(false),
 		}
 	}
@@ -183,6 +187,10 @@ fn draw_close_icon(canvas: &mut Canvas2D, center: Vec2<f32>, half_extent: f32, t
 	}
 }
 
+fn is_near(a: Vec2<f32>, b: Vec2<f32>) -> bool {
+	(a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() < 0.5
+}
+
 impl Widget for Dialog {
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		ctx.set_clip_children(true);
@@ -199,6 +207,14 @@ impl Widget for Dialog {
 
 		ctx.tree.set_enabled(ctx.node_id, true);
 
+		self.content_rect = ctx.tree.content_rect();
+		self.window_rect = ctx.tree.window_rect();
+		let safe = if is_near(constraints.max_size(), self.content_rect.size()) {
+			ctx.tree.safe_insets()
+		} else {
+			Insets::ZERO
+		};
+
 		let pad = self.padding * 2.0;
 		let has_header = self.has_header();
 		let header_h = self.header_height();
@@ -214,12 +230,12 @@ impl Widget for Dialog {
 		};
 
 		let max_overlay_w = if constraints.max_width.is_finite() {
-			constraints.max_width
+			(constraints.max_width - safe.horizontal()).max(0.0)
 		} else {
 			800.0
 		};
 		let max_overlay_h = if constraints.max_height.is_finite() {
-			constraints.max_height
+			(constraints.max_height - safe.vertical()).max(0.0)
 		} else {
 			600.0
 		};
@@ -285,8 +301,8 @@ impl Widget for Dialog {
 		));
 
 		let slide_y = (1.0 - t) * 10.0;
-		let card_x = ((overlay_size.x - card_w) * 0.5).max(0.0);
-		let card_y = ((overlay_size.y - card_h) * 0.5 + slide_y).max(0.0);
+		let card_x = safe.left + ((overlay_size.x - safe.horizontal() - card_w) * 0.5).max(0.0);
+		let card_y = safe.top + ((overlay_size.y - safe.vertical() - card_h) * 0.5 + slide_y).max(0.0);
 		let local_card_rect = Rect::new(card_x, card_y, card_w, card_h);
 		self.last_card_rect.set(local_card_rect);
 
@@ -340,7 +356,9 @@ impl Widget for Dialog {
 			.unwrap_or_else(|| Color::new(0.0, 0.0, 0.0, 0.48));
 		backdrop.a *= t;
 		if backdrop.a > 0.001 {
-			let mut scrim = RectShape::new(bounds, backdrop);
+			// Over the system bars too when it covers the page.
+			let covered = if is_near(bounds.min, self.content_rect.min) && is_near(bounds.max, self.content_rect.max) { self.window_rect } else { bounds };
+			let mut scrim = RectShape::new(covered, backdrop);
 			if let Some(r) = self.backdrop_radius {
 				scrim = scrim.radius(r);
 			}

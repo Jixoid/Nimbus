@@ -8,9 +8,9 @@
 
 
 use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyValue, Widget};
-use nimbus_math::Vec2;
+use nimbus_math::{Color, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
-use nimbus_theme::{DColor, MonetRole};
+use nimbus_theme::{DColor, MonetRole, Theme};
 
 
 pub struct Card {
@@ -77,6 +77,10 @@ impl Widget for Card {
 		}
 
 		final_size
+	}
+
+	fn background_color(&self, theme: &Theme) -> Option<Color> {
+		Some(self.background.map_or(theme.monet[MonetRole::SurfaceContainer], |c| c.get(&theme.monet)))
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {

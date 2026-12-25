@@ -10,7 +10,7 @@
 use nimbus_core::{Anchor, BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget};
 use nimbus_math::{Color, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
-use nimbus_theme::{DColor, MonetRole};
+use nimbus_theme::{DColor, MonetRole, Theme};
 
 
 pub struct Stack {
@@ -86,6 +86,10 @@ impl Widget for Stack {
 		}
 
 		final_size
+	}
+
+	fn background_color(&self, theme: &Theme) -> Option<Color> {
+		self.background.map(|c| c.get(&theme.monet))
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
