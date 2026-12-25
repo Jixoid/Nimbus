@@ -582,6 +582,44 @@ impl VkDevice {
 			}
 		}
 
+		let has_indexing = |f12: vk::Bool32, ext: vk::Bool32| {
+			(if device_api_version >= vk::API_VERSION_1_2 { f12 } else { ext }) == vk::TRUE
+		};
+		let missing: Vec<&str> = [
+			("bufferDeviceAddress", caps.has_buffer_device_address_core || caps.has_buffer_device_address_khr),
+			("runtimeDescriptorArray", has_indexing(sup_f12.runtime_descriptor_array, sup_di_ext.runtime_descriptor_array)),
+			(
+				"shaderSampledImageArrayNonUniformIndexing",
+				has_indexing(
+					sup_f12.shader_sampled_image_array_non_uniform_indexing,
+					sup_di_ext.shader_sampled_image_array_non_uniform_indexing,
+				),
+			),
+			(
+				"descriptorBindingPartiallyBound",
+				has_indexing(sup_f12.descriptor_binding_partially_bound, sup_di_ext.descriptor_binding_partially_bound),
+			),
+			(
+				"descriptorBindingSampledImageUpdateAfterBind",
+				has_indexing(
+					sup_f12.descriptor_binding_sampled_image_update_after_bind,
+					sup_di_ext.descriptor_binding_sampled_image_update_after_bind,
+				),
+			),
+		]
+		.into_iter()
+		.filter_map(|(name, supported)| (!supported).then_some(name))
+		.collect();
+		if !missing.is_empty() {
+			return Err(RhiError::Unsupported(format!(
+				"{} (Vulkan {}.{}) does not have the Vulkan features that Nimbus needs: {}",
+				unsafe { std::ffi::CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy(),
+				vk::api_version_major(device_api_version),
+				vk::api_version_minor(device_api_version),
+				missing.join(", ")
+			)));
+		}
+
 		let features = vk::PhysicalDeviceFeatures::default()
 			.sampler_anisotropy(caps.has_sampler_anisotropy)
 			.shader_int64(caps.has_shader_int64)
