@@ -10,7 +10,9 @@ use std::borrow::Cow;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 pub static DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../res/DejaVuSans.ttf");
+static MONO_FONT_BYTES: &[u8] = include_bytes!("../res/JetBrainsMono-Regular.ttf");
 static DEFAULT_FONT: OnceLock<FontFace> = OnceLock::new();
+static MONO_FONT: OnceLock<FontId> = OnceLock::new();
 static FONTS: RwLock<Vec<(String, &'static FontFace)>> = RwLock::new(Vec::new());
 
 
@@ -69,6 +71,11 @@ pub struct FontManager;
 impl FontManager {
 	pub fn default_font() -> &'static FontFace {
 		DEFAULT_FONT.get_or_init(|| FontFace::from_bytes(DEFAULT_FONT_BYTES).expect("Failed to parse embedded default font"))
+	}
+
+	/// The embedded font for code, where every character is as wide as the others (JetBrains Mono).
+	pub fn mono() -> FontId {
+		*MONO_FONT.get_or_init(|| Self::load_from_bytes("mono", MONO_FONT_BYTES).expect("Failed to parse embedded mono font"))
 	}
 
 	/// Registered fonts live as long as the program.
@@ -177,6 +184,13 @@ mod tests {
 		assert_eq!(FontManager::find("none"), None);
 		assert_eq!(Font::of(Some(id), 14.0).id(), id);
 		assert_eq!(Font::of(Some(FontId(999)), 14.0).id(), FontId::DEFAULT);
+	}
+
+	#[test]
+	fn every_character_of_the_mono_font_is_as_wide() {
+		let font = Font::of(Some(FontManager::mono()), 14.0);
+		let width = font.measure_text("i").0;
+		assert!("mW0ğşİ{→".chars().all(|c| (font.measure_text(&c.to_string()).0 - width).abs() < 0.01));
 	}
 
 	#[test]

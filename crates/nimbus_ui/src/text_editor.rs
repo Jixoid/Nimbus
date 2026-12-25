@@ -19,7 +19,7 @@ use nimbus_theme::MonetRole;
 
 
 pub(crate) const CARET_WIDTH: f32 = 1.5;
-const UNDO_LIMIT: usize = 200;
+const UNDO_LIMIT: usize = 1000;
 const TAB_SPACES: f32 = 4.0;
 const CARET_BLINK: Duration = Duration::from_millis(530);
 /// An idle caret stops blinking, so that the window can sleep.
@@ -56,11 +56,40 @@ enum EditKind {
 	Other,
 }
 
+/// Some text in the place of another.
 #[derive(Clone, Debug)]
-struct Snapshot {
-	text: String,
-	cursor: usize,
-	anchor: Option<usize>,
+struct Change {
+	at: usize,
+	removed: String,
+	inserted: String,
+}
+
+type Selection = (usize, Option<usize>);
+
+/// What one undo takes back.
+#[derive(Clone, Debug)]
+struct Step {
+	changes: Vec<Change>,
+	before: Selection,
+	after: Selection,
+}
+
+/// The bytes that an edit replaced, and the length of what is there now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextSplice {
+	pub range: Range<usize>,
+	pub len: usize,
+}
+
+impl TextSplice {
+	/// Where the text at `position` is after the edit.
+	pub fn map(&self, position: usize) -> usize {
+		if position < self.range.end || position == self.range.start {
+			position.min(self.range.start)
+		} else {
+			position - self.range.len() + self.len
+		}
+	}
 }
 
 /// The text, the caret, the selection and the history behind every widget with a text field.
@@ -73,8 +102,10 @@ pub struct TextEditor {
 	pub multiline: bool,
 	/// Text can be selected and copied only.
 	pub read_only: bool,
-	undo: Vec<Snapshot>,
-	redo: Vec<Snapshot>,
+	undo: Vec<Step>,
+	redo: Vec<Step>,
+	/// The edits since the last [`Self::take_splices`], for a widget that marks parts of the text.
+	splices: Option<Vec<TextSplice>>,
 	last_edit: Option<(EditKind, usize)>,
 	revision: u64,
 	caret_since: Cell<Instant>,
@@ -90,6 +121,7 @@ impl Default for TextEditor {
 			read_only: false,
 			undo: Vec::new(),
 			redo: Vec::new(),
+			splices: None,
 			last_edit: None,
 			revision: 0,
 			caret_since: Cell::new(Instant::now()),
@@ -196,47 +228,96 @@ impl TextEditor {
 			return false;
 		}
 		let joins = kind != EditKind::Other && self.last_edit == Some((kind, self.cursor)) && !self.has_selection();
-		if !joins {
-			self.undo.push(self.snapshot());
-			if self.undo.len() > UNDO_LIMIT {
-				self.undo.remove(0);
+		let before = (self.cursor, self.anchor);
+		let change = self.splice(range, text);
+		self.cursor = change.at + text.len();
+		self.anchor = None;
+		let after = (self.cursor, None);
+		match self.undo.last_mut().filter(|_| joins) {
+			Some(step) => {
+				join(&mut step.changes, change);
+				step.after = after;
 			}
+			None => self.push_step(Step { changes: vec![change], before, after }),
 		}
 		self.redo.clear();
-		self.cursor = range.start + text.len();
-		self.anchor = None;
-		self.text.replace_range(range, text);
 		self.last_edit = Some((kind, self.cursor));
 		self.changed();
 		true
 	}
 
+	/// Replaces several parts of the text in one undo step. The ranges are in order and do not overlap; the caret and
+	/// the selection stay on their text, unless `selection` gives them as anchor and caret in the new one.
+	pub fn edit_all(&mut self, edits: Vec<(Range<usize>, String)>, selection: Option<(usize, usize)>) -> bool {
+		if self.read_only || edits.is_empty() {
+			return false;
+		}
+		let before = (self.cursor, self.anchor);
+		let mut changes = Vec::with_capacity(edits.len());
+		for (range, text) in edits.into_iter().rev() {
+			let splice = TextSplice { range: range.clone(), len: text.len() };
+			changes.push(self.splice(range, &text));
+			self.cursor = splice.map(self.cursor);
+			self.anchor = self.anchor.map(|a| splice.map(a));
+		}
+		if let Some((anchor, cursor)) = selection {
+			self.cursor = floor_boundary(&self.text, cursor);
+			self.anchor = (anchor != cursor).then(|| floor_boundary(&self.text, anchor));
+		}
+		let after = (self.cursor, self.anchor);
+		self.push_step(Step { changes, before, after });
+		self.redo.clear();
+		self.last_edit = None;
+		self.changed();
+		true
+	}
+
+	fn push_step(&mut self, step: Step) {
+		self.undo.push(step);
+		if self.undo.len() > UNDO_LIMIT {
+			self.undo.remove(0);
+		}
+	}
+
+	fn splice(&mut self, range: Range<usize>, text: &str) -> Change {
+		let change = Change { at: range.start, removed: self.text[range.clone()].to_string(), inserted: text.to_string() };
+		if let Some(splices) = &mut self.splices {
+			splices.push(TextSplice { range: range.clone(), len: text.len() });
+		}
+		self.text.replace_range(range, text);
+		change
+	}
+
+	pub fn track_splices(&mut self) {
+		self.splices.get_or_insert_default();
+	}
+
+	pub fn take_splices(&mut self) -> Vec<TextSplice> {
+		self.splices.as_mut().map(std::mem::take).unwrap_or_default()
+	}
+
 	pub fn undo(&mut self) -> bool {
-		let Some(last) = self.undo.pop() else { return false };
-		self.redo.push(self.snapshot());
-		self.restore(last);
+		let Some(step) = self.undo.pop() else { return false };
+		for change in step.changes.iter().rev() {
+			self.splice(change.at..change.at + change.inserted.len(), &change.removed);
+		}
+		self.restore(step.before);
+		self.redo.push(step);
 		true
 	}
 
 	pub fn redo(&mut self) -> bool {
-		let Some(next) = self.redo.pop() else { return false };
-		self.undo.push(self.snapshot());
-		self.restore(next);
+		let Some(step) = self.redo.pop() else { return false };
+		for change in &step.changes {
+			self.splice(change.at..change.at + change.removed.len(), &change.inserted);
+		}
+		self.restore(step.after);
+		self.undo.push(step);
 		true
 	}
 
-	fn snapshot(&self) -> Snapshot {
-		Snapshot {
-			text: self.text.clone(),
-			cursor: self.cursor,
-			anchor: self.anchor,
-		}
-	}
-
-	fn restore(&mut self, snapshot: Snapshot) {
-		self.text = snapshot.text;
-		self.cursor = snapshot.cursor;
-		self.anchor = snapshot.anchor;
+	fn restore(&mut self, (cursor, anchor): Selection) {
+		(self.cursor, self.anchor) = (cursor, anchor);
 		self.last_edit = None;
 		self.changed();
 	}
@@ -389,12 +470,12 @@ impl TextEditor {
 		self.text.len() - rest.trim_start().len()
 	}
 
-	fn word_start(&self, position: usize) -> usize {
+	pub(crate) fn word_start(&self, position: usize) -> usize {
 		let class = self.class_at(position);
 		self.text[..position].trim_end_matches(|c| Some(CharClass::of(c)) == class).len()
 	}
 
-	fn word_end(&self, position: usize) -> usize {
+	pub(crate) fn word_end(&self, position: usize) -> usize {
 		let class = self.class_at(position);
 		let rest = self.text[position..].trim_start_matches(|c| Some(CharClass::of(c)) == class);
 		self.text.len() - rest.len()
@@ -405,11 +486,11 @@ impl TextEditor {
 		after.or_else(|| self.text[..position].chars().next_back()).map(CharClass::of)
 	}
 
-	fn line_start(&self, position: usize) -> usize {
+	pub(crate) fn line_start(&self, position: usize) -> usize {
 		self.text[..position].rfind('\n').map_or(0, |i| i + 1)
 	}
 
-	fn line_end(&self, position: usize) -> usize {
+	pub(crate) fn line_end(&self, position: usize) -> usize {
 		self.text[position..].find('\n').map_or(self.text.len(), |i| position + i)
 	}
 
@@ -492,6 +573,21 @@ impl TextEditor {
 	pub fn set_ime_selection(&mut self, start_utf16: usize, end_utf16: usize) {
 		self.move_to(utf16_to_utf8_offset(&self.text, start_utf16), false);
 		self.move_to(utf16_to_utf8_offset(&self.text, end_utf16), true);
+	}
+}
+
+/// Adds typed or deleted text to the change that it continues.
+fn join(changes: &mut Vec<Change>, next: Change) {
+	let Some(last) = changes.last_mut() else { return changes.push(next) };
+	if next.removed.is_empty() && next.at == last.at + last.inserted.len() {
+		last.inserted.push_str(&next.inserted);
+	} else if next.inserted.is_empty() && last.inserted.is_empty() && next.at == last.at {
+		last.removed.push_str(&next.removed);
+	} else if next.inserted.is_empty() && last.inserted.is_empty() && next.at + next.removed.len() == last.at {
+		last.removed.insert_str(0, &next.removed);
+		last.at = next.at;
+	} else {
+		changes.push(next);
 	}
 }
 
@@ -598,6 +694,35 @@ mod tests {
 		assert_eq!(editor.selected_text(), "two");
 		editor.press(5, 3, false);
 		assert_eq!(editor.selected_text(), "one two");
+	}
+
+	#[test]
+	fn undo_takes_back_deletions_in_both_directions() {
+		let mut editor = TextEditor::new("abcdef");
+		editor.move_to(3, false);
+		for range in [2..3, 1..2] {
+			editor.replace(range, "", EditKind::Delete);
+		}
+		editor.replace(1..2, "", EditKind::Delete);
+		assert_eq!(editor.text(), "aef");
+		editor.undo();
+		assert_eq!((editor.text(), editor.cursor()), ("abcdef", 3));
+		editor.redo();
+		assert_eq!(editor.text(), "aef");
+	}
+
+	#[test]
+	fn edits_in_several_places_are_one_step_and_keep_the_caret() {
+		let mut editor = TextEditor::new("a\nb\nc");
+		editor.track_splices();
+		editor.move_to(3, false);
+		assert!(editor.edit_all(vec![(0..0, "\t".into()), (2..2, "\t".into()), (4..5, String::new())], None));
+		assert_eq!((editor.text(), editor.cursor()), ("\ta\n\tb\n", 5));
+		assert_eq!(editor.take_splices().len(), 3);
+		editor.undo();
+		assert_eq!((editor.text(), editor.cursor()), ("a\nb\nc", 3));
+		editor.redo();
+		assert_eq!((editor.text(), editor.cursor()), ("\ta\n\tb\n", 5));
 	}
 
 	#[test]

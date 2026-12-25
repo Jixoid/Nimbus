@@ -87,6 +87,10 @@ impl UiTree {
 		self.clipboard.borrow_mut().set_text(text);
 	}
 
+	pub fn clipboard_text(&self) -> Option<String> {
+		self.clipboard.borrow_mut().text()
+	}
+
 	pub fn set_clipboard(&mut self, clipboard: Clipboard) {
 		*self.clipboard.borrow_mut() = clipboard;
 	}

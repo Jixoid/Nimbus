@@ -14,7 +14,7 @@ Other languages: [tr](README.tr.md)
 - **Animations & Input:** Spring and easing animations, touch scrolling with stretch overscroll, drag & drop, and OS cursor support.
 - **Keyboard & Text:** Selection, clipboard, undo, and word movement in every text and number field; Tab navigation; arrow keys in lists, tabs, and menus; Escape closes dialogs. The `shortcut` of a menu item works by itself, and an item chosen while a text field has the focus is offered to that field first, so an Edit menu needs only names and shortcuts; `UiTree::register_shortcut_str("Ctrl+K", |tree: &mut UiTree| ...)` adds others, and `register_shortcut_in` limits one to a part of the window.
 - **Components (`nimbus_ui`):**
-  - **Inputs & Controls:** `Button`, `Check`, `Radio`, `Switch`, `Slider`, `Interval`, `SpinBox`, `FloatSpinBox`, `Edit`, `TextArea`, `ComboBox`, `DragSource`, `DropZone`.
+  - **Inputs & Controls:** `Button`, `Check`, `Radio`, `Switch`, `Slider`, `Interval`, `SpinBox`, `FloatSpinBox`, `Edit`, `TextArea`, `CodeEditor`, `ComboBox`, `DragSource`, `DropZone`.
   - **Navigation & Data:** `Tabs`, `Choice`, `MenuBar`, `Popup`, `TreeView`, `Collapsible`.
   - **Feedback & Display:** `Text`, `ProgressBar`, `MultiProgressBar`, `Spinner`, `Tooltip`, `Dialog`, `Toast`.
   - **Layout & Containers:** `HBox`, `VBox`, `Flow`, `Stack`, `Card`, `ScrollView`, `Spacer`, `Viewport`.
