@@ -38,5 +38,4 @@ nimbus_ui_code = { path = "crates/nimbus_ui_code" }
 nimbus_ui_inspector = { path = "crates/nimbus_ui_inspector" }
 
 [patch.crates-io]
-# Local until its pen events are pushed.
-winit = { path = "../winit" }
+winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }

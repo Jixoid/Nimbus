@@ -586,6 +586,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 [[package]]
 name = "dpi"
 version = "0.1.1"
+source = "git+https://github.com/Jixoid/winit?branch=nimbus-csd#da630173aa1d35ab2b6de3bd30234d156f97ecb3"
 
 [[package]]
 name = "endi"
@@ -3169,6 +3170,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
+source = "git+https://github.com/Jixoid/winit?branch=nimbus-csd#da630173aa1d35ab2b6de3bd30234d156f97ecb3"
 dependencies = [
  "ahash",
  "android-activity",

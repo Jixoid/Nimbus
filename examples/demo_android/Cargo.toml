@@ -16,4 +16,4 @@ nimbus = { path = "../.." }
 winit = { version = "0.30", features = ["android-native-activity"] }
 
 [patch.crates-io]
-winit = { path = "../../../winit" }
+winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }
