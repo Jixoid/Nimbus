@@ -16,6 +16,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.Editable
@@ -53,6 +54,13 @@ class NimbusActivity: NativeActivity() {
         )
         drawBehindBars()
         ensureImeView()
+    }
+
+    // NativeActivity waits here for the native thread, but its event loop never ends (winit), and a process
+    // can have only one. So the process ends with its activity.
+    override fun onDestroy() {
+        Process.killProcess(Process.myPid())
+        super.onDestroy()
     }
 
     external fun nativeOnMessageResult(requestId: Long, resultCode: Int)
