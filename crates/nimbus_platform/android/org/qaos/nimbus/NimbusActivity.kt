@@ -13,6 +13,7 @@ import android.app.NativeActivity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +34,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.TextAttribute
 import android.widget.FrameLayout
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -148,6 +150,7 @@ class NimbusActivity: NativeActivity() {
         init {
             isFocusable = true
             isFocusableInTouchMode = true
+            defaultFocusHighlightEnabled = false
         }
 
         override fun onCheckIsTextEditor(): Boolean = true
@@ -161,8 +164,42 @@ class NimbusActivity: NativeActivity() {
             outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_DONE
             outAttrs.initialSelStart = Selection.getSelectionStart(imeEditable)
             outAttrs.initialSelEnd = Selection.getSelectionEnd(imeEditable)
+            if (Build.VERSION.SDK_INT >= 35) outAttrs.isStylusHandwritingEnabled = true
+            if (handwritingWaits) {
+                handwritingWaits = false
+                post { imm()?.startStylusHandwriting(this) }
+            }
             return object : BaseInputConnection(this, true) {
+                // What setComposingText told and commitText did not yet.
+                private var composing = ""
+
                 override fun getEditable(): Editable = imeEditable
+
+                private fun commit(text: String, newCursorPosition: Int): Boolean {
+                    composing = ""
+                    val start = getComposingSpanStart(imeEditable)
+                    val end = getComposingSpanEnd(imeEditable)
+                    if (start >= 0 && end >= 0) nativeOnImeSetSelection(Math.min(start, end), Math.max(start, end))
+                    val ok = super.commitText(text, newCursorPosition)
+                    if (text.isNotEmpty()) {
+                        nativeOnImeCommit(text)
+                    } else if (start != end) {
+                        nativeOnImeKey("Backspace")
+                    }
+                    return ok
+                }
+
+                override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int, attributes: TextAttribute?): Boolean {
+                    removeComposingSpans(imeEditable)
+                    composing = ""
+                    setSelection(start, end)
+                    return if (text.isEmpty() && start != end) deleteSelection() else commit(text.toString(), newCursorPosition)
+                }
+
+                private fun deleteSelection(): Boolean {
+                    nativeOnImeKey("Backspace")
+                    return super.commitText("", 1)
+                }
 
                 override fun getCursorCapsMode(reqModes: Int): Int {
                     if (imeInputMode != 0) return 0
@@ -183,27 +220,30 @@ class NimbusActivity: NativeActivity() {
                 }
 
                 override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                    val ok = super.commitText(text, newCursorPosition)
-                    if (!text.isNullOrEmpty()) {
-                        nativeOnImeCommit(text.toString())
-                    }
-                    return ok
+                    return commit(text?.toString() ?: "", newCursorPosition)
                 }
 
                 override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                    composing = text?.toString() ?: ""
                     return true
                 }
 
-                override fun finishComposingText(): Boolean = true
+                override fun finishComposingText(): Boolean {
+                    if (composing.isNotEmpty()) commit(composing, 1)
+                    removeComposingSpans(imeEditable)
+                    return true
+                }
+
+                override fun closeConnection() {
+                    // The focus may already be in another field.
+                    composing = ""
+                    super.closeConnection()
+                }
 
                 override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
                     val ok = super.deleteSurroundingText(beforeLength, afterLength)
-                    val count = if (beforeLength > 1) beforeLength else 1
-                    var i = 0
-                    while (i < count) {
-                        nativeOnImeKey("Backspace")
-                        i++
-                    }
+                    repeat(beforeLength) { nativeOnImeKey("Backspace") }
+                    repeat(afterLength) { nativeOnImeKey("Delete") }
                     return ok
                 }
 
@@ -256,6 +296,38 @@ class NimbusActivity: NativeActivity() {
         root.addView(view, FrameLayout.LayoutParams(1, 1))
         imeView = view
         return view
+    }
+
+    private fun imm() = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+
+    // Handwriting
+
+    private var handwritingWaits = false
+
+    fun canHandwrite(): Boolean =
+        Build.VERSION.SDK_INT >= 34 && imm()?.isStylusHandwritingAvailable == true
+
+    // Android gives the pen to the keyboard app, which cancels it here. A NativeActivity gets the input before any view,
+    // so that no view does this by itself.
+    fun startHandwriting(inputMode: Int, left: Int, top: Int, right: Int, bottom: Int) {
+        if (Build.VERSION.SDK_INT < 34) return
+        runOnUiThread {
+            val view = ensureImeView() ?: return@runOnUiThread
+            val place = Rect(left, top, right, bottom)
+            view.layoutParams = FrameLayout.LayoutParams(place.width(), place.height()).apply {
+                leftMargin = place.left
+                topMargin = place.top
+            }
+            val isReady = imm()?.isActive(view) == true && imeInputMode == inputMode
+            imeInputMode = inputMode
+            if (isReady) {
+                imm()?.startStylusHandwriting(view)
+                return@runOnUiThread
+            }
+            handwritingWaits = true
+            if (!view.requestFocusFromTouch()) view.requestFocus()
+            imm()?.restartInput(view)
+        }
     }
 
     fun updateImeState(text: String, selStart: Int, selEnd: Int) {

@@ -464,6 +464,26 @@ pub fn show_soft_keyboard(input_type: i32) {
 	}
 }
 
+/// Whether the keyboard app reads what a pen writes.
+pub fn can_handwrite() -> bool {
+	let Some(ctx) = ANDROID_CTX.get() else { return false };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return false };
+	env.call_method(&ctx.activity, "canHandwrite", "()Z", &[]).and_then(|value| value.z()).unwrap_or_else(|e| {
+		nimbus_warn!("Failed to call canHandwrite: {e}");
+		false
+	})
+}
+
+/// `area` is the text field in pixels: left, top, right, bottom.
+pub fn start_handwriting(input_type: i32, area: [i32; 4]) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return };
+	let [left, top, right, bottom] = area.map(Into::into);
+	if let Err(e) = env.call_method(&ctx.activity, "startHandwriting", "(IIIII)V", &[input_type.into(), left, top, right, bottom]) {
+		nimbus_warn!("Failed to call startHandwriting: {e}");
+	}
+}
+
 pub fn hide_soft_keyboard() {
 	let Some(ctx) = ANDROID_CTX.get() else {
 		return;

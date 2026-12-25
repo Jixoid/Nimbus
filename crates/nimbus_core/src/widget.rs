@@ -77,6 +77,11 @@ pub trait Widget: AsAny + 'static {
 		self.ime_state().is_some()
 	}
 
+	/// Whether a pen that moves over the text field writes into it, where the system reads handwriting.
+	fn takes_handwriting(&self) -> bool {
+		false
+	}
+
 	/// Tab stops here.
 	fn focusable(&self) -> bool {
 		self.accepts_text_input()
@@ -168,6 +173,10 @@ impl Widget for Box<dyn Widget> {
 
 	fn accepts_text_input(&self) -> bool {
 		(**self).accepts_text_input()
+	}
+
+	fn takes_handwriting(&self) -> bool {
+		(**self).takes_handwriting()
 	}
 
 	fn focusable(&self) -> bool {

@@ -219,6 +219,8 @@ pub(crate) enum TouchGesture {
 	Undecided,
 	Scrolling(crate::ObjectID),
 	DirectDrag,
+	/// The system reads what the pen writes.
+	Handwriting,
 }
 
 pub(crate) struct TouchGestureState {
@@ -958,6 +960,18 @@ impl Window {
 		(redraw | released, ended)
 	}
 
+	fn start_handwriting(&mut self) -> bool {
+		let Some(id) = self.tree.take_handwriting() else { return false };
+		let Some(state) = self.tree.focused_ime_state() else { return false };
+		// The keyboard itself stays away.
+		self.last_ime_type = Some(state.input_type);
+		self.sync_ime(false);
+		let (bounds, scale) = (self.tree.bounds(id), self.scale_factor());
+		let area = [bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y].map(|v| (v * scale).round() as i32);
+		nimbus_platform::ime::start_handwriting(state.input_type, area);
+		true
+	}
+
 	fn release_pen_button(&mut self) -> bool {
 		(self.pen.is_right, self.pen.is_held) = (false, false);
 		self.tree.dispatch_pointer_button(MouseButton::Right, ButtonState::Released, self.last_cursor)
@@ -1078,6 +1092,7 @@ impl Window {
 								redraw_needed = true;
 							}
 						}
+						TouchGesture::Handwriting => {}
 						TouchGesture::DirectDrag => {
 							if self.tree.dispatch_pointer_move(pos) {
 								redraw_needed = true;
@@ -1087,7 +1102,10 @@ impl Window {
 							let total = pos - self.touch.start_pos;
 							let dist = (total.x * total.x + total.y * total.y).sqrt();
 							if dist >= 8.0 {
-								if self.tree.touch_drags(now.duration_since(self.touch.start_time)) {
+								if touch.id == PEN_ID && nimbus_platform::ime::can_handwrite() && self.start_handwriting() {
+									self.touch.gesture = TouchGesture::Handwriting;
+									redraw_needed = true;
+								} else if self.tree.touch_drags(now.duration_since(self.touch.start_time)) {
 									self.touch.gesture = TouchGesture::DirectDrag;
 									if self.tree.dispatch_pointer_move(pos) {
 										redraw_needed = true;
@@ -1123,6 +1141,8 @@ impl Window {
 							self.touch.last_fling_time = now;
 							redraw_needed = true;
 						}
+					} else if prev == TouchGesture::Handwriting {
+						redraw_needed = true;
 					} else if touch.phase == TouchPhase::Cancelled {
 						self.tree.cancel_pressed();
 						redraw_needed = true;
@@ -1436,6 +1456,10 @@ mod tests {
 			true
 		}
 
+		fn takes_handwriting(&self) -> bool {
+			true
+		}
+
 		fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 			let name = match event {
 				InputEvent::PointerButton { button: MouseButton::Right, state: ButtonState::Pressed, .. } => "right press",
@@ -1558,6 +1582,15 @@ mod tests {
 		pen(&mut window, PenPhase::Ended, &[600.0], true);
 		pen(&mut window, PenPhase::Hovered, &[600.0], true);
 		assert_eq!(names(&window, field)[2..], ["press", "release"], "in the middle of a line it is only told");
+	}
+
+	#[test]
+	fn a_field_that_is_written_into_has_the_focus_but_not_the_pen() {
+		let (mut window, field) = phone_with_field();
+		assert_eq!(window.tree.take_handwriting(), None);
+		pen(&mut window, PenPhase::Started, &[600.0], false);
+		assert_eq!(window.tree.take_handwriting(), Some(field));
+		assert_eq!((window.tree.focused_node, names(&window, field)), (Some(field), vec!["press", "cancel"]));
 	}
 
 	#[test]

@@ -269,6 +269,10 @@ impl Widget for Edit {
 		Cursor::Text
 	}
 
+	fn takes_handwriting(&self) -> bool {
+		true
+	}
+
 	fn ime_state(&self) -> Option<ImeState> {
 		Some(self.editor.ime_state(ImeInputType::Text))
 	}

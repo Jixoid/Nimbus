@@ -95,6 +95,23 @@ pub fn show_soft_keyboard(input_type: ImeInputType) {
 	let _ = input_type;
 }
 
+/// Whether a pen can write into text fields.
+pub fn can_handwrite() -> bool {
+	#[cfg(target_os = "android")]
+	return crate::dialog::android::can_handwrite();
+	#[cfg(not(target_os = "android"))]
+	false
+}
+
+/// The line that the pen draws right now becomes text in the focused field, whose `area` is in pixels: left, top, right,
+/// bottom. The system cancels the pen then.
+pub fn start_handwriting(input_type: ImeInputType, area: [i32; 4]) {
+	#[cfg(target_os = "android")]
+	crate::dialog::android::start_handwriting(input_type as i32, area);
+	#[cfg(not(target_os = "android"))]
+	let _ = (input_type, area);
+}
+
 pub fn hide_soft_keyboard() {
 	#[cfg(target_os = "android")]
 	crate::dialog::android::hide_soft_keyboard();

@@ -1323,6 +1323,19 @@ impl UiTree {
 	}
 
 	/// Whether a finger that stayed for `held` before it moved drags what is under it, instead of scrolling.
+	/// The pressed text field gets the focus and no longer the pointer, when a pen can write into it.
+	pub(crate) fn take_handwriting(&mut self) -> Option<ObjectID> {
+		let id = self.pressed_node?;
+		self.widgets.get(id)?.as_ref().filter(|widget| widget.takes_handwriting())?;
+		let (mut redraw, mut layout) = (true, false);
+		self.touch_focus = None;
+		self.move_focus(Some(id), &mut redraw, &mut layout);
+		self.cancel_pressed();
+		self.needs_layout |= layout;
+		self.needs_redraw = true;
+		Some(id)
+	}
+
 	pub(crate) fn touch_drags(&self, held: Duration) -> bool {
 		let selects_text = || self.pressed_node.and_then(|id| self.widgets.get(id)?.as_ref()).is_some_and(|w| w.accepts_text_input());
 		held >= TOUCH_HOLD_TIME && (self.drag_session.is_some() || selects_text())
