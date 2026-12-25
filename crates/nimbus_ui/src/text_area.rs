@@ -84,6 +84,16 @@ impl TextArea {
 		self.column = None;
 	}
 
+	/// Whether the last line is in view.
+	pub fn is_at_end(&self) -> bool {
+		self.scroll.target_offset() >= self.scroll.max_offset() - self.line_height()
+	}
+
+	pub fn scroll_to_end(&mut self) {
+		self.measure_content();
+		self.scroll.snap_to(self.scroll.max_offset());
+	}
+
 	fn style(&self) -> LineStyle {
 		LineStyle {
 			font: self.font,
