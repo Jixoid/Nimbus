@@ -129,10 +129,10 @@ impl Toast {
 			duration: Duration::from_millis(2200),
 			position: ToastPosition::BottomCenter,
 			closable: false,
-			width: 300.0,
+			width: 320.0,
 			bottom_offset: 56.0,
 			font: None,
-			font_size: 13.0,
+			font_size: 14.5,
 		}
 	}
 
@@ -213,8 +213,8 @@ impl ToastBuilder {
 		self.inner.position = ToastPosition::BottomCenter;
 		self.inner.duration = Duration::from_millis(2200);
 		self.inner.closable = false;
-		self.inner.font_size = 13.0;
-		self.inner.width = 300.0;
+		self.inner.font_size = 14.5;
+		self.inner.width = 320.0;
 		self.inner.bottom_offset = 56.0;
 		self
 	}
@@ -436,8 +436,8 @@ impl Widget for ToastHost {
 			let (w, h) = match entry.toast.style {
 				ToastStyle::Compact => {
 					let dot_space = if entry.toast.kind == ToastKind::Info { 0.0 } else { 14.0 };
-					let w = (msg_w + dot_space + 32.0).clamp(88.0, entry.toast.width).ceil();
-					let h = (msg_h + 18.0).clamp(34.0, 44.0).ceil();
+					let w = (msg_w + dot_space + 36.0).clamp(96.0, entry.toast.width).ceil();
+					let h = (msg_h + 20.0).clamp(38.0, 48.0).ceil();
 					(w, h)
 				}
 				ToastStyle::Card => {
@@ -553,7 +553,7 @@ impl Widget for ToastHost {
 
 				let has_dot = entry.toast.kind != ToastKind::Info;
 				let dot_space = if has_dot { 14.0 } else { 0.0 };
-				let text_w = (card.width() - 32.0 - dot_space).max(16.0);
+				let text_w = (card.width() - 36.0 - dot_space).max(16.0);
 				let msg_font = Font::of(entry.toast.font, entry.toast.font_size);
 				let fitted = msg_font.fit(&entry.toast.message, text_w);
 				let (mw, mh) = msg_font.measure_text(&fitted);
@@ -563,7 +563,7 @@ impl Widget for ToastHost {
 				if has_dot {
 					let mut dot_col = accent;
 					dot_col.a *= t;
-					let d = 7.0;
+					let d = 7.5;
 					canvas.draw(
 						RectShape::new(
 							Rect::new(start_x, card.y() + (card.height() - d) * 0.5, d, d),
@@ -766,8 +766,8 @@ mod tests {
 		assert_eq!(host.entries.len(), 1);
 		assert_eq!(host.entries[0].toast.style, ToastStyle::Compact);
 		assert!(!host.entries[0].toast.closable);
-		assert!(host.entries[0].card_width < 200.0, "compact width was {}", host.entries[0].card_width);
-		assert!(host.entries[0].card_height <= 44.0, "compact height was {}", host.entries[0].card_height);
+		assert!(host.entries[0].card_width < 220.0, "compact width was {}", host.entries[0].card_width);
+		assert!(host.entries[0].card_height <= 48.0, "compact height was {}", host.entries[0].card_height);
 
 		let mut tree2 = UiTree::new();
 		let card_host_id = Toast::show(&mut tree2, "Normal toast message");
