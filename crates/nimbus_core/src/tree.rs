@@ -163,6 +163,8 @@ impl UiTree {
 		let id = self.nodes.insert(NodeData::new());
 		self.widgets.insert(id, Some(Box::new(widget)));
 		self.roots.push(id);
+		self.needs_layout = true;
+		self.needs_redraw = true;
 		id
 	}
 
@@ -170,6 +172,8 @@ impl UiTree {
 		let id = self.nodes.insert(NodeData::new());
 		self.widgets.insert(id, Some(widget));
 		self.roots.push(id);
+		self.needs_layout = true;
+		self.needs_redraw = true;
 		id
 	}
 
@@ -183,6 +187,8 @@ impl UiTree {
 			parent_node.children.push(child_id);
 		}
 
+		self.needs_layout = true;
+		self.needs_redraw = true;
 		child_id
 	}
 
@@ -196,6 +202,8 @@ impl UiTree {
 			parent_node.children.push(child_id);
 		}
 
+		self.needs_layout = true;
+		self.needs_redraw = true;
 		child_id
 	}
 
@@ -299,6 +307,9 @@ impl UiTree {
 		if self.focused_node == Some(id) {
 			self.focused_node = None;
 		}
+
+		self.needs_layout = true;
+		self.needs_redraw = true;
 	}
 
 
@@ -624,8 +635,20 @@ impl UiTree {
 	}
 
 	pub fn set_anchor(&mut self, id: ObjectID, anchor: Option<crate::node::Anchor>) {
-		if let Some(node) = self.nodes.get_mut(id) {
-			node.anchor = anchor;
+		let changed = if let Some(node) = self.nodes.get_mut(id) {
+			if node.anchor != anchor {
+				node.anchor = anchor;
+				true
+			} else {
+				false
+			}
+		} else {
+			false
+		};
+
+		if changed {
+			self.needs_layout = true;
+			self.needs_redraw = true;
 		}
 	}
 
@@ -2320,5 +2343,34 @@ mod tests {
 		});
 		assert!(tree.drag_session.is_none());
 		assert_eq!(tree.get_widget::<MockDragSource>(src).unwrap().ended, Some(false));
+	}
+
+	#[test]
+	fn test_mutations_invalidate_layout_and_redraw() {
+		let mut tree = UiTree::new();
+		let root = tree.insert_root(TestWidget::new(200.0, 200.0));
+		tree.layout_all(Vec2::new(200.0, 200.0));
+		tree.needs_layout = false;
+		tree.needs_redraw = false;
+
+		let child = tree.insert_child(root, TestWidget::new(50.0, 20.0));
+		assert!(tree.needs_layout);
+		assert!(tree.needs_redraw);
+
+		tree.needs_layout = false;
+		tree.needs_redraw = false;
+		tree.set_anchor(child, Some(crate::node::Anchor::TopLeft));
+		assert!(tree.needs_layout);
+		assert!(tree.needs_redraw);
+
+		tree.needs_layout = false;
+		tree.needs_redraw = false;
+		tree.set_anchor(child, Some(crate::node::Anchor::TopLeft));
+		assert!(!tree.needs_layout);
+		assert!(!tree.needs_redraw);
+
+		tree.remove(child);
+		assert!(tree.needs_layout);
+		assert!(tree.needs_redraw);
 	}
 }
