@@ -201,9 +201,21 @@ impl VkDevice {
 		Self::new_with_options(app_name, major, minor, patch, build, false)
 	}
 
-	pub fn new_with_options(app_name: &str, major: u16, minor: u16, patch: u16, _build: u16, validation: bool) -> RhiResult<Self> {
+	pub fn new_with_options(app_name: &str, major: u16, minor: u16, patch: u16, build: u16, validation: bool) -> RhiResult<Self> {
 		let entry = unsafe { ash::Entry::load().map_err(|e| RhiError::InitializationFailed(format!("{e}")))? };
+		Self::new_with_entry(entry, app_name, major, minor, patch, build, validation)
+	}
 
+	/// Uses a Vulkan that the caller opened.
+	pub fn new_with_entry(
+		entry: ash::Entry,
+		app_name: &str,
+		major: u16,
+		minor: u16,
+		patch: u16,
+		_build: u16,
+		validation: bool,
+	) -> RhiResult<Self> {
 		let loader_version = unsafe { entry.try_enumerate_instance_version() }
 			.unwrap_or(None)
 			.unwrap_or(vk::API_VERSION_1_0);

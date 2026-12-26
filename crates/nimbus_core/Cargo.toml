@@ -8,6 +8,7 @@ license.workspace = true
 external_memory = ["nimbus_rhi_vk/external_memory"]
 
 [dependencies]
+ash = "0.38"
 slotmap = "1.1.1"
 winit = "0.30"
 nimbus_math = { path = "../nimbus_math" }

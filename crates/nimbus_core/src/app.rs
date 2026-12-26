@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use nimbus_theme::{Monet, Theme, ThemeSubscription};
+use ash::vk;
 use slotmap::SlotMap;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -133,6 +134,7 @@ pub struct Application {
 	follow_system_theme: bool,
 	theme_transition_duration: Duration,
 	pipeline_cache_dir: Option<PathBuf>,
+	vulkan: Option<vk::PFN_vkGetInstanceProcAddr>,
 }
 
 impl Application {
@@ -146,6 +148,7 @@ impl Application {
 			follow_system_theme: false,
 			theme_transition_duration: Duration::from_millis(220),
 			pipeline_cache_dir: None,
+			vulkan: None,
 		}
 	}
 
@@ -167,6 +170,13 @@ impl Application {
 	/// Keeps compiled GPU pipelines in this folder, so that later starts are faster. On Android the folder of the app is the default.
 	pub fn set_pipeline_cache_dir(&mut self, dir: impl Into<PathBuf>) -> &mut Self {
 		self.pipeline_cache_dir = Some(dir.into());
+		self
+	}
+
+	/// Draws with the Vulkan behind this function instead of the one of the system. An application that shows the images of
+	/// another Vulkan device needs the same driver for both.
+	pub fn set_vulkan(&mut self, get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr) -> &mut Self {
+		self.vulkan = Some(get_instance_proc_addr);
 		self
 	}
 
@@ -288,6 +298,7 @@ impl Application {
 			start_error: None,
 			pipeline_cache_dir: self.pipeline_cache_dir,
 			pipeline_cache: None,
+			vulkan: self.vulkan,
 		};
 
 		event_loop
@@ -321,11 +332,16 @@ struct AppRunner {
 	start_error: Option<String>,
 	pipeline_cache_dir: Option<PathBuf>,
 	pipeline_cache: Option<PipelineCacheFile>,
+	vulkan: Option<vk::PFN_vkGetInstanceProcAddr>,
 }
 
 impl AppRunner {
 	fn init_device(&mut self) -> Result<(), String> {
-		let mut vk_device = VkDevice::new_with_options("Nimbus Application", 0, 1, 0, 0, cfg!(debug_assertions))
+		let entry = match self.vulkan {
+			Some(get_instance_proc_addr) => unsafe { ash::Entry::from_static_fn(ash::StaticFn { get_instance_proc_addr }) },
+			None => unsafe { ash::Entry::load() }.map_err(|e| format!("Failed to open Vulkan: {e}"))?,
+		};
+		let mut vk_device = VkDevice::new_with_entry(entry, "Nimbus Application", 0, 1, 0, 0, cfg!(debug_assertions))
 			.map_err(|e| format!("Failed to initialize RHI device: {e}"))?;
 		let allocator: Arc<dyn Allocator> = Arc::new(vk_device.create_allocator());
 		let pipeline_manager: Arc<dyn PipelineManager> = Arc::new(vk_device.create_pipeline_manager());
@@ -652,6 +668,7 @@ mod tests {
 			start_error: None,
 			pipeline_cache_dir: app.pipeline_cache_dir,
 			pipeline_cache: None,
+			vulkan: app.vulkan,
 		}
 	}
 
