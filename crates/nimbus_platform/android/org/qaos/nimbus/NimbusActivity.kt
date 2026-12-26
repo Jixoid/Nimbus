@@ -101,14 +101,15 @@ class NimbusActivity: NativeActivity() {
     }
 
     // NativeActivity waits here for the native thread, but its event loop never ends (winit), and a process
-    // can have only one. So the process ends with its activity unless media playback is active.
+    // can have only one. Going Home/Back only triggers onStop() so background media keeps playing; once
+    // onDestroy() runs (e.g. swiped away from Recents), shut down media and end the process so the UI thread
+    // never deadlocks in NativeActivity.onDestroy() and relaunching starts cleanly.
     override fun onDestroy() {
         if (currentNimbusActivity === this) {
             currentNimbusActivity = null
         }
-        if (!mediaServiceActive) {
-            Process.killProcess(Process.myPid())
-        }
+        mediaShutdownImmediate(this)
+        Process.killProcess(Process.myPid())
         super.onDestroy()
     }
 
@@ -885,6 +886,8 @@ class NimbusActivity: NativeActivity() {
     override fun onBackPressed() {
         if (backInterceptEnabled) {
             nativeOnBackCommitted()
+        } else if (mediaServiceActive) {
+            moveTaskToBack(true)
         } else {
             super.onBackPressed()
         }

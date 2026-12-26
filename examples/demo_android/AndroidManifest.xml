@@ -31,7 +31,8 @@
         <activity
             android:name="org.qaos.nimbus.NimbusActivity"
             android:label="Nimbus Demo"
-            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="true">
             <meta-data
                 android:name="android.app.lib_name"

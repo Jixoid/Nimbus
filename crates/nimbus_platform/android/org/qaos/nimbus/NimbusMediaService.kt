@@ -53,6 +53,9 @@ private const val MEDIA_STATE_PAUSED = 2
 internal var mediaServiceActive: Boolean = false
 
 @Volatile
+private var activeMediaService: NimbusMediaService? = null
+
+@Volatile
 private var metaTitle: String = ""
 @Volatile
 private var metaArtist: String = ""
@@ -120,6 +123,24 @@ internal fun mediaUpdateActive(ctx: Context, active: Boolean) {
     }
 }
 
+internal fun mediaShutdownImmediate(ctx: Context) {
+    mediaServiceActive = false
+    currentMediaState = MEDIA_STATE_STOPPED
+    val svc = activeMediaService
+    if (svc != null) {
+        svc.shutdown()
+    }
+    val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    if (nm != null) {
+        nm.cancel(MEDIA_NOTIF_ID)
+    }
+    val intent = Intent(ctx, NimbusMediaService::class.java)
+    try {
+        val _stopped = ctx.stopService(intent)
+    } catch (_: Exception) {
+    }
+}
+
 private fun sendMediaSync(ctx: Context) {
     val intent = Intent(ctx, NimbusMediaService::class.java)
     intent.action = MEDIA_ACTION_SYNC
@@ -163,6 +184,7 @@ class NimbusMediaService : Service() {
         })
         s.isActive = true
         session = s
+        activeMediaService = this
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -187,7 +209,16 @@ class NimbusMediaService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        dispatchNimbusMediaAction(MEDIA_KIND_STOP, 0L)
+        shutdown()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        if (activeMediaService === this) {
+            activeMediaService = null
+        }
         val s = session
         if (s != null) {
             s.isActive = false
@@ -198,9 +229,15 @@ class NimbusMediaService : Service() {
         super.onDestroy()
     }
 
-    private fun shutdown() {
+    internal fun shutdown() {
         mediaServiceActive = false
         currentMediaState = MEDIA_STATE_STOPPED
+        val s = session
+        if (s != null) {
+            s.isActive = false
+            s.release()
+            session = null
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             stopForeground(Service.STOP_FOREGROUND_REMOVE)
         } else {
@@ -286,7 +323,7 @@ class NimbusMediaService : Service() {
 
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         if (launch != null) {
-            launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             notifBuilder.setContentIntent(PendingIntent.getActivity(this, 10, launch, piFlags))
         }
