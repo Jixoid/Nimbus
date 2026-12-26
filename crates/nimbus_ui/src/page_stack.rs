@@ -13,8 +13,8 @@ use nimbus_core::{
 	BackAnimator, BackEvent, BackStep, BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback,
 	ObjectID, UiTree, Widget,
 };
-use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, RectShape};
+use nimbus_math::{Rect, Vec2};
+use nimbus_render2d::Canvas2D;
 
 
 /// Layered navigation stack with built-in Material 3 predictive back transitions.
@@ -161,6 +161,8 @@ impl PageStack {
 
 impl Widget for PageStack {
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+		let was_active = self.back.is_active();
+		let mut popped_now = false;
 		if self.pending_pop && self.back.poll() == BackStep::Complete {
 			self.pending_pop = false;
 			if self.stack.len() > 1 {
@@ -176,9 +178,17 @@ impl Widget for PageStack {
 				if let Some(cb) = cb {
 					cb.call0();
 				}
+				popped_now = true;
 			}
 		} else {
 			let _ = self.back.poll();
+		}
+		if was_active
+			&& !self.back.is_active()
+			&& !popped_now
+			&& let Some(prev) = self.previous()
+		{
+			ctx.tree.set_visible(prev, false);
 		}
 
 		let children = ctx.children();
@@ -211,19 +221,11 @@ impl Widget for PageStack {
 		self.was_animating.set(animating);
 	}
 
-	fn draw_foreground(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
-		let p = self.back.progress();
-		if p > 0.001 {
-			let scrim_alpha = (1.0 - p) * 0.14;
-			if scrim_alpha > 0.002 {
-				canvas.draw(RectShape::new(ctx.bounds, Color::new(0.0, 0.0, 0.0, scrim_alpha)));
-			}
-		}
-	}
-
 	fn child_transform(&self, child: ObjectID) -> Option<([f32; 2], [f32; 2], [f32; 2])> {
 		if Some(child) == self.current() && self.stack.len() > 1 {
 			self.back.card_transform(self.last_bounds.get())
+		} else if self.back.is_active() && Some(child) == self.previous() {
+			self.back.underneath_transform(self.last_bounds.get())
 		} else {
 			None
 		}

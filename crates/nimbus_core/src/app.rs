@@ -610,8 +610,18 @@ impl ApplicationHandler for AppRunner {
 			if !window.tree.task_queue.is_empty() || has_ime {
 				window.process_tasks();
 			}
+			let scale = window.scale_factor().max(1.0);
 			for ev in &back_events {
-				window.dispatch_back(*ev);
+				let ev = match *ev {
+					nimbus_platform::back::BackEvent::Started { progress, y, edge } => {
+						nimbus_platform::back::BackEvent::Started { progress, y: y / scale, edge }
+					}
+					nimbus_platform::back::BackEvent::Progressed { progress, y, edge } => {
+						nimbus_platform::back::BackEvent::Progressed { progress, y: y / scale, edge }
+					}
+					other => other,
+				};
+				window.dispatch_back(ev);
 			}
 			if window.wants_back() {
 				any_wants_back = true;

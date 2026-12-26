@@ -166,6 +166,7 @@ impl WindowBuilder {
 			input_tap: None,
 			on_back: None,
 			back_enabled: false,
+			back_gesture: BackGestureTracker::default(),
 			cursor_captured: false,
 		}
 	}
@@ -211,6 +212,7 @@ pub struct Window {
 	pub(crate) input_tap: Option<InputTap>,
 	pub(crate) on_back: Option<BackCallback>,
 	pub(crate) back_enabled: bool,
+	pub(crate) back_gesture: BackGestureTracker,
 	pub(crate) cursor_captured: bool,
 }
 
@@ -238,6 +240,17 @@ pub(crate) enum TouchGesture {
 	Handle,
 	/// The system reads what the pen writes.
 	Handwriting,
+	/// A system predictive back gesture owns this touch stream.
+	Back,
+}
+
+#[derive(Default)]
+pub(crate) struct BackGestureTracker {
+	pub active: bool,
+	pub edge: nimbus_platform::back::BackEdge,
+	pub start_x: Option<f32>,
+	pub os_progress_active: bool,
+	pub touch_progress_active: bool,
 }
 
 pub(crate) struct TouchGestureState {
@@ -533,7 +546,7 @@ impl Window {
 		self.tree.wants_back() || (self.back_enabled && self.on_back.is_some())
 	}
 
-	pub fn dispatch_back(&mut self, event: nimbus_platform::back::BackEvent) -> bool {
+	fn dispatch_back_to_targets(&mut self, event: nimbus_platform::back::BackEvent) -> bool {
 		if self.tree.dispatch_back(event) {
 			return true;
 		}
@@ -546,6 +559,52 @@ impl Window {
 			return handled;
 		}
 		false
+	}
+
+	pub fn dispatch_back(&mut self, event: nimbus_platform::back::BackEvent) -> bool {
+		use nimbus_platform::back::BackEvent;
+		match event {
+			BackEvent::Started { progress, edge, .. } => {
+				self.back_gesture = BackGestureTracker {
+					active: true,
+					edge,
+					start_x: self.touch.finger_id.map(|_| self.touch.last_pos.x),
+					os_progress_active: progress > 0.001,
+					touch_progress_active: false,
+				};
+				if let TouchGesture::Scrolling(target) = self.touch.gesture {
+					self.tree.dispatch_touch_scroll_end(target);
+				} else if self.touch.gesture == TouchGesture::Handle {
+					self.drop_handle();
+				}
+				self.tree.cancel_pressed();
+				self.touch.fling_target = None;
+				if self.touch.finger_id.is_some() {
+					self.touch.gesture = TouchGesture::Back;
+				}
+				self.dispatch_back_to_targets(event)
+			}
+			BackEvent::Progressed { progress, .. } => {
+				if progress > 0.001 {
+					self.back_gesture.os_progress_active = true;
+					self.dispatch_back_to_targets(event)
+				} else if self.back_gesture.touch_progress_active && !self.back_gesture.os_progress_active {
+					// On Android 15/16+ NativeActivity, BackProgressAnimator can emit stale p=0.0
+					// ticks while local touch progress is driving the transition.
+					true
+				} else {
+					self.dispatch_back_to_targets(event)
+				}
+			}
+			BackEvent::Committed | BackEvent::Cancelled => {
+				self.back_gesture = BackGestureTracker::default();
+				if self.touch.gesture == TouchGesture::Back {
+					self.touch.finger_id = None;
+					self.touch.gesture = TouchGesture::Undecided;
+				}
+				self.dispatch_back_to_targets(event)
+			}
+		}
 	}
 
 	pub(crate) fn tap_input(&mut self, input: RawInput) -> bool {
@@ -1133,6 +1192,9 @@ impl Window {
 		}
 		match touch.phase {
 			TouchPhase::Started => {
+				if self.back_gesture.active {
+					return (false, false);
+				}
 				self.touch.fling_target = None;
 				if self.touch.finger_id.is_none() {
 					self.touch.start_time = now;
@@ -1157,6 +1219,33 @@ impl Window {
 				}
 			}
 			TouchPhase::Moved => {
+				if self.back_gesture.active {
+					if self.touch.finger_id == Some(touch.id) {
+						self.touch.gesture = TouchGesture::Back;
+						self.touch.last_pos = pos;
+						self.touch.last_time = now;
+						if !self.back_gesture.os_progress_active {
+							let start_x = *self.back_gesture.start_x.get_or_insert(pos.x);
+							let dx = match self.back_gesture.edge {
+								nimbus_platform::back::BackEdge::Left => (pos.x - start_x).max(0.0),
+								nimbus_platform::back::BackEdge::Right => (start_x - pos.x).max(0.0),
+							};
+							let max_dist = (self.width as f32 / scale).clamp(1.0, 400.0);
+							let t = (dx / max_dist).clamp(0.0, 1.0);
+							let progress = 1.0 - (1.0 - t) * (1.0 - t);
+							self.back_gesture.touch_progress_active = true;
+							let ev = nimbus_platform::back::BackEvent::Progressed {
+								progress,
+								y: pos.y,
+								edge: self.back_gesture.edge,
+							};
+							if self.dispatch_back_to_targets(ev) {
+								redraw_needed = true;
+							}
+						}
+					}
+					return (redraw_needed, false);
+				}
 				if self.touch.finger_id == Some(touch.id) {
 					let delta = pos - self.touch.last_pos;
 					let dt = now.duration_since(self.touch.last_time).as_secs_f32().max(0.001);
@@ -1176,7 +1265,7 @@ impl Window {
 								redraw_needed = true;
 							}
 						}
-						TouchGesture::Handwriting => {}
+						TouchGesture::Handwriting | TouchGesture::Back => {}
 						TouchGesture::Handle => redraw_needed |= self.drag_handle(pos),
 						TouchGesture::DirectDrag | TouchGesture::Holding => {
 							if self.tree.dispatch_pointer_move(pos) {
@@ -1229,7 +1318,7 @@ impl Window {
 					} else if prev == TouchGesture::Handle {
 						self.drop_handle();
 						redraw_needed = true;
-					} else if prev == TouchGesture::Handwriting {
+					} else if prev == TouchGesture::Handwriting || prev == TouchGesture::Back {
 						redraw_needed = true;
 					} else if touch.phase == TouchPhase::Cancelled {
 						self.tree.cancel_pressed();
@@ -1804,5 +1893,50 @@ mod tests {
 		touch(&mut window, TouchPhase::Ended, 700.0, None);
 		touch(&mut window, TouchPhase::Started, 530.0, None);
 		assert_eq!(names(&window, field), ["press", "release", "press"]);
+	}
+
+	#[test]
+	fn back_gesture_uses_touch_progress_and_ignores_stale_zero_os_ticks() {
+		use nimbus_platform::back::{BackEdge, BackEvent};
+		use std::cell::RefCell;
+		use std::rc::Rc;
+
+		let mut window = phone();
+		let seen = Rc::new(RefCell::new(Vec::<f32>::new()));
+		let seen_cb = Rc::clone(&seen);
+		window.set_on_back(move |_tree, ev| {
+			if let BackEvent::Started { progress, .. } | BackEvent::Progressed { progress, .. } = ev {
+				seen_cb.borrow_mut().push(progress);
+			}
+			true
+		});
+
+		let touch_at = |window: &mut Window, phase, x, y| {
+			window.handle_touch(&winit::event::Touch {
+				device_id: winit::event::DeviceId::dummy(),
+				phase,
+				location: winit::dpi::PhysicalPosition::new(x, y),
+				id: 0,
+				force: None,
+			});
+		};
+
+		touch_at(&mut window, TouchPhase::Started, 5.0, 500.0);
+		window.dispatch_back(BackEvent::Started { progress: 0.0, y: 500.0, edge: BackEdge::Left });
+		touch_at(&mut window, TouchPhase::Moved, 205.0, 500.0);
+		let after_move = *seen.borrow().last().unwrap();
+		assert!(after_move > 0.2, "touch move should drive live progress, got {after_move}");
+
+		// Stale OS p=0.0 tick must not snap progress back to 0.0.
+		window.dispatch_back(BackEvent::Progressed { progress: 0.0, y: 500.0, edge: BackEdge::Left });
+		assert_eq!(*seen.borrow().last().unwrap(), after_move);
+
+		// Real OS progress (> 0.001) takes precedence over touch progress.
+		window.dispatch_back(BackEvent::Progressed { progress: 0.35, y: 500.0, edge: BackEdge::Left });
+		assert!((seen.borrow().last().unwrap() - 0.35).abs() < 1e-5);
+		assert!(window.back_gesture.os_progress_active);
+
+		window.dispatch_back(BackEvent::Cancelled);
+		assert!(!window.back_gesture.active);
 	}
 }
