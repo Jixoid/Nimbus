@@ -32,6 +32,15 @@ pub enum ToastKind {
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum ToastStyle {
+	/// Rich notification card with accent bar, optional title, countdown bar, and close button.
+	#[default]
+	Card,
+	/// Native Android-style compact capsule pill: single-line text, no title/countdown/close button.
+	Compact,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum ToastPosition {
 	#[default]
 	BottomRight,
@@ -73,10 +82,13 @@ pub struct Toast {
 	pub title: Option<String>,
 	pub message: String,
 	pub kind: ToastKind,
+	pub style: ToastStyle,
 	pub duration: Duration,
 	pub position: ToastPosition,
 	pub closable: bool,
 	pub width: f32,
+	/// Extra offset from the bottom edge for bottom-anchored hosts (e.g. clearing a gesture bar or nav bar).
+	pub bottom_offset: f32,
 	pub font: Option<FontId>,
 	pub font_size: f32,
 }
@@ -87,10 +99,12 @@ impl Default for Toast {
 			title: None,
 			message: String::new(),
 			kind: ToastKind::Info,
+			style: ToastStyle::Card,
 			duration: Duration::from_millis(3500),
 			position: ToastPosition::BottomRight,
 			closable: true,
 			width: 320.0,
+			bottom_offset: 0.0,
 			font: None,
 			font_size: 14.0,
 		}
@@ -105,12 +119,33 @@ impl Toast {
 		}
 	}
 
+	/// Creates a compact native Android-style pill toast centered near the bottom.
+	pub fn compact(message: impl Into<String>) -> Self {
+		Self {
+			title: None,
+			message: message.into(),
+			kind: ToastKind::Info,
+			style: ToastStyle::Compact,
+			duration: Duration::from_millis(2200),
+			position: ToastPosition::BottomCenter,
+			closable: false,
+			width: 300.0,
+			bottom_offset: 56.0,
+			font: None,
+			font_size: 13.0,
+		}
+	}
+
 	pub fn builder() -> ToastBuilder {
 		ToastBuilder::new()
 	}
 
 	pub fn show(tree: &mut UiTree, message: impl Into<String>) -> ObjectID {
 		Self::push(tree, Self::new(message))
+	}
+
+	pub fn show_compact(tree: &mut UiTree, message: impl Into<String>) -> ObjectID {
+		Self::push(tree, Self::compact(message))
 	}
 
 	pub fn push(tree: &mut UiTree, toast: Toast) -> ObjectID {
@@ -166,6 +201,29 @@ impl ToastBuilder {
 		self
 	}
 
+	pub fn style(mut self, style: ToastStyle) -> Self {
+		self.inner.style = style;
+		self
+	}
+
+	/// Configures this toast as a native Android-style compact capsule pill.
+	pub fn compact(mut self) -> Self {
+		self.inner.title = None;
+		self.inner.style = ToastStyle::Compact;
+		self.inner.position = ToastPosition::BottomCenter;
+		self.inner.duration = Duration::from_millis(2200);
+		self.inner.closable = false;
+		self.inner.font_size = 13.0;
+		self.inner.width = 300.0;
+		self.inner.bottom_offset = 56.0;
+		self
+	}
+
+	pub fn bottom_offset(mut self, offset: f32) -> Self {
+		self.inner.bottom_offset = offset.max(0.0);
+		self
+	}
+
 	pub fn duration(mut self, duration: Duration) -> Self {
 		self.inner.duration = duration;
 		self
@@ -218,6 +276,7 @@ struct ToastEntry {
 	elapsed_secs: Cell<f32>,
 	last_tick: Cell<Instant>,
 	dismissing: Cell<bool>,
+	card_width: f32,
 	card_height: f32,
 }
 
@@ -225,12 +284,14 @@ impl ToastEntry {
 	fn new(toast: Toast) -> Self {
 		let mut progress = Animated::new(0.0);
 		progress.set_target(1.0, Duration::from_millis(200), Easing::EmphasizedDecelerate);
+		let card_width = toast.width;
 		Self {
 			toast,
 			progress,
 			elapsed_secs: Cell::new(0.0),
 			last_tick: Cell::new(Instant::now()),
 			dismissing: Cell::new(false),
+			card_width,
 			card_height: 52.0,
 		}
 	}
@@ -293,6 +354,14 @@ impl ToastHost {
 		self.entries.is_empty()
 	}
 
+	fn max_bottom_offset(&self) -> f32 {
+		if self.position.is_top() {
+			0.0
+		} else {
+			self.entries.iter().map(|e| e.toast.bottom_offset).fold(0.0f32, f32::max)
+		}
+	}
+
 	fn card_rects(&self, bounds: Rect<f32>) -> Vec<Rect<f32>> {
 		let mut rects = Vec::with_capacity(self.entries.len());
 		if self.entries.is_empty() {
@@ -307,7 +376,7 @@ impl ToastHost {
 				if i > 0 {
 					y += TOAST_SPACING;
 				}
-				let w = entry.toast.width.min(inner_w);
+				let w = entry.card_width.min(inner_w);
 				let x = match self.position {
 					ToastPosition::TopLeft => bounds.x() + TOAST_MARGIN,
 					ToastPosition::TopCenter => bounds.x() + (bounds.width() - w) * 0.5,
@@ -317,11 +386,11 @@ impl ToastHost {
 				y += entry.card_height;
 			}
 		} else {
-			let mut cursor_y = bounds.max.y - TOAST_MARGIN;
+			let mut cursor_y = bounds.max.y - TOAST_MARGIN - self.max_bottom_offset();
 			rects.resize(self.entries.len(), Rect::ZERO);
 			for (i, entry) in self.entries.iter().enumerate().rev() {
 				cursor_y -= entry.card_height;
-				let w = entry.toast.width.min(inner_w);
+				let w = entry.card_width.min(inner_w);
 				let x = match self.position {
 					ToastPosition::BottomLeft => bounds.x() + TOAST_MARGIN,
 					ToastPosition::BottomCenter => bounds.x() + (bounds.width() - w) * 0.5,
@@ -363,24 +432,36 @@ impl Widget for ToastHost {
 		let mut total_h = 0.0f32;
 
 		for (i, entry) in self.entries.iter_mut().enumerate() {
-			let (_, msg_h) = ctx.measure_text_with_font(&entry.toast.message, entry.toast.font, entry.toast.font_size);
-			let title_h = if let Some(title) = &entry.toast.title {
-				let (_, th) = ctx.measure_text_with_font(title, entry.toast.font, entry.toast.font_size + 1.0);
-				th + 4.0
-			} else {
-				0.0
+			let (msg_w, msg_h) = ctx.measure_text_with_font(&entry.toast.message, entry.toast.font, entry.toast.font_size);
+			let (w, h) = match entry.toast.style {
+				ToastStyle::Compact => {
+					let dot_space = if entry.toast.kind == ToastKind::Info { 0.0 } else { 14.0 };
+					let w = (msg_w + dot_space + 32.0).clamp(88.0, entry.toast.width).ceil();
+					let h = (msg_h + 18.0).clamp(34.0, 44.0).ceil();
+					(w, h)
+				}
+				ToastStyle::Card => {
+					let title_h = if let Some(title) = &entry.toast.title {
+						let (_, th) = ctx.measure_text_with_font(title, entry.toast.font, entry.toast.font_size + 1.0);
+						th + 4.0
+					} else {
+						0.0
+					};
+					let h = (TOAST_PADDING_Y * 2.0 + title_h + msg_h + 4.0).max(48.0).ceil();
+					(entry.toast.width, h)
+				}
 			};
-
-			let h = (TOAST_PADDING_Y * 2.0 + title_h + msg_h + 4.0).max(48.0).ceil();
+			entry.card_width = w;
 			entry.card_height = h;
-			max_w = max_w.max(entry.toast.width);
+			max_w = max_w.max(w);
 			if i > 0 {
 				total_h += TOAST_SPACING;
 			}
 			total_h += h;
 		}
 
-		let desired = Vec2::new(max_w + TOAST_MARGIN * 2.0, total_h + TOAST_MARGIN * 2.0);
+		let extra_bottom = self.max_bottom_offset();
+		let desired = Vec2::new(max_w + TOAST_MARGIN * 2.0, total_h + TOAST_MARGIN * 2.0 + extra_bottom);
 		constraints.constrain(desired)
 	}
 
@@ -428,8 +509,15 @@ impl Widget for ToastHost {
 				continue;
 			}
 
-			let slide_x = self.position.slide_dir_x() * (1.0 - t) * 28.0;
-			let slide_y = if self.position.slide_dir_x() == 0.0 {
+			let slide_x = if entry.toast.style == ToastStyle::Compact {
+				0.0
+			} else {
+				self.position.slide_dir_x() * (1.0 - t) * 28.0
+			};
+			let slide_y = if entry.toast.style == ToastStyle::Compact {
+				let dir_y = if self.position.is_top() { -1.0 } else { 1.0 };
+				dir_y * (1.0 - t) * 10.0
+			} else if self.position.slide_dir_x() == 0.0 {
 				let dir_y = if self.position.is_top() { -1.0 } else { 1.0 };
 				dir_y * (1.0 - t) * 18.0
 			} else {
@@ -449,6 +537,53 @@ impl Widget for ToastHost {
 				ToastKind::Warning => Color::from_oklch(0.78, 0.14, 75.0),
 				ToastKind::Error => monet[MonetRole::Error],
 			};
+
+			if entry.toast.style == ToastStyle::Compact {
+				let mut bg = monet[MonetRole::SurfaceContainerHighest];
+				bg.a *= 0.96 * t;
+				let mut border = monet[MonetRole::SurfaceOutlineVariant];
+				border.a *= 0.55 * t;
+				let shadow = Color::new(0.0, 0.0, 0.0, 0.26 * t);
+				canvas.draw(
+					RectShape::new(card, bg)
+						.radius(card.height() * 0.5)
+						.border(border, ctx.theme.stroke.thin)
+						.shadow(shadow, Vec2::new(0.0, 3.0), 10.0),
+				);
+
+				let has_dot = entry.toast.kind != ToastKind::Info;
+				let dot_space = if has_dot { 14.0 } else { 0.0 };
+				let text_w = (card.width() - 32.0 - dot_space).max(16.0);
+				let msg_font = Font::of(entry.toast.font, entry.toast.font_size);
+				let fitted = msg_font.fit(&entry.toast.message, text_w);
+				let (mw, mh) = msg_font.measure_text(&fitted);
+				let content_w = mw + dot_space;
+				let start_x = card.x() + (card.width() - content_w) * 0.5;
+
+				if has_dot {
+					let mut dot_col = accent;
+					dot_col.a *= t;
+					let d = 7.0;
+					canvas.draw(
+						RectShape::new(
+							Rect::new(start_x, card.y() + (card.height() - d) * 0.5, d, d),
+							dot_col,
+						)
+						.radius(d * 0.5),
+					);
+				}
+
+				let mut msg_col = monet[MonetRole::OnSurface];
+				msg_col.a *= t;
+				canvas.draw(TextShape::new(
+					&fitted,
+					msg_font,
+					entry.toast.font_size,
+					Vec2::new(start_x + dot_space, card.y() + (card.height() - mh) * 0.5),
+					msg_col,
+				));
+				continue;
+			}
 
 			let mut bg = monet[MonetRole::SurfaceContainerHigh];
 			bg.a *= t;
@@ -558,6 +693,9 @@ impl Widget for ToastHost {
 				let mut new_hov = None;
 				let mut new_close = None;
 				for (i, &card) in rects.iter().enumerate() {
+					if self.entries[i].toast.style == ToastStyle::Compact && !self.entries[i].toast.closable {
+						continue;
+					}
 					if card.contains_point(*position) {
 						new_hov = Some(i);
 						if self.entries[i].toast.closable && Self::close_rect(card).contains_point(*position) {
@@ -589,6 +727,9 @@ impl Widget for ToastHost {
 
 			InputEvent::Click { position } => {
 				for (i, &card) in rects.iter().enumerate() {
+					if self.entries[i].toast.style == ToastStyle::Compact && !self.entries[i].toast.closable {
+						continue;
+					}
 					if card.contains_point(*position) {
 						if self.entries[i].toast.closable {
 							self.entries[i].dismissing.set(true);
@@ -606,5 +747,35 @@ impl Widget for ToastHost {
 
 			_ => EventResponse::Ignored,
 		}
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn compact_toast_is_tight_capsule_and_card_stays_full() {
+		let mut tree = UiTree::new();
+		let host_id = Toast::show_compact(&mut tree, "Beğenildi");
+		tree.layout_all(Vec2::new(412.0, 915.0));
+
+		let host = tree.get_widget::<ToastHost>(host_id).unwrap();
+		assert_eq!(host.position, ToastPosition::BottomCenter);
+		assert_eq!(host.entries.len(), 1);
+		assert_eq!(host.entries[0].toast.style, ToastStyle::Compact);
+		assert!(!host.entries[0].toast.closable);
+		assert!(host.entries[0].card_width < 200.0, "compact width was {}", host.entries[0].card_width);
+		assert!(host.entries[0].card_height <= 44.0, "compact height was {}", host.entries[0].card_height);
+
+		let mut tree2 = UiTree::new();
+		let card_host_id = Toast::show(&mut tree2, "Normal toast message");
+		tree2.layout_all(Vec2::new(412.0, 915.0));
+
+		let card_host = tree2.get_widget::<ToastHost>(card_host_id).unwrap();
+		assert_eq!(card_host.entries[0].toast.style, ToastStyle::Card);
+		assert_eq!(card_host.entries[0].card_width, 320.0);
+		assert!(card_host.entries[0].card_height >= 48.0);
 	}
 }

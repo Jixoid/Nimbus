@@ -82,7 +82,7 @@ pub use text_editor::{LineStyle, TextEdit, TextEditor, TextSplice};
 pub use switch::{Switch, SwitchBuilder};
 pub use tabs::{Tabs, TabsBuilder};
 pub use titlebar::{TitleAlign, TitleBar, TitleBarBuilder};
-pub use toast::{Toast, ToastBuilder, ToastHost, ToastKind, ToastPosition};
+pub use toast::{Toast, ToastBuilder, ToastHost, ToastKind, ToastPosition, ToastStyle};
 pub use tooltip::{ToolTip, ToolTipBuilder, Tooltip, TooltipBuilder, TooltipPosition};
 pub use treeview::{TreeItem, TreePath, TreeView, TreeViewBuilder};
 pub use viewport::{Viewport, ViewportBuilder};
