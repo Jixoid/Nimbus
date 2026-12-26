@@ -137,6 +137,7 @@ pub struct CodeEditor {
 	editor: TextEditor,
 	pub font: FontId,
 	pub font_size: f32,
+	color: DColor,
 	/// What a comment line starts with; `Ctrl+/` needs it.
 	pub line_comment: String,
 	/// Called with the whole text.
@@ -180,6 +181,7 @@ impl Default for CodeEditor {
 			editor,
 			font: FontManager::mono(),
 			font_size: 14.0,
+			color: MonetRole::SurfaceContainerLowest.into(),
 			line_comment: String::new(),
 			on_changed: None,
 			on_request: RefCell::new(None),
@@ -1160,7 +1162,7 @@ impl Widget for CodeEditor {
 		self.list_rect.set(None);
 		let monet = &ctx.theme.monet;
 		let (area, cell, cursor) = (self.text_rect(), self.cell(), self.cursor());
-		canvas.draw(RectShape::new(ctx.bounds, monet[MonetRole::SurfaceContainerLowest]));
+		canvas.draw(RectShape::new(ctx.bounds, self.color.get(monet)));
 
 		let first = ((self.scroll_y.offset / cell.y) as usize).min(self.lines.len() - 1);
 		let last = (first + (area.height() / cell.y) as usize + 1).min(self.lines.len() - 1);
@@ -1177,7 +1179,7 @@ impl Widget for CodeEditor {
 		if self.selection().is_empty() {
 			let y = self.point_of(cursor).y;
 			let row = Rect::new(ctx.bounds.x(), y, ctx.bounds.width(), cell.y);
-			canvas.draw(RectShape::new(row, monet[MonetRole::SurfaceContainerLow]));
+			canvas.draw(RectShape::new(row, faded(MonetRole::OnSurface, 0.05)));
 		}
 		canvas.pop_clip();
 
@@ -1540,6 +1542,12 @@ impl CodeEditorBuilder {
 
 	pub fn font_size(mut self, size: f32) -> Self {
 		self.inner.font_size = size;
+		self
+	}
+
+	/// The background.
+	pub fn color(mut self, color: impl Into<DColor>) -> Self {
+		self.inner.color = color.into();
 		self
 	}
 
