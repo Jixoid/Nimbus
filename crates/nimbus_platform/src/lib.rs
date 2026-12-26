@@ -7,16 +7,24 @@
 // Copyright Kadir Aydın
 
 
+pub mod back;
 pub mod clipboard;
 pub mod dialog;
 pub mod display;
 pub mod ime;
 pub mod insets;
+pub mod media;
+pub mod notification;
+pub mod permissions;
 pub mod text_panel;
 
+pub use back::*;
 pub use clipboard::*;
 pub use dialog::*;
 pub use display::*;
 pub use ime::*;
 pub use insets::*;
+pub use media::*;
+pub use notification::*;
+pub use permissions::*;
 pub use text_panel::*;

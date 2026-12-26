@@ -35,6 +35,7 @@ pub struct PickedFile {
 	#[cfg(target_os = "android")]
 	pub(crate) uri: String,
 	pub(crate) name: String,
+	pub(crate) is_dir: bool,
 }
 
 impl PickedFile {
@@ -44,16 +45,21 @@ impl PickedFile {
 			.file_name()
 			.map(|n| n.to_string_lossy().into_owned())
 			.unwrap_or_else(|| path.to_string_lossy().into_owned());
-		Self { path, name }
+		let is_dir = path.is_dir();
+		Self { path, name, is_dir }
 	}
 
 	#[cfg(target_os = "android")]
-	pub(crate) fn from_android(uri: String, name: String) -> Self {
-		Self { uri, name }
+	pub(crate) fn from_android(uri: String, name: String, is_dir: bool) -> Self {
+		Self { uri, name, is_dir }
 	}
 
 	pub fn name(&self) -> &str {
 		&self.name
+	}
+
+	pub fn is_dir(&self) -> bool {
+		self.is_dir
 	}
 
 	pub fn path(&self) -> Option<&Path> {

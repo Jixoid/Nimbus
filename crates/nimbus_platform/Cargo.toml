@@ -15,5 +15,8 @@ nimbus_except = { path = "../nimbus_except", default-features = false }
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

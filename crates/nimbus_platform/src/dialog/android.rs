@@ -32,6 +32,7 @@ enum PendingCallback {
 	SingleFile(Box<dyn FnOnce(Option<PickedFile>) + Send>),
 	MultiFile(Box<dyn FnOnce(Option<Vec<PickedFile>>) + Send>),
 	Message(Box<dyn FnOnce(MessageResult) + Send>),
+	Permission(Box<dyn FnOnce(Vec<(String, bool)>) + Send>),
 }
 
 static ANDROID_CTX: OnceLock<AndroidContext> = OnceLock::new();
@@ -117,6 +118,36 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 					sig: "(IIIII)V".into(),
 					fn_ptr: native_on_insets as *mut c_void,
 				},
+				NativeMethod {
+					name: "nativeOnPermissionResult".into(),
+					sig: "(J[Ljava/lang/String;[Z)V".into(),
+					fn_ptr: native_on_permission_result as *mut c_void,
+				},
+				NativeMethod {
+					name: "nativeOnBackStarted".into(),
+					sig: "(FFI)V".into(),
+					fn_ptr: native_on_back_started as *mut c_void,
+				},
+				NativeMethod {
+					name: "nativeOnBackProgressed".into(),
+					sig: "(FFI)V".into(),
+					fn_ptr: native_on_back_progressed as *mut c_void,
+				},
+				NativeMethod {
+					name: "nativeOnBackCommitted".into(),
+					sig: "()V".into(),
+					fn_ptr: native_on_back_committed as *mut c_void,
+				},
+				NativeMethod {
+					name: "nativeOnBackCancelled".into(),
+					sig: "()V".into(),
+					fn_ptr: native_on_back_cancelled as *mut c_void,
+				},
+				NativeMethod {
+					name: "nativeOnMediaAction".into(),
+					sig: "(IJ)V".into(),
+					fn_ptr: native_on_media_action as *mut c_void,
+				},
 			];
 			if let Err(e) = env.register_native_methods(&cls, &natives) {
 				nimbus_warn!("Failed to register NimbusActivity native methods (using plain NativeActivity?): {e}");
@@ -181,14 +212,15 @@ extern "system" fn native_on_file_result(
 			} else {
 				uri.clone()
 			};
-			files.push(PickedFile::from_android(uri, name));
+			let is_dir = uri.contains("/tree/") && !uri.contains("/document/");
+			files.push(PickedFile::from_android(uri, name, is_dir));
 		}
 	}
 
 	match cb {
 		PendingCallback::SingleFile(f) => f(files.into_iter().next()),
 		PendingCallback::MultiFile(f) => f(if files.is_empty() { None } else { Some(files) }),
-		PendingCallback::Message(_) => {}
+		PendingCallback::Message(_) | PendingCallback::Permission(_) => {}
 	}
 }
 
@@ -235,7 +267,7 @@ fn open_document_picker(dlg: FileDialog, multiple: bool, cb: PendingCallback) {
 		match cb {
 			PendingCallback::SingleFile(f) => f(None),
 			PendingCallback::MultiFile(f) => f(None),
-			PendingCallback::Message(_) => {}
+			PendingCallback::Message(_) | PendingCallback::Permission(_) => {}
 		}
 		return;
 	};
@@ -274,7 +306,7 @@ fn open_document_picker(dlg: FileDialog, multiple: bool, cb: PendingCallback) {
 			match cb {
 				PendingCallback::SingleFile(f) => f(None),
 				PendingCallback::MultiFile(f) => f(None),
-				PendingCallback::Message(_) => {}
+				PendingCallback::Message(_) | PendingCallback::Permission(_) => {}
 			}
 		}
 	}
@@ -671,7 +703,7 @@ pub fn list_tree_children(tree_uri: &str) -> io::Result<Vec<PickedFile>> {
 	let len = env.get_array_length(&arr).unwrap_or(0);
 	let mut out = Vec::new();
 	let mut i = 0;
-	while i + 1 < len {
+	while i + 2 < len {
 		let u = env
 			.get_object_array_element(&arr, i)
 			.ok()
@@ -680,10 +712,264 @@ pub fn list_tree_children(tree_uri: &str) -> io::Result<Vec<PickedFile>> {
 			.get_object_array_element(&arr, i + 1)
 			.ok()
 			.and_then(|o| env.get_string(&JString::from(o)).ok().map(String::from));
+		let d = env
+			.get_object_array_element(&arr, i + 2)
+			.ok()
+			.and_then(|o| env.get_string(&JString::from(o)).ok().map(String::from));
 		if let (Some(uri), Some(name)) = (u, n) {
-			out.push(PickedFile::from_android(uri, name));
+			let is_dir = d.as_deref() == Some("1");
+			out.push(PickedFile::from_android(uri, name, is_dir));
 		}
-		i += 2;
+		i += 3;
 	}
 	Ok(out)
+}
+
+extern "system" fn native_on_permission_result(
+	mut env: JNIEnv<'_>,
+	_class: JClass<'_>,
+	request_id: jlong,
+	perms_arr: JObjectArray<'_>,
+	granted_arr: jni::objects::JBooleanArray<'_>,
+) {
+	let cb = pending_map().lock().unwrap().remove(&(request_id as i64));
+	let Some(PendingCallback::Permission(f)) = cb else {
+		return;
+	};
+	let mut results = Vec::new();
+	if !perms_arr.is_null() && !granted_arr.is_null() {
+		let len = env.get_array_length(&perms_arr).unwrap_or(0).max(0) as usize;
+		let mut flags = vec![0u8; len];
+		let _ = env.get_boolean_array_region(&granted_arr, 0, &mut flags);
+		for (i, flag) in flags.into_iter().enumerate() {
+			if let Ok(obj) = env.get_object_array_element(&perms_arr, i as i32)
+				&& let Ok(name) = env.get_string(&JString::from(obj))
+			{
+				results.push((String::from(name), flag != 0));
+			}
+		}
+	}
+	f(results);
+}
+
+pub fn has_permission(permission: &str) -> bool {
+	let Some(ctx) = ANDROID_CTX.get() else {
+		return false;
+	};
+	let Ok(mut env) = ctx.vm.attach_current_thread() else {
+		return false;
+	};
+	let Ok(j_perm) = env.new_string(permission) else {
+		return false;
+	};
+	env.call_method(&ctx.activity, "hasPermission", "(Ljava/lang/String;)Z", &[(&j_perm).into()])
+		.and_then(|v| v.z())
+		.unwrap_or_else(|e| {
+			let _ = env.exception_clear();
+			nimbus_warn!("Failed to call hasPermission: {e}");
+			false
+		})
+}
+
+pub fn request_permissions_async(permissions: &[&str], cb: impl FnOnce(Vec<(String, bool)>) + Send + 'static) {
+	let Some(ctx) = ANDROID_CTX.get() else {
+		cb(permissions.iter().map(|p| ((*p).to_string(), false)).collect());
+		return;
+	};
+	let req_id = NEXT_REQ_ID.fetch_add(1, Ordering::Relaxed);
+	pending_map()
+		.lock()
+		.unwrap()
+		.insert(req_id, PendingCallback::Permission(Box::new(cb)));
+
+	let call_res = (|| -> jni::errors::Result<()> {
+		let mut env = ctx.vm.attach_current_thread()?;
+		let string_cls = env.find_class("java/lang/String")?;
+		let empty = env.new_string("")?;
+		let arr = env.new_object_array(permissions.len() as i32, string_cls, &empty)?;
+		for (i, p) in permissions.iter().enumerate() {
+			let s = env.new_string(*p)?;
+			env.set_object_array_element(&arr, i as i32, s)?;
+		}
+		env.call_method(
+			&ctx.activity,
+			"requestPermissionsNative",
+			"(J[Ljava/lang/String;)V",
+			&[(req_id as jlong).into(), (&arr).into()],
+		)?;
+		Ok(())
+	})();
+
+	if let Err(e) = call_res {
+		nimbus_warn!("Failed to request permissions: {e}");
+		if let Some(PendingCallback::Permission(f)) = pending_map().lock().unwrap().remove(&req_id) {
+			f(permissions.iter().map(|p| ((*p).to_string(), false)).collect());
+		}
+	}
+}
+
+extern "system" fn native_on_back_started(_env: JNIEnv<'_>, _class: JClass<'_>, progress: jni::sys::jfloat, y: jni::sys::jfloat, edge: jint) {
+	crate::back::push_back_event(crate::back::BackEvent::Started {
+		progress,
+		y,
+		edge: crate::back::BackEdge::from_android(edge),
+	});
+}
+
+extern "system" fn native_on_back_progressed(_env: JNIEnv<'_>, _class: JClass<'_>, progress: jni::sys::jfloat, y: jni::sys::jfloat, edge: jint) {
+	crate::back::push_back_event(crate::back::BackEvent::Progressed {
+		progress,
+		y,
+		edge: crate::back::BackEdge::from_android(edge),
+	});
+}
+
+extern "system" fn native_on_back_committed(_env: JNIEnv<'_>, _class: JClass<'_>) {
+	crate::back::push_back_event(crate::back::BackEvent::Committed);
+}
+
+extern "system" fn native_on_back_cancelled(_env: JNIEnv<'_>, _class: JClass<'_>) {
+	crate::back::push_back_event(crate::back::BackEvent::Cancelled);
+}
+
+pub fn set_back_intercept(enabled: bool) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return };
+	if let Err(e) = env.call_method(&ctx.activity, "setBackIntercept", "(Z)V", &[enabled.into()]) {
+		let _ = env.exception_clear();
+		nimbus_warn!("Failed to call setBackIntercept: {e}");
+	}
+}
+
+pub fn show_notification(notif: &crate::notification::Notification) -> Result<(), String> {
+	let ctx = ANDROID_CTX
+		.get()
+		.ok_or_else(|| "Android context not initialized".to_string())?;
+	let mut env = ctx.vm.attach_current_thread().map_err(|e| format!("JNI attach failed: {e}"))?;
+	let j_cid = env.new_string(&notif.channel_id).map_err(|e| e.to_string())?;
+	let j_cname = env.new_string(&notif.channel_name).map_err(|e| e.to_string())?;
+	let j_title = env.new_string(&notif.title).map_err(|e| e.to_string())?;
+	let j_body = env.new_string(&notif.body).map_err(|e| e.to_string())?;
+	env.call_method(
+		&ctx.activity,
+		"showNotification",
+		"(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V",
+		&[
+			(notif.id as jint).into(),
+			(&j_cid).into(),
+			(&j_cname).into(),
+			(&j_title).into(),
+			(&j_body).into(),
+			notif.silent.into(),
+		],
+	)
+	.map_err(|e| {
+		let _ = env.exception_clear();
+		format!("showNotification failed: {e}")
+	})?;
+	Ok(())
+}
+
+pub fn cancel_notification(id: u32) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return };
+	if let Err(e) = env.call_method(&ctx.activity, "cancelNotification", "(I)V", &[(id as jint).into()]) {
+		let _ = env.exception_clear();
+		nimbus_warn!("Failed to call cancelNotification: {e}");
+	}
+}
+
+extern "system" fn native_on_media_action(_env: JNIEnv<'_>, _class: JClass<'_>, kind: jint, seek_ms: jlong) {
+	use crate::media::{MediaAction, dispatch_media_action};
+	let action = match kind {
+		0 => MediaAction::Play,
+		1 => MediaAction::Pause,
+		2 => MediaAction::Toggle,
+		3 => MediaAction::Next,
+		4 => MediaAction::Previous,
+		5 => MediaAction::Stop,
+		6 => MediaAction::Seek(std::time::Duration::from_millis(seek_ms.max(0) as u64)),
+		_ => return,
+	};
+	dispatch_media_action(action);
+}
+
+pub fn media_set_metadata(meta: &crate::media::MediaMetadata) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return };
+	let Ok(j_title) = env.new_string(&meta.title) else { return };
+	let Ok(j_artist) = env.new_string(&meta.artist) else { return };
+	let Ok(j_album) = env.new_string(&meta.album) else { return };
+	let dur_ms = meta.duration.map(|d| d.as_millis() as jlong).unwrap_or(-1);
+
+	let art_arr = if let Some(art) = &meta.artwork
+		&& art.width > 0
+		&& art.height > 0
+		&& art.rgba.len() == (art.width as usize) * (art.height as usize) * 4
+	{
+		let mut argb = Vec::with_capacity((art.width as usize) * (art.height as usize));
+		let mut p = 0;
+		while p + 3 < art.rgba.len() {
+			let r = art.rgba[p] as i32;
+			let g = art.rgba[p + 1] as i32;
+			let b = art.rgba[p + 2] as i32;
+			let a = art.rgba[p + 3] as i32;
+			argb.push((a << 24) | (r << 16) | (g << 8) | b);
+			p += 4;
+		}
+		match env.new_int_array(argb.len() as i32) {
+			Ok(arr) => {
+				let _ = env.set_int_array_region(&arr, 0, &argb);
+				Some((arr, art.width as jint, art.height as jint))
+			}
+			Err(_) => None,
+		}
+	} else {
+		None
+	};
+
+	let res = if let Some((arr, w, h)) = art_arr {
+		env.call_method(
+			&ctx.activity,
+			"mediaSetMetadata",
+			"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J[III)V",
+			&[(&j_title).into(), (&j_artist).into(), (&j_album).into(), dur_ms.into(), (&arr).into(), w.into(), h.into()],
+		)
+	} else {
+		let null_obj = JObject::null();
+		env.call_method(
+			&ctx.activity,
+			"mediaSetMetadata",
+			"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J[III)V",
+			&[(&j_title).into(), (&j_artist).into(), (&j_album).into(), dur_ms.into(), (&null_obj).into(), 0i32.into(), 0i32.into()],
+		)
+	};
+	if let Err(e) = res {
+		let _ = env.exception_clear();
+		nimbus_warn!("Failed to call mediaSetMetadata: {e}");
+	}
+}
+
+pub fn media_set_playback(state: crate::media::MediaPlaybackState, position: std::time::Duration) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return };
+	let code: jint = match state {
+		crate::media::MediaPlaybackState::Stopped => 0,
+		crate::media::MediaPlaybackState::Playing => 1,
+		crate::media::MediaPlaybackState::Paused => 2,
+	};
+	let pos_ms = position.as_millis() as jlong;
+	if let Err(e) = env.call_method(&ctx.activity, "mediaSetPlayback", "(IJ)V", &[code.into(), pos_ms.into()]) {
+		let _ = env.exception_clear();
+		nimbus_warn!("Failed to call mediaSetPlayback: {e}");
+	}
+}
+
+pub fn media_set_active(active: bool) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	let Ok(mut env) = ctx.vm.attach_current_thread() else { return };
+	if let Err(e) = env.call_method(&ctx.activity, "mediaSetActive", "(Z)V", &[active.into()]) {
+		let _ = env.exception_clear();
+		nimbus_warn!("Failed to call mediaSetActive: {e}");
+	}
 }

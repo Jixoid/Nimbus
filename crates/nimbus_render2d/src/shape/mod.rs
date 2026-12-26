@@ -13,10 +13,12 @@ use nimbus_rhi::{Format, VertexAttribute, VertexBufferLayout};
 mod curve;
 mod rect;
 mod text;
+mod triangle;
 
 pub use curve::*;
 pub use rect::*;
 pub use text::*;
+pub use triangle::*;
 
 
 /// `attributes` are (location, format, offset in `T`).

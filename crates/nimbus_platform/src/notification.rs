@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+/// A cross-platform native OS notification.
+#[derive(Clone, Debug)]
+pub struct Notification {
+	pub id: u32,
+	pub title: String,
+	pub body: String,
+	pub channel_id: String,
+	pub channel_name: String,
+	pub silent: bool,
+}
+
+impl Notification {
+	pub fn new(title: impl Into<String>) -> Self {
+		Self {
+			id: 1,
+			title: title.into(),
+			body: String::new(),
+			channel_id: "nimbus_default".to_string(),
+			channel_name: "General".to_string(),
+			silent: false,
+		}
+	}
+
+	pub fn id(mut self, id: u32) -> Self {
+		self.id = id;
+		self
+	}
+
+	pub fn body(mut self, body: impl Into<String>) -> Self {
+		self.body = body.into();
+		self
+	}
+
+	pub fn channel(mut self, id: impl Into<String>, name: impl Into<String>) -> Self {
+		self.channel_id = id.into();
+		self.channel_name = name.into();
+		self
+	}
+
+	pub fn silent(mut self, silent: bool) -> Self {
+		self.silent = silent;
+		self
+	}
+
+	pub fn show(&self) -> Result<(), String> {
+		#[cfg(target_os = "android")]
+		return crate::dialog::android::show_notification(self);
+
+		#[cfg(target_os = "linux")]
+		return linux::show(self);
+
+		#[cfg(not(any(target_os = "android", target_os = "linux")))]
+		Ok(())
+	}
+}
+
+pub fn cancel_notification(id: u32) {
+	#[cfg(target_os = "android")]
+	crate::dialog::android::cancel_notification(id);
+
+	#[cfg(target_os = "linux")]
+	linux::cancel(id);
+
+	#[cfg(not(any(target_os = "android", target_os = "linux")))]
+	let _ = id;
+}
+
+
+#[cfg(target_os = "linux")]
+mod linux {
+	use std::collections::HashMap;
+	use zbus::blocking::Connection;
+	use zbus::zvariant::Value;
+
+	use super::Notification;
+
+	pub fn show(notif: &Notification) -> Result<(), String> {
+		let conn = Connection::session().map_err(|e| format!("D-Bus session unavailable: {e}"))?;
+		let actions: Vec<&str> = Vec::new();
+		let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
+		if notif.silent {
+			hints.insert("suppress-sound", Value::from(true));
+		}
+		let _: u32 = conn
+			.call_method(
+				Some("org.freedesktop.Notifications"),
+				"/org/freedesktop/Notifications",
+				Some("org.freedesktop.Notifications"),
+				"Notify",
+				&("Nimbus", notif.id, "", notif.title.as_str(), notif.body.as_str(), actions, hints, -1i32),
+			)
+			.map_err(|e| format!("Notify call failed: {e}"))?
+			.body()
+			.deserialize()
+			.map_err(|e| format!("Notify reply decode failed: {e}"))?;
+		Ok(())
+	}
+
+	pub fn cancel(id: u32) {
+		let Ok(conn) = Connection::session() else { return };
+		let _ = conn.call_method(
+			Some("org.freedesktop.Notifications"),
+			"/org/freedesktop/Notifications",
+			Some("org.freedesktop.Notifications"),
+			"CloseNotification",
+			&(id,),
+		);
+	}
+}

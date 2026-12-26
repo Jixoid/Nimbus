@@ -598,13 +598,26 @@ impl ApplicationHandler for AppRunner {
 		self.theme_was_animating = theme_animating;
 
 		let has_ime = nimbus_platform::ime::has_pending_ime_events();
+		let back_events = if nimbus_platform::back::has_pending_back_events() {
+			nimbus_platform::back::drain_back_events()
+		} else {
+			Vec::new()
+		};
 		let insets = nimbus_platform::insets::system_insets();
+		let mut any_wants_back = false;
 		for window in self.windows.values_mut() {
 			window.set_system_insets(insets);
 			if !window.tree.task_queue.is_empty() || has_ime {
 				window.process_tasks();
 			}
+			for ev in &back_events {
+				window.dispatch_back(*ev);
+			}
+			if window.wants_back() {
+				any_wants_back = true;
+			}
 		}
+		nimbus_platform::back::set_back_intercept(any_wants_back);
 
 		self.collect_window_app_tasks();
 		if !self.task_queue.is_empty() {

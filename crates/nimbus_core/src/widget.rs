@@ -20,6 +20,7 @@ use crate::method::MethodCallback;
 use crate::shortcut::Shortcut;
 use crate::text_touch::TextSelection;
 use crate::property::{PropertyCtx, PropertyError, PropertyValue};
+use crate::id::ObjectID;
 
 
 pub trait AsAny: 'static {
@@ -60,6 +61,21 @@ pub trait Widget: AsAny + 'static {
 
 	fn children_stretch(&self) -> Option<([f32; 2], [f32; 2])> {
 		None
+	}
+
+	/// Optional `(origin, scale, offset)` transform applied to all drawn children.
+	fn children_transform(&self) -> Option<([f32; 2], [f32; 2], [f32; 2])> {
+		self.children_stretch().map(|(origin, scale)| (origin, scale, [0.0, 0.0]))
+	}
+
+	/// Optional `(origin, scale, offset)` transform applied to a single direct child (e.g. page transitions).
+	fn child_transform(&self, _child: ObjectID) -> Option<([f32; 2], [f32; 2], [f32; 2])> {
+		None
+	}
+
+	/// Returns `true` when this widget can handle a system back navigation event right now.
+	fn wants_back(&self) -> bool {
+		false
 	}
 
 	fn blocks_touch_scroll(&self, _delta: Vec2<f32>) -> bool {
@@ -164,6 +180,18 @@ impl Widget for Box<dyn Widget> {
 
 	fn children_stretch(&self) -> Option<([f32; 2], [f32; 2])> {
 		(**self).children_stretch()
+	}
+
+	fn children_transform(&self) -> Option<([f32; 2], [f32; 2], [f32; 2])> {
+		(**self).children_transform()
+	}
+
+	fn child_transform(&self, child: ObjectID) -> Option<([f32; 2], [f32; 2], [f32; 2])> {
+		(**self).child_transform(child)
+	}
+
+	fn wants_back(&self) -> bool {
+		(**self).wants_back()
 	}
 
 	fn blocks_touch_scroll(&self, delta: Vec2<f32>) -> bool {

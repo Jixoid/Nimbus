@@ -6,17 +6,18 @@
 //
 // Copyright Kadir Aydın
 
-use nimbus_math::Rect;
+use nimbus_math::{Color, Rect, Vec2};
 use nimbus_rhi::{
 	AllocationCreate, AllocationLocation, Allocator, Buffer, BufferBuilder, BufferUsage, Device, Format, PipelineManager, RecordGraphics,
 	Rect2D, ShaderStage, Uploader,
 };
 
-use crate::{CurveShape, RectShape, TextShape};
+use crate::{CurveShape, RectShape, TextShape, TriangleShape};
 use crate::atlas::GlyphAtlas;
 use crate::{CurveInstance, CurvePipeline, CurvePushConstants};
 use crate::{RectInstance, RectPipeline, RectPushConstants};
 use crate::{GlyphInstance, TextPipeline, TextPushConstants};
+use crate::{TriangleInstance, TrianglePipeline, TrianglePushConstants};
 
 const INITIAL_BUFFER_CAPACITY: usize = 1024;
 const FRAME_BUFFER_SLOTS: usize = 3;
@@ -28,12 +29,16 @@ pub enum DrawBatch {
 	Rects { start: u32, count: u32, clip: Option<Rect<f32>>, texture: Option<u32> },
 	Text { start: u32, count: u32, clip: Option<Rect<f32>> },
 	Curves { start: u32, count: u32, clip: Option<Rect<f32>> },
+	Triangles { start: u32, count: u32, clip: Option<Rect<f32>> },
 }
 
 impl DrawBatch {
 	pub fn clip(&self) -> Option<Rect<f32>> {
 		match self {
-			DrawBatch::Rects { clip, .. } | DrawBatch::Text { clip, .. } | DrawBatch::Curves { clip, .. } => *clip,
+			DrawBatch::Rects { clip, .. }
+			| DrawBatch::Text { clip, .. }
+			| DrawBatch::Curves { clip, .. }
+			| DrawBatch::Triangles { clip, .. } => *clip,
 		}
 	}
 }
@@ -43,6 +48,16 @@ impl DrawBatch {
 pub struct CanvasTransform {
 	pub origin: [f32; 2],
 	pub scale: [f32; 2],
+	pub offset: [f32; 2],
+}
+
+impl CanvasTransform {
+	pub fn apply(&self, p: [f32; 2]) -> [f32; 2] {
+		[
+			self.origin[0] + (p[0] - self.origin[0]) * self.scale[0] + self.offset[0],
+			self.origin[1] + (p[1] - self.origin[1]) * self.scale[1] + self.offset[1],
+		]
+	}
 }
 
 
@@ -50,16 +65,19 @@ pub struct Canvas2D {
 	rect_pipeline: RectPipeline,
 	text_pipeline: TextPipeline,
 	curve_pipeline: CurvePipeline,
+	triangle_pipeline: TrianglePipeline,
 	atlas: GlyphAtlas,
 	rect_instances: Vec<RectInstance>,
 	glyph_instances: Vec<GlyphInstance>,
 	curve_instances: Vec<CurveInstance>,
+	triangle_instances: Vec<TriangleInstance>,
 	batches: Vec<DrawBatch>,
 	clip_stack: Vec<Rect<f32>>,
 	transform_stack: Vec<CanvasTransform>,
 	rect_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
 	glyph_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
 	curve_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
+	triangle_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
 	frame_slot: usize,
 	scale_factor: f32,
 	texture_array: bool,
@@ -71,22 +89,26 @@ impl Canvas2D {
 		let rect_pipeline = RectPipeline::new(pipeline_manager, color_format, texture_array);
 		let text_pipeline = TextPipeline::new(pipeline_manager, color_format, texture_array);
 		let curve_pipeline = CurvePipeline::new(pipeline_manager, color_format);
+		let triangle_pipeline = TrianglePipeline::new(pipeline_manager, color_format);
 		let atlas = GlyphAtlas::new(device, allocator);
 
 		Self {
 			rect_pipeline,
 			text_pipeline,
 			curve_pipeline,
+			triangle_pipeline,
 			atlas,
 			rect_instances: Vec::with_capacity(INITIAL_BUFFER_CAPACITY),
 			glyph_instances: Vec::with_capacity(INITIAL_BUFFER_CAPACITY),
 			curve_instances: Vec::with_capacity(256),
+			triangle_instances: Vec::with_capacity(256),
 			batches: Vec::with_capacity(INITIAL_BUFFER_CAPACITY),
 			clip_stack: Vec::new(),
 			transform_stack: Vec::new(),
 			rect_buffers: std::array::from_fn(|_| None),
 			glyph_buffers: std::array::from_fn(|_| None),
 			curve_buffers: std::array::from_fn(|_| None),
+			triangle_buffers: std::array::from_fn(|_| None),
 			frame_slot: 0,
 			scale_factor: 1.0,
 			texture_array,
@@ -105,27 +127,34 @@ impl Canvas2D {
 		self.rect_instances.clear();
 		self.glyph_instances.clear();
 		self.curve_instances.clear();
+		self.triangle_instances.clear();
 		self.batches.clear();
 		self.clip_stack.clear();
 		self.transform_stack.clear();
 	}
 
-	pub fn push_stretch(&mut self, origin: [f32; 2], scale: [f32; 2]) {
+	pub fn push_transform(&mut self, origin: [f32; 2], scale: [f32; 2], offset: [f32; 2]) {
 		let next = match self.transform_stack.last() {
 			Some(prev) => CanvasTransform {
-				origin: [
-					prev.origin[0] + (origin[0] - prev.origin[0]) * prev.scale[0],
-					prev.origin[1] + (origin[1] - prev.origin[1]) * prev.scale[1],
-				],
+				origin: prev.apply(origin),
 				scale: [prev.scale[0] * scale[0], prev.scale[1] * scale[1]],
+				offset: [prev.offset[0] + offset[0] * prev.scale[0], prev.offset[1] + offset[1] * prev.scale[1]],
 			},
-			None => CanvasTransform { origin, scale },
+			None => CanvasTransform { origin, scale, offset },
 		};
 		self.transform_stack.push(next);
 	}
 
-	pub fn pop_stretch(&mut self) {
+	pub fn pop_transform(&mut self) {
 		self.transform_stack.pop();
+	}
+
+	pub fn push_stretch(&mut self, origin: [f32; 2], scale: [f32; 2]) {
+		self.push_transform(origin, scale, [0.0, 0.0]);
+	}
+
+	pub fn pop_stretch(&mut self) {
+		self.pop_transform();
 	}
 
 	pub fn current_transform(&self) -> Option<CanvasTransform> {
@@ -134,12 +163,10 @@ impl Canvas2D {
 
 	pub fn push_clip(&mut self, clip: Rect<f32>) {
 		let transformed = match self.transform_stack.last() {
-			Some(t) => Rect::new(
-				t.origin[0] + (clip.x() - t.origin[0]) * t.scale[0],
-				t.origin[1] + (clip.y() - t.origin[1]) * t.scale[1],
-				clip.width() * t.scale[0],
-				clip.height() * t.scale[1],
-			),
+			Some(t) => {
+				let min = t.apply([clip.x(), clip.y()]);
+				Rect::new(min[0], min[1], clip.width() * t.scale[0], clip.height() * t.scale[1])
+			}
 			None => clip,
 		};
 		let effective = match self.clip_stack.last() {
@@ -163,6 +190,17 @@ impl Canvas2D {
 		T: DrawShape,
 	{
 		DrawShape::draw(self, shape);
+	}
+
+	/// Draws a convex or star-shaped polygon as a triangle fan anchored at `points[0]`.
+	pub fn draw_polygon(&mut self, points: &[Vec2<f32>], color: Color<f32>) {
+		if points.len() < 3 {
+			return;
+		}
+		let p0 = points[0];
+		for i in 1..(points.len() - 1) {
+			self.draw(TriangleShape::new(p0, points[i], points[i + 1], color));
+		}
 	}
 
 	pub fn measure_text(&self, text: &str, font_size: f32) -> (f32, f32) {
@@ -269,11 +307,40 @@ impl Canvas2D {
 			}
 		}
 
+		// Prepare triangle buffer for this frame slot if needed
+		if !self.triangle_instances.is_empty() {
+			let byte_size = (self.triangle_instances.len() * std::mem::size_of::<TriangleInstance>()) as u64;
+
+			let needs_realloc = match &self.triangle_buffers[slot] {
+				Some(buf) => buf.size() < byte_size,
+				None => true,
+			};
+
+			if needs_realloc {
+				let alloc_size = byte_size
+					.max(256u64 * std::mem::size_of::<TriangleInstance>() as u64)
+					.next_power_of_two();
+				self.triangle_buffers[slot] = Some(
+					BufferBuilder::new(alloc_size)
+						.usage(BufferUsage::VertexBuffer)
+						.create(AllocationCreate::Mapped | AllocationCreate::HostSequentialWrite)
+						.location(AllocationLocation::PreferHost)
+						.build(allocator),
+				);
+			}
+
+			if let Some(buf) = &mut self.triangle_buffers[slot] {
+				let slice = unsafe { std::slice::from_raw_parts(self.triangle_instances.as_ptr() as *const u8, byte_size as usize) };
+				buf.write_bytes(0, slice).expect("Failed to write triangle instances to GPU buffer");
+			}
+		}
+
 		#[derive(Copy, Clone, PartialEq, Eq)]
 		enum ActivePipeline {
 			Rect,
 			Text,
 			Curve,
+			Triangle,
 		}
 
 		let mut current_scissor: Option<Rect2D> = None;
@@ -352,6 +419,20 @@ impl Canvas2D {
 						rec.draw(6, *count, 0, *start);
 					}
 				}
+				DrawBatch::Triangles { start, count, .. } => {
+					if let Some(buf) = &self.triangle_buffers[slot] {
+						if active_pipeline != Some(ActivePipeline::Triangle) {
+							rec.bind_pipeline(self.triangle_pipeline.pipeline());
+							rec.bind_vertex_buffer(0, buf.as_ref(), 0);
+							let pc = TrianglePushConstants {
+								screen_size,
+							};
+							rec.push_constant(ShaderStage::Vertex, 0, &pc);
+							active_pipeline = Some(ActivePipeline::Triangle);
+						}
+						rec.draw(6, *count, 0, *start);
+					}
+				}
 			}
 		}
 	}
@@ -366,12 +447,8 @@ impl DrawShape for RectShape {
 	fn draw(canvas: &mut Canvas2D, mut shape: Self) {
 		if let Some(t) = canvas.current_transform() {
 			let [x, y, w, h] = shape.inst.rect;
-			shape.inst.rect = [
-				t.origin[0] + (x - t.origin[0]) * t.scale[0],
-				t.origin[1] + (y - t.origin[1]) * t.scale[1],
-				w * t.scale[0],
-				h * t.scale[1],
-			];
+			let min = t.apply([x, y]);
+			shape.inst.rect = [min[0], min[1], w * t.scale[0], h * t.scale[1]];
 		}
 		let clip = canvas.current_clip();
 		let idx = canvas.rect_instances.len() as u32;
@@ -413,18 +490,9 @@ impl DrawShape for CurveShape {
 		let tf = canvas.current_transform();
 		for mut inst in shape.instances[..shape.count].iter().copied() {
 			if let Some(t) = tf {
-				inst.p0 = [
-					t.origin[0] + (inst.p0[0] - t.origin[0]) * t.scale[0],
-					t.origin[1] + (inst.p0[1] - t.origin[1]) * t.scale[1],
-				];
-				inst.p1 = [
-					t.origin[0] + (inst.p1[0] - t.origin[0]) * t.scale[0],
-					t.origin[1] + (inst.p1[1] - t.origin[1]) * t.scale[1],
-				];
-				inst.p2 = [
-					t.origin[0] + (inst.p2[0] - t.origin[0]) * t.scale[0],
-					t.origin[1] + (inst.p2[1] - t.origin[1]) * t.scale[1],
-				];
+				inst.p0 = t.apply(inst.p0);
+				inst.p1 = t.apply(inst.p1);
+				inst.p2 = t.apply(inst.p2);
 			}
 			canvas.curve_instances.push(inst);
 		}
@@ -439,6 +507,31 @@ impl DrawShape for CurveShape {
 		}
 
 		canvas.batches.push(DrawBatch::Curves { start, count: added, clip });
+	}
+}
+
+impl DrawShape for TriangleShape {
+	fn draw(canvas: &mut Canvas2D, mut shape: Self) {
+		if let Some(t) = canvas.current_transform() {
+			shape.inst.p0 = t.apply(shape.inst.p0);
+			shape.inst.p1 = t.apply(shape.inst.p1);
+			shape.inst.p2 = t.apply(shape.inst.p2);
+			shape.inst.radius *= (t.scale[0] + t.scale[1]) * 0.5;
+		}
+		let clip = canvas.current_clip();
+		let start = canvas.triangle_instances.len() as u32;
+		canvas.triangle_instances.push(shape.inst);
+
+		if let Some(DrawBatch::Triangles {
+			count, clip: batch_clip, ..
+		}) = canvas.batches.last_mut()
+			&& *batch_clip == clip
+		{
+			*count += 1;
+			return;
+		}
+
+		canvas.batches.push(DrawBatch::Triangles { start, count: 1, clip });
 	}
 }
 
@@ -473,8 +566,9 @@ impl<'a, 'fface> DrawShape for TextShape<'a, 'fface> {
 					let mut gx = pen_x + glyph.offset[0] / scale;
 					let mut gy = pen_y - glyph.offset[1] / scale - gh;
 					if let Some(t) = canvas.current_transform() {
-						gx = t.origin[0] + (gx - t.origin[0]) * t.scale[0];
-						gy = t.origin[1] + (gy - t.origin[1]) * t.scale[1];
+						let min = t.apply([gx, gy]);
+						gx = min[0];
+						gy = min[1];
 						gw *= t.scale[0];
 						gh *= t.scale[1];
 					}
@@ -508,5 +602,32 @@ impl<'a, 'fface> DrawShape for TextShape<'a, 'fface> {
 			count: glyph_count,
 			clip,
 		});
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn canvas_transform_applies_scale_and_offset() {
+		let tf = CanvasTransform {
+			origin: [100.0, 50.0],
+			scale: [0.9, 0.9],
+			offset: [20.0, -5.0],
+		};
+		assert_eq!(tf.apply([100.0, 50.0]), [120.0, 45.0]);
+		let p = tf.apply([200.0, 150.0]);
+		assert!((p[0] - 210.0).abs() < 1e-4);
+		assert!((p[1] - 135.0).abs() < 1e-4);
+	}
+
+	#[test]
+	fn triangle_shape_clamps_radius() {
+		let tri = TriangleShape::new(Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(5.0, 10.0), Color::WHITE).radius(-3.0);
+		assert_eq!(tri.inst.radius, 0.0);
+		let rounded = TriangleShape::new(Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(5.0, 10.0), Color::WHITE).radius(4.0);
+		assert_eq!(rounded.inst.radius, 4.0);
 	}
 }

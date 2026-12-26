@@ -1301,6 +1301,7 @@ dependencies = [
  "raw-window-handle",
  "rfd",
  "winit",
+ "zbus",
 ]
 
 [[package]]

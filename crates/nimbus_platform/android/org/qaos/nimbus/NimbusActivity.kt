@@ -10,10 +10,14 @@ package org.qaos.nimbus
 
 import android.app.AlertDialog
 import android.app.NativeActivity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.Rect
@@ -53,6 +57,10 @@ import android.view.inputmethod.SelectGesture
 import android.view.inputmethod.SelectRangeGesture
 import android.view.inputmethod.TextAttribute
 import android.widget.FrameLayout
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import java.util.Arrays
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
@@ -61,15 +69,29 @@ import java.util.function.IntConsumer
 
 private const val FILE_REQ_BASE = 0x4E42
 
+@Volatile
+internal var currentNimbusActivity: NimbusActivity? = null
+
+internal fun dispatchNimbusMediaAction(kind: Int, seekMs: Long) {
+    val inst = currentNimbusActivity
+    if (inst != null) {
+        inst.nativeOnMediaAction(kind, seekMs)
+    }
+}
+
 class NimbusActivity: NativeActivity() {
     private var nextActivityCode = FILE_REQ_BASE
     private val pendingActivityRequests = HashMap<Int, Long>()
+    private val pendingPermissionRequests = HashMap<Int, Long>()
+    private var backInterceptEnabled = false
+    private var backCallback: Any? = null
     private var imeView: ImeInputView? = null
     private var imeInputMode: Int = 0
     private val imeEditable: Editable = Editable.Factory.getInstance().newEditable("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        currentNimbusActivity = this
         // The view for text input may get the focus at the start; the keyboard waits for showSoftKeyboard.
         window.setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -79,20 +101,31 @@ class NimbusActivity: NativeActivity() {
     }
 
     // NativeActivity waits here for the native thread, but its event loop never ends (winit), and a process
-    // can have only one. So the process ends with its activity.
+    // can have only one. So the process ends with its activity unless media playback is active.
     override fun onDestroy() {
-        Process.killProcess(Process.myPid())
+        if (currentNimbusActivity === this) {
+            currentNimbusActivity = null
+        }
+        if (!mediaServiceActive) {
+            Process.killProcess(Process.myPid())
+        }
         super.onDestroy()
     }
 
     external fun nativeOnMessageResult(requestId: Long, resultCode: Int)
     external fun nativeOnFileResult(requestId: Long, uris: Array<String>, names: Array<String>)
+    external fun nativeOnPermissionResult(requestId: Long, perms: Array<String>, granted: BooleanArray)
     external fun nativeOnImeCommit(text: String)
     external fun nativeOnImeKey(keyName: String)
     external fun nativeOnImeSetSelection(start: Int, end: Int)
     external fun nativeOnImeGesture(kind: Int, area: FloatArray, byWord: Boolean, text: String)
     external fun nativeOnTextPanel(action: Int)
     external fun nativeOnInsets(left: Int, top: Int, right: Int, bottom: Int, keyboard: Int)
+    external fun nativeOnBackStarted(progress: Float, y: Float, edge: Int)
+    external fun nativeOnBackProgressed(progress: Float, y: Float, edge: Int)
+    external fun nativeOnBackCommitted()
+    external fun nativeOnBackCancelled()
+    external fun nativeOnMediaAction(kind: Int, seekMs: Long)
 
     // System Bars
 
@@ -738,23 +771,33 @@ class NimbusActivity: NativeActivity() {
         val result = ArrayList<String>()
         try {
             val treeUri = Uri.parse(treeUriStr)
-            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val docId = if (DocumentsContract.isDocumentUri(this, treeUri)) {
+                DocumentsContract.getDocumentId(treeUri)
+            } else {
+                DocumentsContract.getTreeDocumentId(treeUri)
+            }
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
             )
             val c = contentResolver.query(childrenUri, projection, null, null, null)
             if (c != null) {
                 try {
                     val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                     val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
                     while (c.moveToNext()) {
                         val childId = if (idIdx >= 0) c.getString(idIdx) else continue
+                        if (childId == null) continue
                         val childName = if (nameIdx >= 0) c.getString(nameIdx) ?: childId else childId
+                        val mime = if (mimeIdx >= 0) c.getString(mimeIdx) else null
+                        val isDir = if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) "1" else "0"
                         val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
                         result.add(childUri.toString())
                         result.add(childName)
+                        result.add(isDir)
                     }
                 } finally {
                     c.close()
@@ -763,5 +806,129 @@ class NimbusActivity: NativeActivity() {
         } catch (_: Exception) {
         }
         return result.toTypedArray()
+    }
+
+    // Runtime Permissions
+
+    fun hasPermission(permission: String): Boolean {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun requestPermissionsNative(requestId: Long, perms: Array<String>) {
+        runOnUiThread {
+            val code = nextActivityCode++
+            pendingPermissionRequests[code] = requestId
+            try {
+                requestPermissions(perms, code)
+            } catch (_: Exception) {
+                pendingPermissionRequests.remove(code)
+                nativeOnPermissionResult(requestId, perms, BooleanArray(perms.size))
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        val requestId = pendingPermissionRequests.remove(requestCode)
+        if (requestId == null) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+            return
+        }
+        val names = Array<String>(permissions.size) { i -> permissions[i] }
+        val granted = BooleanArray(grantResults.size)
+        var i = 0
+        while (i < grantResults.size) {
+            granted[i] = grantResults[i] == PackageManager.PERMISSION_GRANTED
+            i++
+        }
+        nativeOnPermissionResult(requestId, names, granted)
+    }
+
+    // Predictive Back Navigation
+
+    fun setBackIntercept(enabled: Boolean) {
+        runOnUiThread {
+            backInterceptEnabled = enabled
+            if (Build.VERSION.SDK_INT >= 33) {
+                val dispatcher = onBackInvokedDispatcher
+                val existing = backCallback
+                if (enabled && existing == null) {
+                    val cb = if (Build.VERSION.SDK_INT >= 34) {
+                        object : OnBackAnimationCallback {
+                            override fun onBackStarted(backEvent: BackEvent) {
+                                nativeOnBackStarted(backEvent.progress, backEvent.touchY, backEvent.swipeEdge)
+                            }
+                            override fun onBackProgressed(backEvent: BackEvent) {
+                                nativeOnBackProgressed(backEvent.progress, backEvent.touchY, backEvent.swipeEdge)
+                            }
+                            override fun onBackInvoked() {
+                                nativeOnBackCommitted()
+                            }
+                            override fun onBackCancelled() {
+                                nativeOnBackCancelled()
+                            }
+                        }
+                    } else {
+                        OnBackInvokedCallback { nativeOnBackCommitted() }
+                    }
+                    dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+                    backCallback = cb
+                } else if (!enabled && existing != null) {
+                    dispatcher.unregisterOnBackInvokedCallback(existing as OnBackInvokedCallback)
+                    backCallback = null
+                }
+            }
+        }
+    }
+
+    @Deprecated("Fallback for API 29-32")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (backInterceptEnabled) {
+            nativeOnBackCommitted()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    // Native Notifications
+
+    fun showNotification(id: Int, channelId: String, channelName: String, title: String, body: String, silent: Boolean) {
+        runOnUiThread {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return@runOnUiThread
+            val importance = if (silent) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT
+            val channel = NotificationChannel(channelId, channelName, importance)
+            if (silent) {
+                channel.setSound(null, null)
+                channel.enableVibration(false)
+            }
+            nm.createNotificationChannel(channel)
+            val builder = Notification.Builder(this@NimbusActivity, channelId)
+            builder.setSmallIcon(android.R.drawable.ic_dialog_info)
+            builder.setContentTitle(title)
+            builder.setContentText(body)
+            builder.setAutoCancel(true)
+            nm.notify(id, builder.build())
+        }
+    }
+
+    fun cancelNotification(id: Int) {
+        runOnUiThread {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return@runOnUiThread
+            nm.cancel(id)
+        }
+    }
+
+    // Native Media Session Service
+
+    fun mediaSetMetadata(title: String, artist: String, album: String, durationMs: Long, artworkArgb: IntArray?, artWidth: Int, artHeight: Int) {
+        mediaUpdateMetadata(this, title, artist, album, durationMs, artworkArgb, artWidth, artHeight)
+    }
+
+    fun mediaSetPlayback(state: Int, positionMs: Long) {
+        mediaUpdatePlayback(this, state, positionMs)
+    }
+
+    fun mediaSetActive(active: Boolean) {
+        mediaUpdateActive(this, active)
     }
 }

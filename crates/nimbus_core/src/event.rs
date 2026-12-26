@@ -154,6 +154,8 @@ pub enum InputEvent {
 		accepted: bool,
 		effect: DropEffect,
 	},
+	/// System back navigation / predictive back gesture event.
+	Back(nimbus_platform::back::BackEvent),
 }
 
 impl InputEvent {

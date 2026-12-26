@@ -689,17 +689,24 @@ impl UiTree {
 			if node.clip_children {
 				canvas.push_clip(node.bounds);
 			}
-			let stretch = self.widgets.get(id).and_then(|w| w.as_ref()).and_then(|w| w.children_stretch());
-			if let Some((origin, scale)) = stretch {
-				canvas.push_stretch(origin, scale);
+			let transform = self.widgets.get(id).and_then(|w| w.as_ref()).and_then(|w| w.children_transform());
+			if let Some((origin, scale, offset)) = transform {
+				canvas.push_transform(origin, scale, offset);
 			}
 
 			for &child_id in &node.children {
+				let c_tf = self.widgets.get(id).and_then(|w| w.as_ref()).and_then(|w| w.child_transform(child_id));
+				if let Some((origin, scale, offset)) = c_tf {
+					canvas.push_transform(origin, scale, offset);
+				}
 				self.draw_node(child_id, canvas, theme, redraw_requested, layout_requested);
+				if c_tf.is_some() {
+					canvas.pop_transform();
+				}
 			}
 
-			if stretch.is_some() {
-				canvas.pop_stretch();
+			if transform.is_some() {
+				canvas.pop_transform();
 			}
 			if node.clip_children {
 				canvas.pop_clip();
@@ -1745,6 +1752,67 @@ impl UiTree {
 				.and_then(|w| w.as_ref())
 				.map(|w| w.accepts_text_input())
 				.unwrap_or(false)
+	}
+
+	fn collect_visible_back_order(&self, id: ObjectID, out: &mut Vec<ObjectID>) {
+		let Some(node) = self.nodes.get(id) else { return };
+		if !node.visible {
+			return;
+		}
+		out.push(id);
+		for &child in &node.children {
+			self.collect_visible_back_order(child, out);
+		}
+		if let Some(ov) = node.overlay {
+			self.collect_visible_back_order(ov, out);
+		}
+	}
+
+	/// Returns `true` if any visible widget or overlay currently wants to intercept back navigation.
+	pub fn wants_back(&self) -> bool {
+		let mut order = Vec::new();
+		for &root in &self.roots {
+			self.collect_visible_back_order(root, &mut order);
+		}
+		order.into_iter().any(|id| {
+			self.widgets.get(id).and_then(|w| w.as_ref()).is_some_and(|w| w.wants_back())
+		})
+	}
+
+	/// Dispatches a system back event from the topmost visible overlay/widget downwards.
+	pub fn dispatch_back(&mut self, event: nimbus_platform::back::BackEvent) -> bool {
+		let mut order = Vec::new();
+		for &root in &self.roots {
+			self.collect_visible_back_order(root, &mut order);
+		}
+		order.reverse();
+
+		let mut redraw_requested = false;
+		let mut layout_requested = false;
+		let mut handled = false;
+		let input = InputEvent::Back(event);
+
+		for id in order {
+			let wants = self.widgets.get(id).and_then(|w| w.as_ref()).is_some_and(|w| w.wants_back());
+			if !wants {
+				continue;
+			}
+			if self.send_event(id, &input, &mut redraw_requested, &mut layout_requested) == EventResponse::Handled {
+				handled = true;
+				break;
+			}
+		}
+
+		if !self.task_queue.is_empty() && self.process_tasks() {
+			redraw_requested = true;
+		}
+		if layout_requested {
+			self.needs_layout = true;
+		}
+		if redraw_requested {
+			self.needs_redraw = true;
+		}
+		handled
 	}
 
 	pub fn dispatch_os_file_cancel(&mut self) -> bool {

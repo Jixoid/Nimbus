@@ -9,6 +9,7 @@
 
 pub mod anim;
 pub mod app;
+pub mod back;
 pub mod dnd;
 pub mod draw;
 pub mod event;
@@ -29,6 +30,7 @@ pub mod window;
 
 pub use anim::{Animated, Easing, Interpolate, Spring};
 pub use app::{AppContext, Application};
+pub use back::{BackAnimator, BackEdge, BackEvent, BackStep};
 pub use dnd::{DRAG_THRESHOLD_PX, DragPayload, DragPreview, DragSession, DropEffect};
 pub use draw::DrawCtx;
 pub use event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Message, MessageTarget, MouseButton};

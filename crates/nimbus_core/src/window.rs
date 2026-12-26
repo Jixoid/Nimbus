@@ -164,6 +164,8 @@ impl WindowBuilder {
 			text_tools: TextTools::default(),
 			pending_app_tasks: Vec::new(),
 			input_tap: None,
+			on_back: None,
+			back_enabled: false,
 			cursor_captured: false,
 		}
 	}
@@ -207,8 +209,14 @@ pub struct Window {
 	pub(crate) text_tools: TextTools,
 	pub(crate) pending_app_tasks: Vec<Task>,
 	pub(crate) input_tap: Option<InputTap>,
+	pub(crate) on_back: Option<BackCallback>,
+	pub(crate) back_enabled: bool,
 	pub(crate) cursor_captured: bool,
 }
+
+/// Handles a system back navigation event after the widget tree declines it.
+/// Return `true` if handled.
+pub type BackCallback = Box<dyn FnMut(&mut UiTree, nimbus_platform::back::BackEvent) -> bool>;
 
 /// Input as the system reports it, before any widget gets it.
 pub enum RawInput<'a> {
@@ -505,6 +513,39 @@ impl Window {
 	/// For content that reads the keyboard and mouse itself, such as a game that runs in a viewport.
 	pub fn set_input_tap(&mut self, tap: Option<InputTap>) {
 		self.input_tap = tap;
+	}
+
+	pub fn set_on_back<F: FnMut(&mut UiTree, nimbus_platform::back::BackEvent) -> bool + 'static>(&mut self, callback: F) {
+		self.on_back = Some(Box::new(callback));
+		self.back_enabled = true;
+	}
+
+	pub fn clear_on_back(&mut self) {
+		self.on_back = None;
+		self.back_enabled = false;
+	}
+
+	pub fn set_back_enabled(&mut self, enabled: bool) {
+		self.back_enabled = enabled;
+	}
+
+	pub fn wants_back(&self) -> bool {
+		self.tree.wants_back() || (self.back_enabled && self.on_back.is_some())
+	}
+
+	pub fn dispatch_back(&mut self, event: nimbus_platform::back::BackEvent) -> bool {
+		if self.tree.dispatch_back(event) {
+			return true;
+		}
+		if let Some(mut cb) = self.on_back.take() {
+			let handled = cb(&mut self.tree, event);
+			self.on_back = Some(cb);
+			if handled {
+				self.tree.needs_redraw = true;
+			}
+			return handled;
+		}
+		false
 	}
 
 	pub(crate) fn tap_input(&mut self, input: RawInput) -> bool {
@@ -876,7 +917,12 @@ impl Window {
 					ElementState::Released => ButtonState::Released,
 				};
 
-				if self.tree.dispatch_pointer_button(btn, btn_state, self.last_cursor) {
+				if self.tree.dispatch_pointer_button(btn, btn_state, self.last_cursor)
+					|| (btn == MouseButton::Back
+						&& btn_state == ButtonState::Pressed
+						&& self.wants_back()
+						&& self.dispatch_back(nimbus_platform::back::BackEvent::Committed))
+				{
 					redraw_needed = true;
 				}
 				self.sync_cursor();

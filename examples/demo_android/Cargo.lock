@@ -1269,6 +1269,7 @@ dependencies = [
 name = "nimbus_core"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "nimbus_except",
  "nimbus_math",
  "nimbus_platform",
@@ -1311,6 +1312,7 @@ dependencies = [
  "raw-window-handle",
  "rfd",
  "winit",
+ "zbus",
 ]
 
 [[package]]

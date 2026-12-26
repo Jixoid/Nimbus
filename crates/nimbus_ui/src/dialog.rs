@@ -518,8 +518,37 @@ impl Widget for Dialog {
 				}
 			}
 
+			InputEvent::Back(ev) => {
+				if !self.closable {
+					return EventResponse::Ignored;
+				}
+				match ev {
+					nimbus_core::BackEvent::Started { progress, .. }
+					| nimbus_core::BackEvent::Progressed { progress, .. } => {
+						self.progress.snap_to((1.0 - progress * 0.45).clamp(0.45, 1.0));
+						ctx.request_layout();
+						ctx.request_redraw();
+						EventResponse::Handled
+					}
+					nimbus_core::BackEvent::Cancelled => {
+						self.progress.set_target(1.0, Duration::from_millis(160), Easing::EaseOut);
+						ctx.request_layout();
+						ctx.request_redraw();
+						EventResponse::Handled
+					}
+					nimbus_core::BackEvent::Committed => {
+						self.close(ctx);
+						EventResponse::Handled
+					}
+				}
+			}
+
 			_ => EventResponse::Ignored,
 		}
+	}
+
+	fn wants_back(&self) -> bool {
+		self.open && self.closable
 	}
 
 	/// Escape closes, wherever the focus is.

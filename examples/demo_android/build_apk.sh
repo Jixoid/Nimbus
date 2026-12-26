@@ -53,7 +53,7 @@ if "$READELF" -d "$SO_PATH" | grep -q "libc++_shared.so"; then
     fi
 fi
 
-echo "==> [2/6] Compiling NimbusActivity.kt -> classes.dex..."
+echo "==> [2/6] Compiling Nimbus Android sources -> classes.dex..."
 CLASSES_DIR="$OUT_DIR/classes"
 DEX_DIR="$OUT_DIR/dex"
 rm -rf "$CLASSES_DIR" "$DEX_DIR"
@@ -65,7 +65,7 @@ kotlinc -jvm-target 1.8 \
     -Xno-receiver-assertions \
     -classpath "$PLATFORM_JAR" \
     -d "$CLASSES_DIR" \
-    "$CRATE_DIR/../../crates/nimbus_platform/android/org/qaos/nimbus/NimbusActivity.kt"
+    "$CRATE_DIR/../../crates/nimbus_platform/android/org/qaos/nimbus/"*.kt
 if javap -p -c "$CLASSES_DIR/org/qaos/nimbus/"*.class | grep -i "kotlin/"; then
     echo "ERROR: Unexpected kotlin-stdlib bytecode reference in NimbusActivity!" >&2
     exit 1
