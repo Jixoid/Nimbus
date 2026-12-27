@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/github/license/Jixoid/Nimbus)](LICENSE)
 ![Rust](https://img.shields.io/badge/rust-stable-orange?logo=rust)
 
-A Rust UI framework and 2D engine for desktop (Linux, Windows) and Android. It combines a declarative markup language (**QDL**), a Vulkan 1.1+ 2D renderer, dynamic Material 3 / Monet theming, and spring animations.
+A Rust UI framework and 2D engine for desktop (Linux, Windows), Android and browsers. It combines a declarative markup language (**QDL**), a 2D renderer on Vulkan 1.1+ or WebGPU, dynamic Material 3 / Monet theming, and spring animations.
 
 Other languages: [Türkçe](README.tr.md)
 
@@ -13,7 +13,7 @@ Other languages: [Türkçe](README.tr.md)
 
 ## Features
 
-- **Vulkan 2D Renderer:** Vulkan 1.1+ backend with HiDPI scaling, font atlas text rendering, and pipeline caching. Enables optional `external_memory` support for embedding images from another GPU device (such as a game engine).
+- **2D Renderer:** Vulkan 1.1+ backend, and WebGPU in browsers, with HiDPI scaling, font atlas text rendering, and pipeline caching. Enables optional `external_memory` support for embedding images from another GPU device (such as a game engine).
 - **Declarative UI (QDL):** Lightweight markup language for layouts, styles, and callbacks, alongside a Rust builder API.
 - **Dynamic Theming:** Material 3 / Monet tonal palettes with light and dark modes.
 - **Input & Animations:** Spring and easing animations, touch scrolling with stretch overscroll, drag & drop, full keyboard navigation and shortcuts, and stylus/pen support (hover, pressure, palm rejection, Android handwriting/scribble).
@@ -49,6 +49,22 @@ Android demo (requires Android SDK/NDK and `cargo-ndk`):
 cd examples/demo_android && ./build_apk.sh
 ```
 
+Web demo (requires the `wasm32-unknown-unknown` target of Rust and `wasm-bindgen-cli`; the script tells the version):
+
+```bash
+./examples/demo_web/build_web.sh --serve
+```
+
+It is the same `demo` as on desktops, and any other application is built for browsers in the same way. The first window fills the canvas with the id `nimbus`, or the whole page if there is none.
+
+What is different in a browser:
+
+- It needs WebGPU, which pages only get from `localhost` or over HTTPS.
+- Dialogs only work with their `_async` functions, as a page cannot wait. A saved file is a download, and folders cannot be picked.
+- There are no threads and no files: use `nimbus::platform::run_later` for timers, `nimbus::core::Instant` instead of the one of `std`, and `PickedFile::read` and `write`.
+- Input methods, dead keys, the on-screen keyboard of phones and files dropped on the page do not work yet.
+- F5, F11, F12 and the shortcuts for reloading and the developer tools stay with the browser.
+
 Workspace check (runs Clippy and tests across the workspace):
 
 ```bash
@@ -69,6 +85,11 @@ cargo self-test
 
 ![Handwriting with a pen: the width of the line follows the pressure](/images/test_on_android.png)
 *Handwriting with a pen: the width of the line follows the pressure*
+
+### Web
+
+![The same demo in a browser, drawn with WebGPU](/images/test_on_web.png)
+*The same demo in a browser, drawn with WebGPU*
 
 ---
 

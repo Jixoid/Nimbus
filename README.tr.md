@@ -5,7 +5,7 @@
 [![Lisans](https://img.shields.io/github/license/Jixoid/Nimbus)](LICENSE)
 ![Rust](https://img.shields.io/badge/rust-stable-orange?logo=rust)
 
-Masaüstü (Linux, Windows) ve Android için Rust ile geliştirilen bir kullanıcı arayüzü (UI) iskeleti ve 2D motoru. Bildirimsel bir arayüz dilini (**QDL**), Vulkan 1.1+ tabanlı 2D çizim motorunu, dinamik Material 3 / Monet tema sistemini ve yay animasyonlarını bir araya getirir.
+Masaüstü (Linux, Windows), Android ve tarayıcılar için Rust ile geliştirilen bir kullanıcı arayüzü (UI) iskeleti ve 2D motoru. Bildirimsel bir arayüz dilini (**QDL**), Vulkan 1.1+ veya WebGPU ile çalışan 2D çizim motorunu, dinamik Material 3 / Monet tema sistemini ve yay animasyonlarını bir araya getirir.
 
 Diğer diller: [English](README.md)
 
@@ -13,7 +13,7 @@ Diğer diller: [English](README.md)
 
 ## Özellikler
 
-- **Vulkan 2D Çizim Motoru:** HiDPI ölçekleme, font atlası ile metin çizimi ve pipeline önbellekleme sunan Vulkan 1.1+ altyapısı. Başka bir GPU cihazından (ör. oyun motoru) gelen görüntüleri gömmek için isteğe bağlı `external_memory` desteği sunar.
+- **2D Çizim Motoru:** HiDPI ölçekleme, font atlası ile metin çizimi ve pipeline önbellekleme sunan Vulkan 1.1+, tarayıcılarda ise WebGPU altyapısı. Başka bir GPU cihazından (ör. oyun motoru) gelen görüntüleri gömmek için isteğe bağlı `external_memory` desteği sunar.
 - **Bildirimsel Arayüz (QDL):** Rust builder API'sinin yanında yerleşim, stil ve olay bağlamalarını tanımlamak için hafif bir işaretleme dili.
 - **Dinamik Tema:** Açık ve koyu mod destekli Material 3 / Monet renk paletleri.
 - **Girdi & Animasyon:** Yay ve geçiş eğrisi animasyonları, esneyen overscroll ile dokunmatik kaydırma, sürükle-bırak, tam klavye gezinme/kısayol desteği ve kalem (stylus) desteği (hover, basınç, avuç içi reddi, Android el yazısı/karalama).
@@ -49,6 +49,22 @@ Android demosu (Android SDK/NDK ve `cargo-ndk` gerektirir):
 cd examples/demo_android && ./build_apk.sh
 ```
 
+Web demosu (Rust'ın `wasm32-unknown-unknown` hedefini ve `wasm-bindgen-cli` aracını gerektirir; sürümü betik söyler):
+
+```bash
+./examples/demo_web/build_web.sh --serve
+```
+
+Masaüstündeki `demo` örneğinin aynısıdır; diğer uygulamalar da tarayıcı için aynı şekilde derlenir. İlk pencere, id'si `nimbus` olan canvas'ı, yoksa bütün sayfayı kaplar.
+
+Tarayıcıda farklı olanlar:
+
+- WebGPU gerekir; sayfalar onu yalnızca `localhost` üzerinden veya HTTPS ile alır.
+- Sayfa bekleyemediği için diyaloglar yalnızca `_async` işlevleriyle çalışır. Kaydedilen dosya indirilir, klasör seçilemez.
+- İş parçacığı ve dosya sistemi yoktur: zamanlayıcı için `nimbus::platform::run_later`, `std`'deki yerine `nimbus::core::Instant`, dosyalar için `PickedFile::read` ve `write` kullanılır.
+- Giriş yöntemleri (IME), ölü tuşlar, telefonların ekran klavyesi ve sayfaya bırakılan dosyalar henüz çalışmaz.
+- F5, F11, F12 ile yenileme ve geliştirici araçları kısayolları tarayıcıda kalır.
+
 Çalışma alanı kontrolü (tüm çalışma alanında Clippy ve testleri çalıştırır):
 
 ```bash
@@ -69,6 +85,11 @@ cargo self-test
 
 ![Kalemle el yazısı: çizginin kalınlığı basınca göre değişir](/images/test_on_android.png)
 *Kalemle el yazısı: çizginin kalınlığı basınca göre değişir*
+
+### Web
+
+![Aynı demo tarayıcıda, WebGPU ile çiziliyor](/images/test_on_web.png)
+*Aynı demo tarayıcıda, WebGPU ile çiziliyor*
 
 ---
 
