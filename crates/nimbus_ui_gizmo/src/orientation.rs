@@ -17,6 +17,7 @@ use nimbus_core::{
 };
 use nimbus_math::{Color, Rect, Vec2, Vec3};
 use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
+use nimbus_theme::MonetRole;
 
 use crate::camera::GizmoCamera;
 
@@ -24,6 +25,21 @@ use crate::camera::GizmoCamera;
 const COLOR_X: Color = Color::new(0.95, 0.28, 0.32, 1.0);
 const COLOR_Y: Color = Color::new(0.28, 0.84, 0.44, 1.0);
 const COLOR_Z: Color = Color::new(0.26, 0.56, 0.98, 1.0);
+
+const RING_WIDTH: f32 = 18.0;
+const LETTER_SIZE: f32 = 10.5;
+/// A finger does not hit the small N exactly.
+const NORTH_REACH: f32 = 16.0;
+/// The pointer turns the ring once it moved this far. Before that it may still be a tap.
+const RING_SLOP: f32 = 3.0;
+
+
+#[derive(Copy, Clone, Debug)]
+struct RingDrag {
+	start: Vec2<f32>,
+	last: Vec2<f32>,
+	is_turning: bool,
+}
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -123,7 +139,17 @@ pub struct OrientationGizmo {
 	pub font: Option<FontId>,
 	pub on_snap: Option<MethodCallback>,
 	pub on_orbit: Option<MethodCallback>,
+	/// Puts a compass ring around the axes, which turns the view and shows where north is.
+	pub compass: bool,
+	/// How far north is turned from the top, clockwise in radians.
+	pub heading: f32,
+	/// The ring was turned by this many radians, clockwise.
+	pub on_rotate: Option<MethodCallback>,
+	/// The N was tapped.
+	pub on_north: Option<MethodCallback>,
 
+	ring_drag: Option<RingDrag>,
+	hovered_ring: bool,
 	hovered_preset: Option<CameraViewPreset>,
 	hovered_bg: bool,
 	orbit_drag: Option<Vec2<f32>>,
@@ -140,6 +166,12 @@ impl Default for OrientationGizmo {
 			font: None,
 			on_snap: None,
 			on_orbit: None,
+			compass: false,
+			heading: 0.0,
+			on_rotate: None,
+			on_north: None,
+			ring_drag: None,
+			hovered_ring: false,
 			hovered_preset: None,
 			hovered_bg: false,
 			orbit_drag: None,
@@ -177,8 +209,84 @@ impl OrientationGizmo {
 	}
 
 	fn sphere_center_and_radius(&self, bounds: Rect<f32>) -> (Vec2<f32>, f32) {
-		let inner = (bounds.width().min(bounds.height()) - self.margin * 2.0).max(24.0);
+		let around = self.margin + self.ring_width();
+		let inner = (bounds.width().min(bounds.height()) - around * 2.0).max(24.0);
 		(bounds.center(), inner * 0.5)
+	}
+
+	fn ring_width(&self) -> f32 {
+		if self.compass { RING_WIDTH } else { 0.0 }
+	}
+
+	fn is_on_ring(&self, bounds: Rect<f32>, pos: Vec2<f32>) -> bool {
+		let (center, sphere_r) = self.sphere_center_and_radius(bounds);
+		let distance = pos.dist(&center);
+		self.compass && distance > sphere_r && distance <= sphere_r + RING_WIDTH + self.margin
+	}
+
+	/// A point of the ring, `angle` radians clockwise from north.
+	fn ring_point(&self, bounds: Rect<f32>, angle: f32, radius: f32) -> Vec2<f32> {
+		let (sin, cos) = (self.heading + angle).sin_cos();
+		bounds.center() + Vec2::new(sin, -cos) * radius
+	}
+
+	fn north_position(&self, bounds: Rect<f32>) -> Vec2<f32> {
+		let (_, sphere_r) = self.sphere_center_and_radius(bounds);
+		self.ring_point(bounds, 0.0, sphere_r + RING_WIDTH * 0.5)
+	}
+
+	fn turn_ring(&mut self, center: Vec2<f32>, position: Vec2<f32>) {
+		let Some(drag) = &mut self.ring_drag else { return };
+		if !drag.is_turning {
+			if position.dist(&drag.start) < RING_SLOP {
+				return;
+			}
+			drag.is_turning = true;
+		}
+		let (from, to) = (drag.last - center, position - center);
+		// Across the middle, the angle means nothing.
+		if to.x.hypot(to.y) < 8.0 {
+			return;
+		}
+		drag.last = position;
+		let turned = (from.x * to.y - from.y * to.x).atan2(from.x * to.x + from.y * to.y);
+		self.heading += turned;
+		if let Some(cb) = &self.on_rotate {
+			cb.call1(turned);
+		}
+	}
+
+	fn draw_ring(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
+		let monet = &ctx.theme.monet;
+		let bounds = ctx.bounds;
+		let (center, sphere_r) = self.sphere_center_and_radius(bounds);
+		let outer_r = sphere_r + RING_WIDTH;
+		let with_alpha = |color: Color, alpha: f32| Color::new(color.r, color.g, color.b, alpha);
+
+		let is_active = self.hovered_ring || self.ring_drag.is_some();
+		let disc = Rect::new(center.x - outer_r, center.y - outer_r, outer_r * 2.0, outer_r * 2.0);
+		canvas.draw(
+			RectShape::new(disc, with_alpha(monet[MonetRole::SurfaceContainerHigh], if is_active { 0.80 } else { 0.62 }))
+				.radius(outer_r)
+				.border(with_alpha(monet[MonetRole::OnSurface], if is_active { 0.28 } else { 0.12 }), 1.0),
+		);
+
+		// Fine marks along the edge every 15 degrees, a little longer between two letters
+		for i in (0..24).filter(|i| i % 6 != 0) {
+			let angle = i as f32 * PI / 12.0;
+			let (length, alpha) = if i % 3 == 0 { (5.0, 0.60) } else { (3.0, 0.32) };
+			let from = self.ring_point(bounds, angle, outer_r - 3.0);
+			let to = self.ring_point(bounds, angle, outer_r - 3.0 - length);
+			canvas.draw(CurveShape::line(from, to, 1.0, with_alpha(monet[MonetRole::OnSurface], alpha)));
+		}
+
+		let font = Font::of(self.font, LETTER_SIZE);
+		for (i, letter) in ["N", "E", "S", "W"].into_iter().enumerate() {
+			let position = self.ring_point(bounds, i as f32 * FRAC_PI_2, sphere_r + RING_WIDTH * 0.5);
+			let color = if i == 0 { monet[MonetRole::Primary] } else { with_alpha(monet[MonetRole::OnSurface], 0.80) };
+			let (tw, th) = font.measure_text(letter);
+			canvas.draw(TextShape::new(letter, font, LETTER_SIZE, Vec2::new(position.x - tw * 0.5, position.y - th * 0.5), color));
+		}
 	}
 
 	fn projected_endpoints(&self, cam: &GizmoCamera, bounds: Rect<f32>) -> Vec<(f32, AxisEndpoint, Vec2<f32>)> {
@@ -214,7 +322,7 @@ impl OrientationGizmo {
 
 impl Widget for OrientationGizmo {
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
-		let s = self.size.max(48.0) + self.margin * 2.0;
+		let s = self.size.max(48.0) + (self.margin + self.ring_width()) * 2.0;
 		constraints.constrain(Vec2::new(s, s))
 	}
 
@@ -223,10 +331,14 @@ impl Widget for OrientationGizmo {
 		let bounds = ctx.bounds;
 		let (center, sphere_r) = self.sphere_center_and_radius(bounds);
 
+		if self.compass {
+			self.draw_ring(ctx, canvas);
+		}
+
 		let bg_alpha = if self.hovered_bg || self.orbit_drag.is_some() { 0.38 } else { 0.18 };
 		let sphere_rect = Rect::new(center.x - sphere_r, center.y - sphere_r, sphere_r * 2.0, sphere_r * 2.0);
 		canvas.draw(
-			RectShape::new(sphere_rect, Color::new(0.10, 0.11, 0.14, bg_alpha))
+			RectShape::new(sphere_rect, Color::new(0.10, 0.11, 0.14, if self.compass { bg_alpha * 0.5 } else { bg_alpha }))
 				.radius(sphere_r)
 				.border(Color::new(1.0, 1.0, 1.0, bg_alpha * 0.45), 1.0),
 		);
@@ -306,6 +418,11 @@ impl Widget for OrientationGizmo {
 
 		match event {
 			InputEvent::PointerMoved { position } => {
+				if self.ring_drag.is_some() {
+					self.turn_ring(center, *position);
+					ctx.request_redraw();
+					return EventResponse::Handled;
+				}
 				if let Some(last) = self.orbit_drag {
 					let delta = *position - last;
 					if delta.x.abs() > 0.5 || delta.y.abs() > 0.5 {
@@ -322,12 +439,14 @@ impl Widget for OrientationGizmo {
 				let d = *position - center;
 				let in_sphere = (d.x * d.x + d.y * d.y).sqrt() <= sphere_r;
 				let hit = self.hit_endpoint(bounds, *position);
-				if in_sphere != self.hovered_bg || hit != self.hovered_preset {
+				let on_ring = hit.is_none() && self.is_on_ring(bounds, *position);
+				if in_sphere != self.hovered_bg || hit != self.hovered_preset || on_ring != self.hovered_ring {
 					self.hovered_bg = in_sphere;
 					self.hovered_preset = hit;
+					self.hovered_ring = on_ring;
 					ctx.request_redraw();
 				}
-				if in_sphere || hit.is_some() {
+				if in_sphere || on_ring || hit.is_some() {
 					EventResponse::Handled
 				} else {
 					EventResponse::Ignored
@@ -335,12 +454,24 @@ impl Widget for OrientationGizmo {
 			}
 
 			InputEvent::PointerLeft => {
-				if self.hovered_bg || self.hovered_preset.is_some() {
+				if self.hovered_bg || self.hovered_ring || self.hovered_preset.is_some() {
 					self.hovered_bg = false;
+					self.hovered_ring = false;
 					self.hovered_preset = None;
 					ctx.request_redraw();
 				}
 				EventResponse::Ignored
+			}
+
+			InputEvent::PointerCancel => {
+				self.orbit_drag = None;
+				self.did_orbit_drag = false;
+				self.ring_drag = None;
+				self.hovered_bg = false;
+				self.hovered_ring = false;
+				self.hovered_preset = None;
+				ctx.request_redraw();
+				EventResponse::Handled
 			}
 
 			InputEvent::PointerButton {
@@ -356,6 +487,15 @@ impl Widget for OrientationGizmo {
 					ctx.request_redraw();
 					return EventResponse::Handled;
 				}
+				if self.is_on_ring(bounds, *position) {
+					self.ring_drag = Some(RingDrag {
+						start: *position,
+						last: *position,
+						is_turning: false,
+					});
+					ctx.request_redraw();
+					return EventResponse::Handled;
+				}
 				EventResponse::Ignored
 			}
 
@@ -364,6 +504,16 @@ impl Widget for OrientationGizmo {
 				state: ButtonState::Released,
 				position,
 			} => {
+				if let Some(drag) = self.ring_drag.take() {
+					if !drag.is_turning
+						&& position.dist(&self.north_position(bounds)) <= NORTH_REACH
+						&& let Some(cb) = &self.on_north
+					{
+						cb.call0();
+					}
+					ctx.request_redraw();
+					return EventResponse::Handled;
+				}
 				if self.orbit_drag.take().is_some() {
 					if !self.did_orbit_drag
 						&& let Some(preset) = self.hit_endpoint(bounds, *position)
@@ -382,21 +532,28 @@ impl Widget for OrientationGizmo {
 		}
 	}
 
+	fn is_hit(&self, bounds: Rect<f32>, pos: Vec2<f32>) -> bool {
+		// The corners around the ring belong to what is behind.
+		bounds.contains_point(pos) && (!self.compass || pos.dist(&bounds.center()) <= bounds.width().min(bounds.height()) * 0.5)
+	}
+
 	fn cursor(&self) -> Cursor {
-		if self.did_orbit_drag { Cursor::Grabbing } else { Cursor::Default }
+		if self.did_orbit_drag || self.ring_drag.is_some_and(|drag| drag.is_turning) { Cursor::Grabbing } else { Cursor::Default }
 	}
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		match key {
 			"size" => self.size = value.expect_f32()?.max(48.0),
 			"margin" => self.margin = value.expect_f32()?.max(0.0),
+			"compass" => self.compass = value.expect_bool()?,
+			"heading" => self.heading = value.expect_f32()?,
 			_ => return Err(PropertyError::NotFound),
 		}
 		Ok(())
 	}
 
 	fn is_method(&self, name: &str) -> bool {
-		matches!(name, "on_snap" | "on_orbit")
+		matches!(name, "on_snap" | "on_orbit" | "on_rotate" | "on_north")
 	}
 
 	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {
@@ -407,6 +564,14 @@ impl Widget for OrientationGizmo {
 			}
 			"on_orbit" => {
 				self.on_orbit = Some(callback);
+				true
+			}
+			"on_rotate" => {
+				self.on_rotate = Some(callback);
+				true
+			}
+			"on_north" => {
+				self.on_north = Some(callback);
 				true
 			}
 			_ => false,
@@ -457,6 +622,21 @@ impl OrientationGizmoBuilder {
 		self
 	}
 
+	pub fn compass(mut self, compass: bool) -> Self {
+		self.inner.compass = compass;
+		self
+	}
+
+	pub fn on_rotate<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_rotate = Some(MethodCallback::new(callback));
+		self
+	}
+
+	pub fn on_north<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_north = Some(MethodCallback::new(callback));
+		self
+	}
+
 	pub fn build(self) -> OrientationGizmo {
 		self.inner
 	}
@@ -465,5 +645,59 @@ impl OrientationGizmoBuilder {
 impl From<OrientationGizmoBuilder> for OrientationGizmo {
 	fn from(builder: OrientationGizmoBuilder) -> Self {
 		builder.build()
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::sync::{Arc, Mutex};
+
+	use nimbus_core::ObjectID;
+
+	#[test]
+	fn the_ring_turns_and_a_tap_on_the_n_goes_north() {
+		let log = Arc::new(Mutex::new(Vec::new()));
+		let (turns, orbits, norths) = (log.clone(), log.clone(), log.clone());
+		let mut gizmo = OrientationGizmo::builder()
+			.size(64.0)
+			.margin(2.0)
+			.compass(true)
+			.on_rotate(move |turned: f32| turns.lock().expect("lock").push(("turn", turned)))
+			.on_orbit(move |yaw: f32, _: f32| orbits.lock().expect("lock").push(("orbit", yaw)))
+			.on_north(move || norths.lock().expect("lock").push(("north", 0.0)))
+			.build();
+		let bounds = Rect::new(0.0, 0.0, 104.0, 104.0);
+		gizmo.last_bounds.set(bounds);
+		assert!(!gizmo.is_hit(bounds, Vec2::new(3.0, 3.0)));
+
+		let (mut redraw, mut layout) = (false, false);
+		let mut ctx = EventCtx::new(ObjectID::default(), &mut redraw, &mut layout);
+		let mut drag = |gizmo: &mut OrientationGizmo, points: &[(f32, f32)]| {
+			let button = |state, (x, y): (f32, f32)| InputEvent::PointerButton {
+				button: MouseButton::Left,
+				state,
+				position: Vec2::new(x, y),
+			};
+			gizmo.handle_event(&mut ctx, &button(ButtonState::Pressed, points[0]));
+			for &(x, y) in &points[1..] {
+				gizmo.handle_event(&mut ctx, &InputEvent::PointerMoved { position: Vec2::new(x, y) });
+			}
+			gizmo.handle_event(&mut ctx, &button(ButtonState::Released, points[points.len() - 1]));
+			std::mem::take(&mut *log.lock().expect("lock"))
+		};
+
+		// Away from the N, a tap does nothing.
+		assert!(drag(&mut gizmo, &[(52.0, 93.0)]).is_empty());
+		assert_eq!(drag(&mut gizmo, &[(52.0, 11.0), (53.0, 11.0)]), vec![("north", 0.0)]);
+
+		// From the top over the right to the bottom is half a turn, and the N comes along.
+		let turned = drag(&mut gizmo, &[(52.0, 11.0), (93.0, 52.0), (52.0, 93.0)]);
+		assert!(turned.iter().all(|(kind, _)| *kind == "turn"));
+		assert!((turned.iter().map(|(_, by)| by).sum::<f32>() - PI).abs() < 1e-4);
+		assert!(gizmo.north_position(bounds).dist(&Vec2::new(52.0, 93.0)) < 0.1);
+
+		assert_eq!(drag(&mut gizmo, &[(52.0, 52.0), (62.0, 52.0)])[0].0, "orbit");
 	}
 }
