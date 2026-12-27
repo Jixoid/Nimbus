@@ -11,9 +11,9 @@ use std::path::PathBuf;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use nimbus_except::Instant;
 use nimbus_theme::{Monet, Theme, ThemeSubscription};
-use ash::vk;
 use slotmap::SlotMap;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -22,10 +22,10 @@ use winit::window::WindowId;
 
 use nimbus_except::*;
 use nimbus_rhi::{Allocator, CommandManager, Device, PipelineManager, Uploader};
-use nimbus_rhi_vk::VkDevice;
 
 use crate::pipeline_cache::PipelineCacheFile;
 use crate::anim::{Animated, Easing};
+use crate::gpu::Gpu;
 use crate::id::WindowHandle;
 use crate::task::{IntoTask, Task, TaskQueue};
 use crate::window::Window;
@@ -145,7 +145,8 @@ pub struct Application {
 	follow_system_theme: bool,
 	theme_transition_duration: Duration,
 	pipeline_cache_dir: Option<PathBuf>,
-	vulkan: Option<vk::PFN_vkGetInstanceProcAddr>,
+	#[cfg(not(target_arch = "wasm32"))]
+	vulkan: Option<ash::vk::PFN_vkGetInstanceProcAddr>,
 }
 
 impl Application {
@@ -160,6 +161,7 @@ impl Application {
 			follow_system_theme: false,
 			theme_transition_duration: Duration::from_millis(220),
 			pipeline_cache_dir: None,
+			#[cfg(not(target_arch = "wasm32"))]
 			vulkan: None,
 		}
 	}
@@ -180,6 +182,7 @@ impl Application {
 	}
 
 	/// Keeps compiled GPU pipelines in this folder, so that later starts are faster. On Android the folder of the app is the default.
+	/// Browsers do this on their own.
 	pub fn set_pipeline_cache_dir(&mut self, dir: impl Into<PathBuf>) -> &mut Self {
 		self.pipeline_cache_dir = Some(dir.into());
 		self
@@ -187,7 +190,8 @@ impl Application {
 
 	/// Draws with the Vulkan behind this function instead of the one of the system. An application that shows the images of
 	/// another Vulkan device needs the same driver for both.
-	pub fn set_vulkan(&mut self, get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr) -> &mut Self {
+	#[cfg(not(target_arch = "wasm32"))]
+	pub fn set_vulkan(&mut self, get_instance_proc_addr: ash::vk::PFN_vkGetInstanceProcAddr) -> &mut Self {
 		self.vulkan = Some(get_instance_proc_addr);
 		self
 	}
@@ -256,6 +260,8 @@ impl Application {
 	}
 
 
+	/// Returns after the last window was closed. In a browser it returns at once, and the application goes on with the page.
+	/// There the first window fills the canvas with the id `nimbus`, or the whole page if there is none.
 	pub fn run(self) -> Result<(), String> {
 		let event_loop = EventLoop::new().map_err(|e| format!("Failed to create EventLoop: {e}"))?;
 		self.run_with_event_loop(event_loop)
@@ -312,22 +318,36 @@ impl Application {
 			on_pre_render_rhi: self.on_pre_render_rhi,
 			winit_map: HashMap::new(),
 			is_resumed: false,
-			device: None,
-			allocator: None,
-			pipeline_manager: None,
-			cmd_manager: None,
-			uploader: None,
+			gpu: None,
 			start_error: None,
 			pipeline_cache_dir: self.pipeline_cache_dir,
 			pipeline_cache: None,
+			#[cfg(not(target_arch = "wasm32"))]
 			vulkan: self.vulkan,
 		};
 
-		event_loop
-			.run_app(&mut runner)
-			.map_err(|e| format!("Event loop exited with error: {e}"))?;
-
-		runner.start_error.take().map_or(Ok(()), Err)
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			event_loop
+				.run_app(&mut runner)
+				.map_err(|e| format!("Event loop exited with error: {e}"))?;
+			runner.start_error.take().map_or(Ok(()), Err)
+		}
+		#[cfg(target_arch = "wasm32")]
+		{
+			use winit::platform::web::EventLoopExtWebSys;
+			nimbus_except::show_panics();
+			wasm_bindgen_futures::spawn_local(async move {
+				match Gpu::open().await {
+					Ok(gpu) => {
+						runner.set_gpu(gpu);
+						event_loop.spawn_app(runner);
+					}
+					Err(e) => nimbus_platform::web::show_error(&e),
+				}
+			});
+			Ok(())
+		}
 	}
 }
 
@@ -346,59 +366,35 @@ struct AppRunner {
 	on_pre_render_rhi: Option<PreRenderRhiCallback>,
 	winit_map: HashMap<WindowId, WindowHandle>,
 	is_resumed: bool,
-	uploader: Option<Arc<dyn Uploader>>,
-	cmd_manager: Option<Arc<dyn CommandManager>>,
-	pipeline_manager: Option<Arc<dyn PipelineManager>>,
-	allocator: Option<Arc<dyn Allocator>>,
-	device: Option<Arc<dyn Device>>,
+	gpu: Option<Gpu>,
 	/// Why the application could not open; `run` returns it.
 	start_error: Option<String>,
 	pipeline_cache_dir: Option<PathBuf>,
 	pipeline_cache: Option<PipelineCacheFile>,
-	vulkan: Option<vk::PFN_vkGetInstanceProcAddr>,
+	#[cfg(not(target_arch = "wasm32"))]
+	vulkan: Option<ash::vk::PFN_vkGetInstanceProcAddr>,
 }
 
 impl AppRunner {
+	/// A browser opens its GPU before the event loop starts.
+	#[cfg(not(target_arch = "wasm32"))]
 	fn init_device(&mut self) -> Result<(), String> {
-		let entry = match self.vulkan {
-			Some(get_instance_proc_addr) => unsafe { ash::Entry::from_static_fn(ash::StaticFn { get_instance_proc_addr }) },
-			None => unsafe { ash::Entry::load() }.map_err(|e| format!("Failed to open Vulkan: {e}"))?,
-		};
-		let mut vk_device = VkDevice::new_with_entry(entry, "Nimbus Application", 0, 1, 0, 0, cfg!(debug_assertions))
-			.map_err(|e| format!("Failed to initialize RHI device: {e}"))?;
-		let allocator: Arc<dyn Allocator> = Arc::new(vk_device.create_allocator());
-		let pipeline_manager: Arc<dyn PipelineManager> = Arc::new(vk_device.create_pipeline_manager());
-		let cmd_manager: Arc<dyn CommandManager> = Arc::new(
-			vk_device
-				.create_command_manager()
-				.map_err(|e| format!("Failed to create RHI command manager: {e}"))?,
-		);
-		let uploader: Arc<dyn Uploader> = Arc::new(vk_device.create_uploader(allocator.clone(), cmd_manager.clone()));
-		vk_device.init_descriptor_heap(allocator.as_ref());
-
-		self.pipeline_cache = self.pipeline_cache_dir.as_deref().and_then(|dir| PipelineCacheFile::open(&vk_device, dir));
-		self.device = Some(Arc::new(vk_device));
-		self.allocator = Some(allocator);
-		self.pipeline_manager = Some(pipeline_manager);
-		self.cmd_manager = Some(cmd_manager);
-		self.uploader = Some(uploader);
+		let gpu = Gpu::open(self.vulkan)?;
+		self.set_gpu(gpu);
 		Ok(())
 	}
 
-	fn init_pending_windows(&mut self, event_loop: &ActiveEventLoop) {
-		let (Some(device), Some(allocator), Some(pipeline_manager), Some(cmd_manager)) = (
-			self.device.as_ref(),
-			self.allocator.as_ref(),
-			self.pipeline_manager.as_ref(),
-			self.cmd_manager.as_ref(),
-		) else {
-			return;
-		};
+	fn set_gpu(&mut self, gpu: Gpu) {
+		self.pipeline_cache = self.pipeline_cache_dir.as_deref().and_then(|dir| PipelineCacheFile::open(gpu.device.as_ref(), dir));
+		self.gpu = Some(gpu);
+	}
 
-		let device = device.as_ref();
-		let allocator = allocator.as_ref();
-		let pipeline_manager = pipeline_manager.as_ref();
-		let cmd_manager = cmd_manager.as_ref();
+	fn init_pending_windows(&mut self, event_loop: &ActiveEventLoop) {
+		let Some(gpu) = &self.gpu else { return };
+		let device = gpu.device.as_ref();
+		let allocator = gpu.allocator.as_ref();
+		let pipeline_manager = gpu.pipeline_manager.as_ref();
+		let cmd_manager = gpu.cmd_manager.as_ref();
 
 		let mut opened = false;
 		for (handle, window) in self.windows.iter_mut() {
@@ -416,6 +412,8 @@ impl AppRunner {
 					Err(e) => {
 						nimbus_error!("Failed to create window \"{}\": {}", window.title, e);
 						window.should_close = true;
+						#[cfg(target_arch = "wasm32")]
+						nimbus_platform::web::show_error(&e);
 						if self.winit_map.is_empty() {
 							self.start_error = Some(format!("Failed to create window \"{}\": {e}", window.title));
 						}
@@ -431,8 +429,8 @@ impl AppRunner {
 	fn drop_closed_windows(&mut self, event_loop: &ActiveEventLoop) {
 		let closed_windows: Vec<_> = self.windows.iter().filter(|(_, w)| w.should_close).map(|(handle, w)| (handle, w.winit_id)).collect();
 		if !closed_windows.is_empty() {
-			if let Some(device) = &self.device {
-				device.wait_idle();
+			if let Some(gpu) = &self.gpu {
+				gpu.device.wait_idle();
 			}
 			for (handle, winit_id) in closed_windows {
 				if let Some(wid) = winit_id {
@@ -503,25 +501,22 @@ impl AppRunner {
 
 impl Drop for AppRunner {
 	fn drop(&mut self) {
-		if let Some(device) = &self.device {
-			device.wait_idle();
+		if let Some(gpu) = &self.gpu {
+			gpu.device.wait_idle();
 		}
 		self.on_pre_render = None;
 		self.on_pre_render_resources = None;
 		self.on_pre_render_rhi = None;
 		self.windows.clear();
 		self.winit_map.clear();
-		self.uploader = None;
-		self.cmd_manager = None;
-		self.pipeline_manager = None;
-		self.allocator = None;
-		self.device = None;
+		self.gpu = None;
 	}
 }
 
 impl ApplicationHandler for AppRunner {
 	fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-		if self.device.is_none() {
+		#[cfg(not(target_arch = "wasm32"))]
+		if self.gpu.is_none() {
 			nimbus_log!("Initializing Application shared RHI Device");
 			if let Err(e) = self.init_device() {
 				self.start_error = Some(e);
@@ -535,9 +530,13 @@ impl ApplicationHandler for AppRunner {
 	}
 
 	fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+		// A page that the user left keeps its canvas.
+		if cfg!(target_arch = "wasm32") {
+			return;
+		}
 		self.is_resumed = false;
-		if let Some(device) = &self.device {
-			device.wait_idle();
+		if let Some(gpu) = &self.gpu {
+			gpu.device.wait_idle();
 		}
 		self.winit_map.clear();
 		for window in self.windows.values_mut() {
@@ -552,10 +551,8 @@ impl ApplicationHandler for AppRunner {
 			None => return,
 		};
 
-		let device = match &self.device {
-			Some(d) => d.as_ref(),
-			None => return,
-		};
+		let Some(gpu) = &self.gpu else { return };
+		let device = gpu.device.as_ref();
 
 		let mut should_destroy = false;
 
@@ -570,26 +567,24 @@ impl ApplicationHandler for AppRunner {
 				}
 
 				WindowEvent::RedrawRequested => {
-					if let (Some(allocator), Some(cmd_manager), Some(uploader)) = (&self.allocator, &self.cmd_manager, &self.uploader) {
-						if let Some(cb) = &mut self.on_pre_render {
-							cb(device, cmd_manager.as_ref(), window);
-						}
-						if let Some(cb) = &mut self.on_pre_render_resources {
-							cb(device, allocator.as_ref(), cmd_manager.as_ref(), uploader.as_ref(), window);
-						}
-						if let (Some(cb), Some(pipeline_manager)) = (&mut self.on_pre_render_rhi, &self.pipeline_manager) {
-							let rhi = PreRenderRhi {
-								device,
-								allocator: allocator.as_ref(),
-								pipeline_manager: pipeline_manager.as_ref(),
-								cmd_manager: cmd_manager.as_ref(),
-								uploader: uploader.as_ref(),
-							};
-							cb(&rhi, window);
-						}
-						let current_theme = self.theme.value();
-						window.render_frame(device, allocator.as_ref(), uploader.as_ref(), &current_theme);
+					if let Some(cb) = &mut self.on_pre_render {
+						cb(device, gpu.cmd_manager.as_ref(), window);
 					}
+					if let Some(cb) = &mut self.on_pre_render_resources {
+						cb(device, gpu.allocator.as_ref(), gpu.cmd_manager.as_ref(), gpu.uploader.as_ref(), window);
+					}
+					if let Some(cb) = &mut self.on_pre_render_rhi {
+						let rhi = PreRenderRhi {
+							device,
+							allocator: gpu.allocator.as_ref(),
+							pipeline_manager: gpu.pipeline_manager.as_ref(),
+							cmd_manager: gpu.cmd_manager.as_ref(),
+							uploader: gpu.uploader.as_ref(),
+						};
+						cb(&rhi, window);
+					}
+					let current_theme = self.theme.value();
+					window.render_frame(device, gpu.allocator.as_ref(), gpu.uploader.as_ref(), &current_theme);
 				}
 
 				_ => {
@@ -718,11 +713,7 @@ mod tests {
 			on_pre_render_rhi: app.on_pre_render_rhi,
 			winit_map: HashMap::new(),
 			is_resumed: false,
-			uploader: None,
-			cmd_manager: None,
-			pipeline_manager: None,
-			allocator: None,
-			device: None,
+			gpu: None,
 			start_error: None,
 			pipeline_cache_dir: app.pipeline_cache_dir,
 			pipeline_cache: None,

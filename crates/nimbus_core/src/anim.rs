@@ -7,7 +7,8 @@
 // Copyright Kadir Aydın
 
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use nimbus_except::Instant;
 use nimbus_math::{Color, Quat, Rect, Vec2, Vec3};
 use nimbus_theme::{ElevationTokens, Monet, RadiusTokens, Shadow, StrokeTokens, SubMonetPalette, SubMonetSurface, Theme};
 

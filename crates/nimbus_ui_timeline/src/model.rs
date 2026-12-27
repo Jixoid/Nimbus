@@ -405,7 +405,7 @@ mod tests {
 		let mut selection = vec![(0, 0)];
 		select_key(&mut selection, (0, 2), Modifiers { shift: true, ..Default::default() });
 		assert_eq!(selection, [(0, 0), (0, 1), (0, 2)]);
-		let command = Modifiers { ctrl: !cfg!(target_os = "macos"), super_key: cfg!(target_os = "macos"), ..Default::default() };
+		let command = Modifiers::only_command();
 		select_key(&mut selection, (0, 1), command);
 		assert_eq!(selection, [(0, 0), (0, 2)]);
 		select_key(&mut selection, (0, 2), Modifiers::default());

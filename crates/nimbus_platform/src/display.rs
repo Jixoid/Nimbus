@@ -102,6 +102,16 @@ pub struct Display {
 	scale_factor: f64,
 }
 
+#[cfg(target_arch = "wasm32")]
+impl Drop for Display {
+	fn drop(&mut self) {
+		use winit::platform::web::WindowExtWebSys;
+		if let Some(canvas) = self.window.canvas() {
+			canvas.remove();
+		}
+	}
+}
+
 impl Display {
 	pub fn new(event_loop: &ActiveEventLoop, device: &dyn Device, title: &str, width: u32, height: u32, vsync: bool) -> Result<Self, String> {
 		Self::new_with_options(
@@ -124,10 +134,22 @@ impl Display {
 	pub fn new_with_options(event_loop: &ActiveEventLoop, device: &dyn Device, options: DisplayOptions<'_>) -> Result<Self, String> {
 		let mut attributes = WindowAttributes::default()
 			.with_title(options.title)
-			.with_inner_size(LogicalSize::new(options.width, options.height))
 			.with_resizable(options.resizable)
 			.with_maximized(options.maximized)
 			.with_transparent(cfg!(target_os = "linux"));
+
+		#[cfg(not(target_arch = "wasm32"))]
+		let sized_by_page = false;
+		#[cfg(target_arch = "wasm32")]
+		let sized_by_page = {
+			use winit::platform::web::WindowAttributesExtWebSys;
+			let (canvas, sized_by_page) = crate::web::new_canvas()?;
+			attributes = attributes.with_canvas(Some(canvas));
+			sized_by_page
+		};
+		if !sized_by_page {
+			attributes = attributes.with_inner_size(LogicalSize::new(options.width, options.height));
+		}
 
 		if let Some(icon) = options.icon {
 			match icon.to_winit() {
@@ -286,8 +308,9 @@ impl Display {
 		self.window.set_maximized(maximized);
 	}
 
+	/// A canvas counts as maximized: its edges cannot be dragged.
 	pub fn is_maximized(&self) -> bool {
-		self.window.is_maximized()
+		cfg!(target_arch = "wasm32") || self.window.is_maximized()
 	}
 
 	pub fn is_fullscreen(&self) -> bool {

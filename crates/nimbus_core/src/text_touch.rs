@@ -10,7 +10,8 @@
 //! Selecting text with a finger: the handles at the ends of the selection, and the panel of the system.
 
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use nimbus_except::Instant;
 
 use nimbus_math::{Rect, Vec2};
 use nimbus_platform::text_panel::{TextAction, TextPanel, set_text_panel, vibrate_for_hold};
@@ -215,9 +216,7 @@ impl Window {
 				return;
 			}
 		};
-		let is_mac = cfg!(target_os = "macos");
-		let command = Modifiers { ctrl: !is_mac, super_key: is_mac, ..Modifiers::default() };
-		self.tree.command_text_input(&Shortcut::new(command, key));
+		self.tree.command_text_input(&Shortcut::new(Modifiers::only_command(), key));
 		match action {
 			Some(TextAction::SelectAll) => self.text_tools.show(self.tree.focused_node, true),
 			Some(TextAction::Copy) => {

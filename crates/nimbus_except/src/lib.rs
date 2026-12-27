@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-#[cfg(feature = "log")]
+#[cfg(all(feature = "log", not(target_arch = "wasm32")))]
 use std::io::Write;
 #[cfg(feature = "log")]
 use std::panic::Location;
@@ -16,10 +16,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
 #[cfg(feature = "log")]
 use std::sync::OnceLock;
-#[cfg(feature = "log")]
-use std::time::Instant;
 
-#[cfg(feature = "log")]
+/// The clock of the system, also in browsers, where that of `std` panics.
+pub use web_time::Instant;
+
+#[cfg(all(feature = "log", not(target_arch = "wasm32")))]
 use owo_colors::OwoColorize;
 
 
@@ -66,6 +67,7 @@ pub fn get_log_level() -> LogType {
 pub fn resolve_module_tag(module_path: &str) -> &'static str {
 	match () {
 		_ if module_path.starts_with("nimbus_rhi_vk") => "RHI.VK",
+		_ if module_path.starts_with("nimbus_rhi_wgpu") => "RHI.WGPU",
 		_ if module_path.starts_with("nimbus_rhi") => "RHI",
 		_ if module_path.starts_with("nimbus_platform") => "PLATFORM",
 		_ if module_path.starts_with("nimbus_render") => "RENDER",
@@ -124,18 +126,62 @@ pub fn log(typ: LogType, module_path: &'static str, args: std::fmt::Arguments) {
 			format!("{sym} [{sec}.{ms:03}] @{tag} {args}")
 		};
 
-		let stderr = std::io::stderr();
-		let mut lock = stderr.lock();
+		#[cfg(target_arch = "wasm32")]
+		return web::print(typ, &msg);
 
-		let msg = match typ {
-			LogType::Log | LogType::Verbose => msg.bold().bright_black().to_string(),
-			LogType::Display => msg.to_string(),
-			LogType::Warning => msg.bold().yellow().to_string(),
-			LogType::Error | LogType::Panic => msg.bold().red().to_string(),
-		};
-
-		writeln!(lock, "{msg}").unwrap()
+		#[cfg(not(target_arch = "wasm32"))]
+		print(typ, &msg);
 	}
+}
+
+#[cfg(all(feature = "log", not(target_arch = "wasm32")))]
+fn print(typ: LogType, msg: &str) {
+	let stderr = std::io::stderr();
+	let mut lock = stderr.lock();
+
+	let msg = match typ {
+		LogType::Log | LogType::Verbose => msg.bold().bright_black().to_string(),
+		LogType::Display => msg.to_string(),
+		LogType::Warning => msg.bold().yellow().to_string(),
+		LogType::Error | LogType::Panic => msg.bold().red().to_string(),
+	};
+
+	writeln!(lock, "{msg}").unwrap()
+}
+
+/// The console of the browser.
+#[cfg(target_arch = "wasm32")]
+mod web {
+	use wasm_bindgen::prelude::*;
+
+	#[wasm_bindgen]
+	extern "C" {
+		#[wasm_bindgen(js_namespace = console)]
+		fn debug(text: &str);
+		#[wasm_bindgen(js_namespace = console)]
+		fn log(text: &str);
+		#[wasm_bindgen(js_namespace = console)]
+		fn warn(text: &str);
+		#[wasm_bindgen(js_namespace = console)]
+		pub fn error(text: &str);
+	}
+
+	#[cfg(feature = "log")]
+	pub fn print(typ: super::LogType, msg: &str) {
+		use super::LogType;
+		match typ {
+			LogType::Verbose | LogType::Log => debug(msg),
+			LogType::Display => log(msg),
+			LogType::Warning => warn(msg),
+			LogType::Error | LogType::Panic => error(msg),
+		}
+	}
+}
+
+/// Writes panics to the console of the browser, which otherwise only tells that the program stopped.
+#[cfg(target_arch = "wasm32")]
+pub fn show_panics() {
+	std::panic::set_hook(Box::new(|info| web::error(&info.to_string())));
 }
 
 #[track_caller]

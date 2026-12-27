@@ -7,18 +7,95 @@
 // Copyright Kadir Aydın
 
 
-use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle};
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
+use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, WindowHandle};
 
-use super::{FileDialog, MessageButtons, MessageDialog, MessageLevel, MessageResult, PickedFile, RawParent};
+use super::{FileDialog, MessageButtons, MessageDialog, MessageLevel, MessageResult, PickedFile, read_all, write_all};
 
 
-impl HasWindowHandle for RawParent {
+#[derive(Clone, Debug)]
+pub(crate) struct Place(PathBuf);
+
+impl Place {
+	pub fn path(&self) -> Option<&Path> {
+		Some(&self.0)
+	}
+
+	pub fn uri(&self) -> &str {
+		self.0.to_str().unwrap_or("")
+	}
+
+	pub fn open_read(&self) -> io::Result<File> {
+		File::open(&self.0)
+	}
+
+	pub fn open_write(&self) -> io::Result<File> {
+		File::create(&self.0)
+	}
+
+	pub fn read(&self) -> io::Result<Vec<u8>> {
+		read_all(self.open_read()?)
+	}
+
+	pub fn write(&self, _name: &str, data: &[u8]) -> io::Result<()> {
+		write_all(self.open_write()?, data)
+	}
+
+	pub fn persist_permission(&self, _write: bool) -> io::Result<()> {
+		Ok(())
+	}
+
+	pub fn list_children(&self) -> io::Result<Vec<PickedFile>> {
+		std::fs::read_dir(&self.0)?
+			.map(|entry| Ok(PickedFile::from_path(entry?.path())))
+			.collect()
+	}
+}
+
+impl PickedFile {
+	fn from_path(path: PathBuf) -> Self {
+		let name = path
+			.file_name()
+			.map(|n| n.to_string_lossy().into_owned())
+			.unwrap_or_else(|| path.to_string_lossy().into_owned());
+		let is_dir = path.is_dir();
+		Self {
+			place: Place(path),
+			name,
+			is_dir,
+		}
+	}
+}
+
+
+/// The window that a dialog belongs to.
+#[derive(Clone, Debug)]
+pub(crate) struct Parent {
+	window: RawWindowHandle,
+	display: RawDisplayHandle,
+}
+
+unsafe impl Send for Parent {}
+unsafe impl Sync for Parent {}
+
+impl Parent {
+	pub fn of(window: &(impl HasWindowHandle + HasDisplayHandle)) -> Option<Self> {
+		Some(Self {
+			window: window.window_handle().ok()?.as_raw(),
+			display: window.display_handle().ok()?.as_raw(),
+		})
+	}
+}
+
+impl HasWindowHandle for Parent {
 	fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
 		Ok(unsafe { WindowHandle::borrow_raw(self.window) })
 	}
 }
 
-impl HasDisplayHandle for RawParent {
+impl HasDisplayHandle for Parent {
 	fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
 		Ok(unsafe { DisplayHandle::borrow_raw(self.display) })
 	}

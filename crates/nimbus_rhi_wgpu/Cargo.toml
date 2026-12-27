@@ -1,0 +1,23 @@
+[package]
+name = "nimbus_rhi_wgpu"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+raw-window-handle = "0.6"
+nimbus_math = { path = "../nimbus_math" }
+nimbus_rhi = { path = "../nimbus_rhi" }
+nimbus_except = { path = "../nimbus_except", default-features = false }
+
+# The handles of a page belong to its one thread.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "webgpu", "fragile-send-sync-non-atomic-wasm"] }
+
+# Only for the tests: Nimbus draws with `nimbus_rhi_vk` outside of browsers.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan"] }
+
+[dev-dependencies]
+nimbus_render2d = { path = "../nimbus_render2d" }
+pollster = "0.4"

@@ -9,18 +9,69 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::fs::File;
 use std::io;
 use std::os::fd::FromRawFd;
+use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use jni::objects::{GlobalRef, JClass, JFloatArray, JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jint, jlong};
 use jni::{JNIEnv, JavaVM, NativeMethod};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use nimbus_except::*;
 
-use super::{FileDialog, FileFilter, MessageButtons, MessageDialog, MessageResult, PickedFile};
+use super::{FileDialog, FileFilter, MessageButtons, MessageDialog, MessageResult, PickedFile, read_all, write_all};
+
+
+/// A content URI.
+#[derive(Clone, Debug)]
+pub(crate) struct Place(String);
+
+impl Place {
+	pub fn path(&self) -> Option<&Path> {
+		None
+	}
+
+	pub fn uri(&self) -> &str {
+		&self.0
+	}
+
+	pub fn open_read(&self) -> io::Result<File> {
+		open_content_fd(&self.0, "r")
+	}
+
+	pub fn open_write(&self) -> io::Result<File> {
+		open_content_fd(&self.0, "wt")
+	}
+
+	pub fn read(&self) -> io::Result<Vec<u8>> {
+		read_all(self.open_read()?)
+	}
+
+	pub fn write(&self, _name: &str, data: &[u8]) -> io::Result<()> {
+		write_all(self.open_write()?, data)
+	}
+
+	pub fn persist_permission(&self, write: bool) -> io::Result<()> {
+		take_persistable_permission(&self.0, write)
+	}
+
+	pub fn list_children(&self) -> io::Result<Vec<PickedFile>> {
+		list_tree_children(&self.0)
+	}
+}
+
+/// Dialogs belong to the activity here.
+pub(crate) struct Parent;
+
+impl Parent {
+	pub fn of(_window: &(impl HasWindowHandle + HasDisplayHandle)) -> Option<Self> {
+		None
+	}
+}
 
 
 struct AndroidContext {
@@ -213,7 +264,7 @@ extern "system" fn native_on_file_result(
 				uri.clone()
 			};
 			let is_dir = uri.contains("/tree/") && !uri.contains("/document/");
-			files.push(PickedFile::from_android(uri, name, is_dir));
+			files.push(PickedFile { place: Place(uri), name, is_dir });
 		}
 	}
 
@@ -724,7 +775,7 @@ pub fn list_tree_children(tree_uri: &str) -> io::Result<Vec<PickedFile>> {
 			.and_then(|o| env.get_string(&JString::from(o)).ok().map(String::from));
 		if let (Some(uri), Some(name)) = (u, n) {
 			let is_dir = d.as_deref() == Some("1");
-			out.push(PickedFile::from_android(uri, name, is_dir));
+			out.push(PickedFile { place: Place(uri), name, is_dir });
 		}
 		i += 3;
 	}

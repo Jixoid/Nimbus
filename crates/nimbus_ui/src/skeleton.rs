@@ -8,7 +8,7 @@
 
 
 use std::f32::consts::TAU;
-use std::time::Instant;
+use nimbus_except::Instant;
 
 use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyError, PropertyValue, Widget};
 use nimbus_math::{Color, Vec2};

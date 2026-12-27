@@ -8,16 +8,22 @@ license.workspace = true
 external_memory = ["nimbus_rhi_vk/external_memory"]
 
 [dependencies]
-ash = "0.38"
 slotmap = "1.1.1"
 winit = "0.30"
 nimbus_math = { path = "../nimbus_math" }
 nimbus_theme = { path = "../nimbus_theme" }
 nimbus_except = { path = "../nimbus_except", default-features = false }
 nimbus_rhi = { path = "../nimbus_rhi" }
-nimbus_rhi_vk = { path = "../nimbus_rhi_vk" }
 nimbus_render2d = { path = "../nimbus_render2d" }
 nimbus_platform = { path = "../nimbus_platform" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ash = "0.38"
+nimbus_rhi_vk = { path = "../nimbus_rhi_vk" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+nimbus_rhi_wgpu = { path = "../nimbus_rhi_wgpu" }
+wasm-bindgen-futures = "0.4"
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", features = ["android-native-activity"] }

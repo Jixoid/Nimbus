@@ -25,7 +25,21 @@ pub struct Modifiers {
 impl Modifiers {
 	/// The key of commands such as copy: Command on macOS, Ctrl elsewhere.
 	pub fn command(self) -> bool {
-		if cfg!(target_os = "macos") { self.super_key } else { self.ctrl }
+		if nimbus_platform::uses_command_key() {
+			self.super_key
+		} else {
+			self.ctrl
+		}
+	}
+
+	/// Only the key of commands is held.
+	pub fn only_command() -> Self {
+		let super_key = nimbus_platform::uses_command_key();
+		Self {
+			ctrl: !super_key,
+			super_key,
+			..Self::default()
+		}
 	}
 
 	/// Whether a key makes a command instead of typing its text. Ctrl and Alt together are AltGr.

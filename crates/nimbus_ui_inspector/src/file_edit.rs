@@ -204,8 +204,9 @@ impl FileEdit {
 
 		let handle_picked = move |picked: Option<nimbus_platform::dialog::PickedFile>| {
 			if let Some(file) = picked {
-				let raw = file.uri().to_string();
-				let normalized = Self::normalize_path(&raw, base_dir.as_deref());
+				// A browser tells only the name.
+				let raw = if file.uri().is_empty() { file.name() } else { file.uri() };
+				let normalized = Self::normalize_path(raw, base_dir.as_deref());
 				tasks.push_tree(move |tree| {
 					if let Some(widget) = tree.get_widget_mut::<FileEdit>(node_id) {
 						widget.set_path_and_notify(normalized);

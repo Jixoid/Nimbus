@@ -7,11 +7,20 @@
 // Copyright Kadir Aydın
 
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 mod desktop;
+#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+use desktop as system;
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(target_os = "android")]
+use android as system;
+
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(target_arch = "wasm32")]
+use web as system;
 
 #[cfg(target_os = "android")]
 pub use android::init as init_android;
@@ -28,32 +37,15 @@ pub struct FileFilter {
 }
 
 
+/// A file or folder that was chosen. In a browser it is a copy of the file, and what is written to it is downloaded.
 #[derive(Clone, Debug)]
 pub struct PickedFile {
-	#[cfg(not(target_os = "android"))]
-	pub(crate) path: PathBuf,
-	#[cfg(target_os = "android")]
-	pub(crate) uri: String,
+	pub(crate) place: system::Place,
 	pub(crate) name: String,
 	pub(crate) is_dir: bool,
 }
 
 impl PickedFile {
-	#[cfg(not(target_os = "android"))]
-	pub(crate) fn from_path(path: PathBuf) -> Self {
-		let name = path
-			.file_name()
-			.map(|n| n.to_string_lossy().into_owned())
-			.unwrap_or_else(|| path.to_string_lossy().into_owned());
-		let is_dir = path.is_dir();
-		Self { path, name, is_dir }
-	}
-
-	#[cfg(target_os = "android")]
-	pub(crate) fn from_android(uri: String, name: String, is_dir: bool) -> Self {
-		Self { uri, name, is_dir }
-	}
-
 	pub fn name(&self) -> &str {
 		&self.name
 	}
@@ -62,92 +54,54 @@ impl PickedFile {
 		self.is_dir
 	}
 
+	/// Only on desktops.
 	pub fn path(&self) -> Option<&Path> {
-		#[cfg(not(target_os = "android"))]
-		{
-			Some(&self.path)
-		}
-		#[cfg(target_os = "android")]
-		{
-			None
-		}
+		self.place.path()
 	}
 
+	/// The path on desktops and the content URI on Android.
 	pub fn uri(&self) -> &str {
-		#[cfg(not(target_os = "android"))]
-		{
-			self.path.to_str().unwrap_or("")
-		}
-		#[cfg(target_os = "android")]
-		{
-			&self.uri
-		}
+		self.place.uri()
 	}
 
+	/// Browsers have no such files; [`read`](Self::read) works everywhere.
 	pub fn open_read(&self) -> io::Result<std::fs::File> {
-		#[cfg(not(target_os = "android"))]
-		{
-			std::fs::File::open(&self.path)
-		}
-		#[cfg(target_os = "android")]
-		{
-			android::open_content_fd(&self.uri, "r")
-		}
+		self.place.open_read()
 	}
 
+	/// Browsers have no such files; [`write`](Self::write) works everywhere.
 	pub fn open_write(&self) -> io::Result<std::fs::File> {
-		#[cfg(not(target_os = "android"))]
-		{
-			std::fs::File::create(&self.path)
-		}
-		#[cfg(target_os = "android")]
-		{
-			android::open_content_fd(&self.uri, "wt")
-		}
+		self.place.open_write()
 	}
 
 	pub fn read(&self) -> io::Result<Vec<u8>> {
-		use std::io::Read;
-		let mut file = self.open_read()?;
-		let mut buf = Vec::new();
-		file.read_to_end(&mut buf)?;
-		Ok(buf)
+		self.place.read()
 	}
 
 	pub fn write(&self, data: &[u8]) -> io::Result<()> {
-		use std::io::Write;
-		let mut file = self.open_write()?;
-		file.write_all(data)?;
-		file.flush()
+		self.place.write(&self.name, data)
 	}
 
 	pub fn persist_permission(&self, write: bool) -> io::Result<()> {
-		#[cfg(not(target_os = "android"))]
-		{
-			let _ = write;
-			Ok(())
-		}
-		#[cfg(target_os = "android")]
-		{
-			android::take_persistable_permission(&self.uri, write)
-		}
+		self.place.persist_permission(write)
 	}
 
 	pub fn list_children(&self) -> io::Result<Vec<PickedFile>> {
-		#[cfg(not(target_os = "android"))]
-		{
-			let mut out = Vec::new();
-			for entry in std::fs::read_dir(&self.path)? {
-				let entry = entry?;
-				out.push(PickedFile::from_path(entry.path()));
-			}
-			Ok(out)
-		}
-		#[cfg(target_os = "android")]
-		{
-			android::list_tree_children(&self.uri)
-		}
+		self.place.list_children()
 	}
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_all(mut file: std::fs::File) -> io::Result<Vec<u8>> {
+	let mut data = Vec::new();
+	io::Read::read_to_end(&mut file, &mut data)?;
+	Ok(data)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_all(mut file: std::fs::File, data: &[u8]) -> io::Result<()> {
+	io::Write::write_all(&mut file, data)?;
+	io::Write::flush(&mut file)
 }
 
 
@@ -177,18 +131,18 @@ pub enum MessageResult {
 }
 
 
-#[derive(Clone, Debug)]
-pub(crate) struct RawParent {
-	#[cfg(not(target_os = "android"))]
-	pub window: raw_window_handle::RawWindowHandle,
-	#[cfg(not(target_os = "android"))]
-	pub display: raw_window_handle::RawDisplayHandle,
+/// Starts something with a callback and waits for what it gets. A browser cannot wait: there only an answer that is there
+/// at once counts.
+fn wait<T: Send + 'static>(start: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> Option<T> {
+	let (tx, rx) = std::sync::mpsc::channel();
+	start(Box::new(move |answer| {
+		let _ = tx.send(answer);
+	}));
+	#[cfg(not(target_arch = "wasm32"))]
+	return rx.recv().ok();
+	#[cfg(target_arch = "wasm32")]
+	return rx.try_recv().ok();
 }
-
-#[cfg(not(target_os = "android"))]
-unsafe impl Send for RawParent {}
-#[cfg(not(target_os = "android"))]
-unsafe impl Sync for RawParent {}
 
 
 #[derive(Default)]
@@ -197,8 +151,7 @@ pub struct FileDialog {
 	pub(crate) directory: Option<PathBuf>,
 	pub(crate) file_name: Option<String>,
 	pub(crate) filters: Vec<FileFilter>,
-	#[cfg_attr(target_os = "android", allow(dead_code))]
-	pub(crate) parent: Option<RawParent>,
+	pub(crate) parent: Option<system::Parent>,
 }
 
 impl FileDialog {
@@ -229,80 +182,45 @@ impl FileDialog {
 		self
 	}
 
-	#[allow(unused_mut)]
 	pub fn parent<W: HasWindowHandle + HasDisplayHandle>(mut self, window: &W) -> Self {
-		#[cfg(not(target_os = "android"))]
-		{
-			if let (Ok(wh), Ok(dh)) = (window.window_handle(), window.display_handle()) {
-				self.parent = Some(RawParent {
-					window: wh.as_raw(),
-					display: dh.as_raw(),
-				});
-			}
-		}
-		#[cfg(target_os = "android")]
-		let _ = window;
+		self.parent = system::Parent::of(window);
 		self
 	}
 
 	pub fn pick_file_async(self, cb: impl FnOnce(Option<PickedFile>) + Send + 'static) {
-		#[cfg(not(target_os = "android"))]
-		desktop::pick_file_async(self, cb);
-		#[cfg(target_os = "android")]
-		android::pick_file_async(self, cb);
+		system::pick_file_async(self, cb);
 	}
 
 	pub fn pick_files_async(self, cb: impl FnOnce(Option<Vec<PickedFile>>) + Send + 'static) {
-		#[cfg(not(target_os = "android"))]
-		desktop::pick_files_async(self, cb);
-		#[cfg(target_os = "android")]
-		android::pick_files_async(self, cb);
+		system::pick_files_async(self, cb);
 	}
 
 	pub fn pick_folder_async(self, cb: impl FnOnce(Option<PickedFile>) + Send + 'static) {
-		#[cfg(not(target_os = "android"))]
-		desktop::pick_folder_async(self, cb);
-		#[cfg(target_os = "android")]
-		android::pick_folder_async(self, cb);
+		system::pick_folder_async(self, cb);
 	}
 
 	pub fn save_file_async(self, cb: impl FnOnce(Option<PickedFile>) + Send + 'static) {
-		#[cfg(not(target_os = "android"))]
-		desktop::save_file_async(self, cb);
-		#[cfg(target_os = "android")]
-		android::save_file_async(self, cb);
+		system::save_file_async(self, cb);
 	}
 
+	/// Always `None` in a browser, which cannot wait; use [`pick_file_async`](Self::pick_file_async) there.
 	pub fn pick_file(self) -> Option<PickedFile> {
-		let (tx, rx) = std::sync::mpsc::channel();
-		self.pick_file_async(move |res| {
-			let _ = tx.send(res);
-		});
-		rx.recv().ok().flatten()
+		wait(|cb| self.pick_file_async(cb)).flatten()
 	}
 
+	/// Always `None` in a browser, which cannot wait; use [`pick_files_async`](Self::pick_files_async) there.
 	pub fn pick_files(self) -> Option<Vec<PickedFile>> {
-		let (tx, rx) = std::sync::mpsc::channel();
-		self.pick_files_async(move |res| {
-			let _ = tx.send(res);
-		});
-		rx.recv().ok().flatten()
+		wait(|cb| self.pick_files_async(cb)).flatten()
 	}
 
+	/// Always `None` in a browser, which cannot wait; use [`pick_folder_async`](Self::pick_folder_async) there.
 	pub fn pick_folder(self) -> Option<PickedFile> {
-		let (tx, rx) = std::sync::mpsc::channel();
-		self.pick_folder_async(move |res| {
-			let _ = tx.send(res);
-		});
-		rx.recv().ok().flatten()
+		wait(|cb| self.pick_folder_async(cb)).flatten()
 	}
 
+	/// Always `None` in a browser, which cannot wait; use [`save_file_async`](Self::save_file_async) there.
 	pub fn save_file(self) -> Option<PickedFile> {
-		let (tx, rx) = std::sync::mpsc::channel();
-		self.save_file_async(move |res| {
-			let _ = tx.send(res);
-		});
-		rx.recv().ok().flatten()
+		wait(|cb| self.save_file_async(cb)).flatten()
 	}
 }
 
@@ -313,8 +231,7 @@ pub struct MessageDialog {
 	pub(crate) description: Option<String>,
 	pub(crate) level: MessageLevel,
 	pub(crate) buttons: MessageButtons,
-	#[cfg_attr(target_os = "android", allow(dead_code))]
-	pub(crate) parent: Option<RawParent>,
+	pub(crate) parent: Option<system::Parent>,
 }
 
 impl MessageDialog {
@@ -342,34 +259,16 @@ impl MessageDialog {
 		self
 	}
 
-	#[allow(unused_mut)]
 	pub fn parent<W: HasWindowHandle + HasDisplayHandle>(mut self, window: &W) -> Self {
-		#[cfg(not(target_os = "android"))]
-		{
-			if let (Ok(wh), Ok(dh)) = (window.window_handle(), window.display_handle()) {
-				self.parent = Some(RawParent {
-					window: wh.as_raw(),
-					display: dh.as_raw(),
-				});
-			}
-		}
-		#[cfg(target_os = "android")]
-		let _ = window;
+		self.parent = system::Parent::of(window);
 		self
 	}
 
 	pub fn show_async(self, cb: impl FnOnce(MessageResult) + Send + 'static) {
-		#[cfg(not(target_os = "android"))]
-		desktop::show_message_async(self, cb);
-		#[cfg(target_os = "android")]
-		android::show_message_async(self, cb);
+		system::show_message_async(self, cb);
 	}
 
 	pub fn show(self) -> MessageResult {
-		let (tx, rx) = std::sync::mpsc::channel();
-		self.show_async(move |res| {
-			let _ = tx.send(res);
-		});
-		rx.recv().unwrap_or(MessageResult::Cancel)
+		wait(|cb| self.show_async(cb)).unwrap_or(MessageResult::Cancel)
 	}
 }

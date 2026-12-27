@@ -8,7 +8,8 @@
 
 
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use nimbus_except::Instant;
 
 use nimbus_core::{
 	Animated, BoxConstraints, ButtonState, Cursor, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, Interpolate, LayoutCtx, MouseButton,

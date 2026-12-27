@@ -7,7 +7,8 @@
 // Copyright Kadir Aydın
 
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use nimbus_core::Instant;
 
 use nimbus_core::{BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, LayoutCtx, MouseButton, ObjectID, Widget};
 use nimbus_math::{Color, Rect, Vec2};

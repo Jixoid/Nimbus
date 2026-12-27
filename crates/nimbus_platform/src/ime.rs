@@ -69,6 +69,8 @@ pub enum ImeEvent {
 	SetSelection { start: usize, end: usize },
 	/// Chosen in the panel for text; `None` when the system closed it.
 	TextPanel(Option<crate::text_panel::TextAction>),
+	/// The browser pasted; the text is in the clipboard now.
+	Paste,
 }
 
 static IME_QUEUE: OnceLock<Mutex<Vec<ImeEvent>>> = OnceLock::new();

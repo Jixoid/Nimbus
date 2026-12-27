@@ -261,16 +261,16 @@ pub(crate) struct TouchGestureState {
 	pub finger_id: Option<u64>,
 	pub second_finger_id: Option<u64>,
 	pub start_pos: Vec2<f32>,
-	pub start_time: std::time::Instant,
+	pub start_time: nimbus_except::Instant,
 	pub last_pos: Vec2<f32>,
 	pub second_last_pos: Vec2<f32>,
-	pub last_time: std::time::Instant,
+	pub last_time: nimbus_except::Instant,
 	pub gesture: TouchGesture,
 	/// Whether the finger already rested for long enough.
 	pub was_held: bool,
 	pub velocity: Vec2<f32>,
 	pub fling_target: Option<crate::ObjectID>,
-	pub last_fling_time: std::time::Instant,
+	pub last_fling_time: nimbus_except::Instant,
 }
 
 /// How long after the pen was seen last a finger is still taken for the palm of the hand.
@@ -282,7 +282,7 @@ const PEN_ID: u64 = u64::MAX;
 #[derive(Default)]
 pub(crate) struct PenState {
 	/// When it was on or near the screen last.
-	pub seen: Option<std::time::Instant>,
+	pub seen: Option<nimbus_except::Instant>,
 	/// Whether the tip is on the screen.
 	pub is_touching: bool,
 	/// Whether the tip acts as a finger.
@@ -295,7 +295,7 @@ pub(crate) struct PenState {
 
 impl Default for TouchGestureState {
 	fn default() -> Self {
-		let now = std::time::Instant::now();
+		let now = nimbus_except::Instant::now();
 		Self {
 			finger_id: None,
 			second_finger_id: None,
@@ -465,6 +465,13 @@ impl Window {
 				executed = true;
 				continue;
 			}
+			if let ImeEvent::Paste = ev {
+				let held = std::mem::replace(&mut self.tree.modifiers, Modifiers::only_command());
+				self.tree.needs_redraw |= self.tree.dispatch_key(&InputEvent::Key { key_name: "v".into(), text: None, pressed: true });
+				self.tree.modifiers = held;
+				executed = true;
+				continue;
+			}
 			let selects = matches!(ev, ImeEvent::Gesture { kind: PenGestureKind::Select, .. });
 			let input = match ev {
 				ImeEvent::Commit(text) => InputEvent::Key {
@@ -487,7 +494,7 @@ impl Window {
 						text,
 					})
 				}
-				ImeEvent::TextPanel(_) => continue,
+				ImeEvent::TextPanel(_) | ImeEvent::Paste => continue,
 				ImeEvent::SetSelection { start, end } => InputEvent::ImeSetSelection {
 					start_utf16: start,
 					end_utf16: end,
@@ -1152,7 +1159,7 @@ impl Window {
 		let scale = self.scale_factor();
 		let samples: Rc<[PenSample]> = pen.samples.iter().map(|sample| PenSample::new(sample, scale)).collect();
 		let now = samples[samples.len() - 1];
-		self.pen.seen = Some(std::time::Instant::now());
+		self.pen.seen = Some(nimbus_except::Instant::now());
 		if pen.phase == PenPhase::Started && self.touch.finger_id.take().is_some() {
 			self.touch.gesture = TouchGesture::Undecided;
 			self.tree.cancel_pressed();
@@ -1216,7 +1223,7 @@ impl Window {
 		use winit::event::TouchPhase;
 		let scale = self.scale_factor();
 		let pos = Vec2::new(touch.location.x as f32 / scale, touch.location.y as f32 / scale);
-		let now = std::time::Instant::now();
+		let now = nimbus_except::Instant::now();
 		self.last_cursor = pos;
 		if self.touch.finger_id.is_none_or(|id| id == touch.id) {
 			self.tree.pressure = touch.force.map(|force| force.normalized().clamp(0.0, 1.0) as f32);
@@ -1434,7 +1441,7 @@ impl Window {
 		self.process_tasks();
 
 		if let Some(target) = self.touch.fling_target {
-			let now = std::time::Instant::now();
+			let now = nimbus_except::Instant::now();
 			let dt = now.duration_since(self.touch.last_fling_time).as_secs_f32().clamp(0.001, 0.05);
 			self.touch.last_fling_time = now;
 			let delta = Vec2::new(self.touch.velocity.x * dt, self.touch.velocity.y * dt);

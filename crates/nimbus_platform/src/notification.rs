@@ -58,7 +58,10 @@ impl Notification {
 		#[cfg(target_os = "linux")]
 		return linux::show(self);
 
-		#[cfg(not(any(target_os = "android", target_os = "linux")))]
+		#[cfg(target_arch = "wasm32")]
+		return web::show(self);
+
+		#[cfg(not(any(target_os = "android", target_os = "linux", target_arch = "wasm32")))]
 		Ok(())
 	}
 }
@@ -70,8 +73,63 @@ pub fn cancel_notification(id: u32) {
 	#[cfg(target_os = "linux")]
 	linux::cancel(id);
 
-	#[cfg(not(any(target_os = "android", target_os = "linux")))]
+	#[cfg(target_arch = "wasm32")]
+	web::cancel(id);
+
+	#[cfg(not(any(target_os = "android", target_os = "linux", target_arch = "wasm32")))]
 	let _ = id;
+}
+
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+	use std::cell::RefCell;
+	use std::collections::HashMap;
+
+	use nimbus_except::*;
+	use wasm_bindgen::JsValue;
+	use wasm_bindgen_futures::{JsFuture, spawn_local};
+	use web_sys::{NotificationOptions, NotificationPermission};
+
+	use super::Notification;
+
+	thread_local!(static SHOWN: RefCell<HashMap<u32, web_sys::Notification>> = RefCell::default());
+
+	pub fn show(notification: &Notification) -> Result<(), String> {
+		match web_sys::Notification::permission() {
+			NotificationPermission::Granted => open(notification).map_err(|e| format!("The browser showed no notification: {e:?}")),
+			NotificationPermission::Denied => Err("The browser does not allow notifications for this page".into()),
+			_ => {
+				let asked = web_sys::Notification::request_permission().map_err(|e| format!("The browser has no notifications: {e:?}"))?;
+				let notification = notification.clone();
+				spawn_local(async move {
+					let _ = JsFuture::from(asked).await;
+					if web_sys::Notification::permission() == NotificationPermission::Granted
+						&& let Err(e) = open(&notification)
+					{
+						nimbus_warn!("The browser showed no notification: {e:?}");
+					}
+				});
+				Ok(())
+			}
+		}
+	}
+
+	fn open(notification: &Notification) -> Result<(), JsValue> {
+		let options = NotificationOptions::new();
+		options.set_body(&notification.body);
+		options.set_tag(&notification.id.to_string());
+		options.set_silent(Some(notification.silent));
+		let shown = web_sys::Notification::new_with_options(&notification.title, &options)?;
+		SHOWN.with_borrow_mut(|all| all.insert(notification.id, shown));
+		Ok(())
+	}
+
+	pub fn cancel(id: u32) {
+		if let Some(shown) = SHOWN.with_borrow_mut(|all| all.remove(&id)) {
+			shown.close();
+		}
+	}
 }
 
 

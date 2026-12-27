@@ -10,7 +10,8 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use nimbus_except::Instant;
 
 use nimbus_core::{
 	ButtonState, DrawCtx, EventCtx, ImeInputType, ImeState, InputEvent, MouseButton, PenGesture, PenGestureKind, TextHandle, TextSelection,

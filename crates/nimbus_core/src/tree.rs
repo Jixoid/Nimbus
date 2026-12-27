@@ -11,7 +11,8 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use nimbus_except::Instant;
 
 use nimbus_platform::Clipboard;
 use nimbus_platform::back::BackEvent;
