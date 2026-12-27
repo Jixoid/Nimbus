@@ -188,6 +188,16 @@ impl Switch {
 	pub fn builder() -> SwitchBuilder {
 		SwitchBuilder::new()
 	}
+
+	pub fn set_checked(&mut self, checked: bool, animate: bool) {
+		self.checked = checked;
+		let target = if checked { 1.0 } else { 0.0 };
+		if animate {
+			self.progress.set_target_spring(target, Spring::INTERACTIVE);
+		} else {
+			self.progress.snap_to(target);
+		}
+	}
 }
 
 
