@@ -466,10 +466,9 @@ impl VkDevice {
 				let mut limits = vk::PhysicalDeviceDescriptorIndexingProperties::default();
 				let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut limits);
 				unsafe { instance.get_physical_device_properties2(physical_device, &mut props) };
-				[
+				limits.max_per_stage_update_after_bind_resources >= 2 * MAX_TEXTURES && [
 					limits.max_per_stage_descriptor_update_after_bind_samplers,
 					limits.max_per_stage_descriptor_update_after_bind_sampled_images,
-					limits.max_per_stage_update_after_bind_resources,
 					limits.max_descriptor_set_update_after_bind_samplers,
 					limits.max_descriptor_set_update_after_bind_sampled_images,
 				]
@@ -712,16 +711,22 @@ impl VkDevice {
 	pub fn update_raw_texture_descriptor(&self, id: u32, view: vk::ImageView, sampler: vk::Sampler) {
 		if let Some((set, index)) = self.inner.compat.textures.place(id) {
 			let image_info = [vk::DescriptorImageInfo::default()
-				.sampler(sampler)
 				.image_view(view)
 				.image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+			let sampler_info = [vk::DescriptorImageInfo::default().sampler(sampler)];
 
-			let write = [vk::WriteDescriptorSet::default()
-				.dst_set(set)
-				.dst_binding(0)
-				.dst_array_element(index)
-				.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-				.image_info(&image_info)];
+			let write = [
+				(0, vk::DescriptorType::SAMPLED_IMAGE, &image_info),
+				(1, vk::DescriptorType::SAMPLER, &sampler_info),
+			]
+			.map(|(binding, kind, info)| {
+				vk::WriteDescriptorSet::default()
+					.dst_set(set)
+					.dst_binding(binding)
+					.dst_array_element(index)
+					.descriptor_type(kind)
+					.image_info(info)
+			});
 
 			unsafe {
 				self.inner.device().update_descriptor_sets(&write, &[]);

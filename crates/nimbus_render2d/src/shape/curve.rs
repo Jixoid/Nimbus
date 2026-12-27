@@ -10,14 +10,8 @@
 use std::sync::Arc;
 
 use nimbus_math::{Color, Vec2};
-use nimbus_rhi::{
-	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayoutBuilder, PipelineManager, PolygonMode, PrimitiveTopology,
-	PushConstantSlot, ShaderBuilder, ShaderStage, VT,
-};
+use nimbus_rhi::{Format, PipelineGraphics, PipelineManager};
 
-
-pub static CURVE_VERT_SPV: &[u8] = include_bytes!("../../shaders/curve.vert.spv");
-pub static CURVE_FRAG_SPV: &[u8] = include_bytes!("../../shaders/curve.frag.spv");
 
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
@@ -110,32 +104,14 @@ pub struct CurvePipeline {
 
 impl CurvePipeline {
 	pub fn new(pipeline_manager: &dyn PipelineManager, color_format: Format) -> Self {
-		let vert_shader = ShaderBuilder::new(ShaderStage::Vertex, CURVE_VERT_SPV, "main")
-			.build(pipeline_manager)
-			.expect("Failed to create curve vertex shader");
-		let frag_shader = ShaderBuilder::new(ShaderStage::Pixel, CURVE_FRAG_SPV, "main")
-			.build(pipeline_manager)
-			.expect("Failed to create curve fragment shader");
-
-		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
-			stage: ShaderStage::Vertex | ShaderStage::Pixel,
-			types: vec![VT::new(std::mem::size_of::<super::CanvasPushConstants>() as u64, 4, Format::Undefined, 1)],
-		}])
-		.build(pipeline_manager)
-		.expect("Failed to create curve pipeline layout");
-
-		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert_shader.as_ref(), frag_shader.as_ref()])
-			.vertex_buffer(super::instance_layout::<CurveInstance>(&[(0, Format::V4Float32, 0), (1, Format::V4Float32, 16), (2, Format::V4Float32, 32)]))
-			.polygon_mode(PolygonMode::Fill)
-			.topology(PrimitiveTopology::TriangleList)
-			.color_format(color_format)
-			.depth(Format::Undefined, false)
-			.blend(true)
-			.samples(MsaaSamples::Off)
-			.build(pipeline_manager)
-			.expect("Failed to create curve graphics pipeline");
-
-		Self { pipeline }
+		let attributes = [
+			(0, Format::V4Float32, 0),
+			(1, Format::V4Float32, 16),
+			(2, Format::V4Float32, 32),
+		];
+		Self {
+			pipeline: super::pipeline::<CurveInstance>(pipeline_manager, color_format, false, "curve", &attributes),
+		}
 	}
 
 	pub fn pipeline(&self) -> &dyn PipelineGraphics {

@@ -12,7 +12,7 @@ use ash::vk;
 
 use nimbus_rhi::{
 	PipelineCompute, PipelineComputeBuilder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PipelineManager, RhiError, RhiResult, Shader, ShaderBuilder,
+	PipelineManager, RhiError, RhiResult, Shader, ShaderBuilder, ShaderFormat,
 };
 
 use crate::manager::DeviceCompat;
@@ -41,6 +41,10 @@ impl VkPipelineManager {
 }
 
 impl PipelineManager for VkPipelineManager {
+	fn shader_format(&self) -> ShaderFormat {
+		ShaderFormat::SpirV
+	}
+
 	fn create_shader(&self, desc: ShaderBuilder) -> RhiResult<Box<dyn Shader>> {
 		if desc.code.len() % 4 != 0 {
 			return Err(RhiError::ShaderCompilation(

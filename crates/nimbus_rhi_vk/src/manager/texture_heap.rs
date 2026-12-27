@@ -16,7 +16,7 @@ use nimbus_rhi::{RhiError, RhiResult};
 pub(super) const MAX_TEXTURES: u32 = 4096;
 const SETS_PER_POOL: u32 = 128;
 
-/// The descriptors of all textures. Devices with descriptor indexing keep them in one array, others in a set for each texture.
+/// The descriptors of all textures: images in binding 0, their samplers in binding 1. Devices with descriptor indexing keep them in one array, others in a set for each texture.
 pub struct TextureHeap {
 	layout: vk::DescriptorSetLayout,
 	slots: Mutex<SlotPool>,
@@ -37,12 +37,14 @@ struct SingleSets {
 
 impl TextureHeap {
 	pub(super) fn new(device: &ash::Device, array: bool) -> Result<Self, vk::Result> {
-		let bindings = [vk::DescriptorSetLayoutBinding::default()
-			.binding(0)
-			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-			.descriptor_count(if array { MAX_TEXTURES } else { 1 })
-			.stage_flags(vk::ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::COMPUTE)];
-		let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND];
+		let bindings = [(0, vk::DescriptorType::SAMPLED_IMAGE), (1, vk::DescriptorType::SAMPLER)].map(|(binding, kind)| {
+			vk::DescriptorSetLayoutBinding::default()
+				.binding(binding)
+				.descriptor_type(kind)
+				.descriptor_count(if array { MAX_TEXTURES } else { 1 })
+				.stage_flags(vk::ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::COMPUTE)
+		});
+		let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND; 2];
 		let mut binding_flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
 		let mut layout_info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
 		if array {
@@ -84,9 +86,8 @@ impl TextureHeap {
 		sets: u32,
 		textures: u32,
 	) -> Result<vk::DescriptorPool, vk::Result> {
-		let sizes = [vk::DescriptorPoolSize::default()
-			.ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-			.descriptor_count(textures)];
+		let sizes = [vk::DescriptorType::SAMPLED_IMAGE, vk::DescriptorType::SAMPLER]
+			.map(|kind| vk::DescriptorPoolSize::default().ty(kind).descriptor_count(textures));
 		let info = vk::DescriptorPoolCreateInfo::default().flags(flags).max_sets(sets).pool_sizes(&sizes);
 		unsafe { device.create_descriptor_pool(&info, None) }
 	}
@@ -149,7 +150,7 @@ impl TextureHeap {
 		self.slots.lock().unwrap().release(id);
 	}
 
-	/// Where the descriptor of a texture is: the set and the index in it.
+	/// Where the descriptors of a texture are: the set and the index in it.
 	pub(super) fn place(&self, id: u32) -> Option<(vk::DescriptorSet, u32)> {
 		match &self.sets {
 			TextureSets::Array { set, .. } => Some((*set, id)),

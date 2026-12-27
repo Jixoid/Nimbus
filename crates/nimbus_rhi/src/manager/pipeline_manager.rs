@@ -11,11 +11,14 @@ use std::sync::Arc;
 
 use crate::{
 	PipelineCompute, PipelineComputeBuilder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, RhiResult,
-	Shader, ShaderBuilder,
+	Shader, ShaderBuilder, ShaderFormat,
 };
 
 
 pub trait PipelineManager: Send + Sync {
+	/// What `ShaderBuilder::code` has to be.
+	fn shader_format(&self) -> ShaderFormat;
+
 	fn create_shader(&self, desc: ShaderBuilder) -> RhiResult<Box<dyn Shader>>;
 
 	fn create_pipeline_layout(&self, desc: PipelineLayoutBuilder) -> RhiResult<Arc<dyn PipelineLayout>>;

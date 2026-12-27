@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+// The shaders of the canvas, except those that index the array of all textures.
+// `build_shaders.sh` compiles them.
+
+use core::gpu::*;
+
+mod canvas;
+
+use canvas::*;
+
+
+![vertex]
+pub fun rect_vs(
+	![builtin: vertex_index] vertex: u32,
+	![loc = 0] bounds: vec4,
+	![loc = 1] radii: vec4,
+	![loc = 2] fill: vec4,
+	![loc = 3] border: vec4,
+	![loc = 4] shadow_color: vec4,
+	// Offset x and y, border width, shadow blur.
+	![loc = 5] shadow: vec4,
+	![loc = 6] noise: f32,
+	![loc = 7] texture_id: u32,
+	![push_constant] pc: Push,
+) -> RectVaryings {
+	let zero = vec2::splat(0.0);
+	let pad = vec2::splat(shadow.w * 2.0);
+	let min = bounds.:xy - pad - (-shadow.:xy).max(zero);
+	let max = bounds.:xy + bounds.:zw + pad + shadow.:xy.max(zero);
+	let pixel = min + (max - min) * corner(vertex);
+	let half_size = bounds.:zw * 0.5;
+	RectVaryings {
+		position: to_clip(pixel, pc.screen_size),
+		local: pixel - bounds.:xy - half_size,
+		half_size,
+		radii,
+		fill,
+		border,
+		shadow: shadow_color,
+		shadow_offset: shadow.:xy,
+		effects: vec3::new(shadow.z, shadow.w, noise),
+		texture_id,
+	}
+}
+
+![fragment]
+pub fun rect_fs(
+	![builtin: frag_coord] frag: vec4,
+	![loc = 0] local: vec2,
+	![loc = 1] half_size: vec2,
+	![loc = 2] radii: vec4,
+	![loc = 3] fill: vec4,
+	![loc = 4] border: vec4,
+	![loc = 5] shadow: vec4,
+	![loc = 6] shadow_offset: vec2,
+	![loc = 7] effects: vec3,
+	![loc = 8, flat] texture_id: u32,
+	![push_constant] pc: Push,
+	![group = 0, binding = 0] texture: Texture2D,
+	![group = 0, binding = 1] smp: Sampler,
+) -> ![loc = 0] vec4 {
+	var texel = vec4::splat(1.0);
+	if texture_id != NO_TEXTURE {
+		texel = texture.sample(smp, rect_uv(local, half_size));
+	}
+	let color = rect_color(Rect { local, half_size, radii, fill, border, shadow, shadow_offset, effects }, texel);
+	cover(color, clip_coverage(pc, frag))
+}
+
+
+struct TextVaryings {
+	![builtin: position] pub position: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1] pub color: vec4;
+}
+
+![vertex]
+pub fun text_vs(
+	![builtin: vertex_index] vertex: u32,
+	![loc = 0] bounds: vec4,
+	![loc = 1] uv: vec4,
+	![loc = 2] color: vec4,
+	![push_constant] pc: Push,
+) -> TextVaryings {
+	let at = corner(vertex);
+	TextVaryings {
+		position: to_clip(bounds.:xy + bounds.:zw * at, pc.screen_size),
+		uv: uv.:xy + (uv.:zw - uv.:xy) * at,
+		color,
+	}
+}
+
+![fragment]
+pub fun text_fs(
+	![builtin: frag_coord] frag: vec4,
+	![loc = 0] uv: vec2,
+	![loc = 1] color: vec4,
+	![push_constant] pc: Push,
+	![group = 0, binding = 0] atlas: Texture2D,
+	![group = 0, binding = 1] smp: Sampler,
+) -> ![loc = 0] vec4 {
+	cover(color, atlas.sample(smp, uv).x * clip_coverage(pc, frag))
+}
+
+
+/// Curves and triangles.
+struct PathVaryings {
+	![builtin: position] pub position: vec4;
+	![loc = 0] pub pixel: vec2;
+	![loc = 1, flat] pub p0: vec2;
+	![loc = 2, flat] pub p1: vec2;
+	![loc = 3, flat] pub p2: vec2;
+	![loc = 4, flat] pub radius: f32;
+	![loc = 5, flat] pub color: vec4;
+}
+
+/// Covers the points `p` and all that is `radius` around them.
+fun path_vertex(vertex: u32, p01: vec4, p2: vec2, radius: f32, color: vec4, pc: Push) -> PathVaryings {
+	let p0 = p01.:xy;
+	let p1 = p01.:zw;
+	let pad = vec2::splat(radius + 2.0);
+	let min = p0.min(p1).min(p2) - pad;
+	let max = p0.max(p1).max(p2) + pad;
+	let pixel = min + (max - min) * corner(vertex);
+	PathVaryings { position: to_clip(pixel, pc.screen_size), pixel, p0, p1, p2, radius, color }
+}
+
+/// The coverage of a pixel `dist` away from the edge.
+fun path_coverage(dist: f32) -> f32 {
+	(0.5 - dist / dist.fwidth().max(0.75)).clamp(0.0, 1.0)
+}
+
+![vertex]
+pub fun curve_vs(
+	![builtin: vertex_index] vertex: u32,
+	![loc = 0] p01: vec4,
+	![loc = 1] p2_thickness: vec4,
+	![loc = 2] color: vec4,
+	![push_constant] pc: Push,
+) -> PathVaryings {
+	path_vertex(vertex, p01, p2_thickness.:xy, p2_thickness.z * 0.5, color, pc)
+}
+
+![fragment]
+pub fun curve_fs(
+	![builtin: frag_coord] frag: vec4,
+	![loc = 0] pixel: vec2,
+	![loc = 1, flat] p0: vec2,
+	![loc = 2, flat] p1: vec2,
+	![loc = 3, flat] p2: vec2,
+	![loc = 4, flat] radius: f32,
+	![loc = 5, flat] color: vec4,
+	![push_constant] pc: Push,
+) -> ![loc = 0] vec4 {
+	let coverage = path_coverage(quadratic_bezier_sdf(pixel, p0, p1, p2) - radius);
+	cover(color, coverage * clip_coverage(pc, frag))
+}
+
+![vertex]
+pub fun tri_vs(
+	![builtin: vertex_index] vertex: u32,
+	![loc = 0] p01: vec4,
+	![loc = 1] p2_radius: vec4,
+	![loc = 2] color: vec4,
+	![push_constant] pc: Push,
+) -> PathVaryings {
+	path_vertex(vertex, p01, p2_radius.:xy, p2_radius.z.max(0.0), color, pc)
+}
+
+![fragment]
+pub fun tri_fs(
+	![builtin: frag_coord] frag: vec4,
+	![loc = 0] pixel: vec2,
+	![loc = 1, flat] p0: vec2,
+	![loc = 2, flat] p1: vec2,
+	![loc = 3, flat] p2: vec2,
+	![loc = 4, flat] radius: f32,
+	![loc = 5, flat] color: vec4,
+	![push_constant] pc: Push,
+) -> ![loc = 0] vec4 {
+	let coverage = path_coverage(triangle_sdf(pixel, p0, p1, p2) - radius);
+	let has_area = cross(p1 - p0, p0 - p2).abs() >= 0.00001;
+	cover(color, if has_area { coverage * clip_coverage(pc, frag) } else { 0.0 })
+}
+
+
+fun cross(a: vec2, b: vec2) -> f32 {
+	a.x * b.y - a.y * b.x
+}
+
+/// From the nearest point of the segment `edge`, which starts at zero, to `p`.
+fun to_segment(p: vec2, edge: vec2) -> vec2 {
+	p - edge * (p.dot(edge) / edge.dot(edge).max(0.000001)).clamp(0.0, 1.0)
+}
+
+fun triangle_sdf(p: vec2, p0: vec2, p1: vec2, p2: vec2) -> f32 {
+	let e0 = p1 - p0;
+	let e1 = p2 - p1;
+	let e2 = p0 - p2;
+	let d0 = to_segment(p - p0, e0);
+	let d1 = to_segment(p - p1, e1);
+	let d2 = to_segment(p - p2, e2);
+	let turn = if cross(e0, e2) < 0.0 { -1.0 } else { 1.0 };
+	let side0 = turn * cross(p - p0, e0);
+	let side1 = turn * cross(p - p1, e1);
+	let side2 = turn * cross(p - p2, e2);
+	let dist = d0.dot(d0).min(d1.dot(d1)).min(d2.dot(d2)).sqrt();
+	if side0.min(side1).min(side2) > 0.0 { -dist } else { dist }
+}
+
+/// The cube root, for negative numbers too.
+fun cbrt(x: f32) -> f32 {
+	let root = x.abs().pow(1.0 / 3.0);
+	if x < 0.0 { -root } else { root }
+}
+
+fun quadratic_bezier_sdf(p: vec2, p0: vec2, p1: vec2, p2: vec2) -> f32 {
+	let a = p1 - p0;
+	let b = p0 - p1 * 2.0 + p2;
+	let c = a * 2.0;
+	let d = p0 - p;
+
+	let bb = b.dot(b);
+	if bb < 0.0001 {
+		ret to_segment(p - p0, p2 - p0).length();
+	}
+	// The nearest point solves a cubic equation.
+	let kx = a.dot(b) / bb;
+	let ky = (2.0 * a.dot(a) + d.dot(b)) / (3.0 * bb);
+	let kz = d.dot(a) / bb;
+	let half_p = ky - kx * kx;
+	let q = kx * (2.0 * kx * kx - 3.0 * ky) + kz;
+	let h = q * q + 4.0 * half_p * half_p * half_p;
+	if h >= 0.0 {
+		let root = h.sqrt();
+		let t = (cbrt((root - q) * 0.5) + cbrt((-root - q) * 0.5) - kx).clamp(0.0, 1.0);
+		let at = d + (c + b * t) * t;
+		ret at.length();
+	}
+	let z = (-half_p).sqrt();
+	let v = (q / (half_p * z * 2.0)).clamp(-1.0, 1.0).acos() / 3.0;
+	let m = v.cos();
+	let n = v.sin() * 1.732050808;
+	let t0 = ((m + m) * z - kx).clamp(0.0, 1.0);
+	let t1 = ((-n - m) * z - kx).clamp(0.0, 1.0);
+	let at0 = d + (c + b * t0) * t0;
+	let at1 = d + (c + b * t1) * t1;
+	at0.dot(at0).min(at1.dot(at1)).sqrt()
+}

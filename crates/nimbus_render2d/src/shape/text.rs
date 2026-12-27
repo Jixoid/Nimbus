@@ -10,17 +10,10 @@
 use std::sync::Arc;
 
 use nimbus_math::{Color, Vec2};
-use nimbus_rhi::{
-	Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayoutBuilder, PipelineManager, PolygonMode, PrimitiveTopology,
-	PushConstantSlot, ShaderBuilder, ShaderStage, VT,
-};
+use nimbus_rhi::{Format, PipelineGraphics, PipelineManager};
 
 use crate::Font;
 
-
-pub static TEXT_VERT_SPV: &[u8] = include_bytes!("../../shaders/text.vert.spv");
-pub static TEXT_FRAG_SPV: &[u8] = include_bytes!("../../shaders/text.frag.spv");
-pub static TEXT_ARRAY_FRAG_SPV: &[u8] = include_bytes!("../../shaders/text_array.frag.spv");
 
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
@@ -63,32 +56,14 @@ pub struct TextPipeline {
 
 impl TextPipeline {
 	pub fn new(pipeline_manager: &dyn PipelineManager, color_format: Format, texture_array: bool) -> Self {
-		let vert_shader = ShaderBuilder::new(ShaderStage::Vertex, TEXT_VERT_SPV, "main")
-			.build(pipeline_manager)
-			.expect("Failed to create text vertex shader");
-		let frag_shader = ShaderBuilder::new(ShaderStage::Pixel, if texture_array { TEXT_ARRAY_FRAG_SPV } else { TEXT_FRAG_SPV }, "main")
-			.build(pipeline_manager)
-			.expect("Failed to create text fragment shader");
-
-		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
-			stage: ShaderStage::Vertex | ShaderStage::Pixel,
-			types: vec![VT::new(std::mem::size_of::<super::CanvasPushConstants>() as u64, 4, Format::Undefined, 1)],
-		}])
-		.build(pipeline_manager)
-		.expect("Failed to create text pipeline layout");
-
-		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert_shader.as_ref(), frag_shader.as_ref()])
-			.vertex_buffer(super::instance_layout::<GlyphInstance>(&[(0, Format::V4Float32, 0), (1, Format::V4Float32, 16), (2, Format::V4Float32, 32)]))
-			.polygon_mode(PolygonMode::Fill)
-			.topology(PrimitiveTopology::TriangleList)
-			.color_format(color_format)
-			.depth(Format::Undefined, false)
-			.blend(true)
-			.samples(MsaaSamples::Off)
-			.build(pipeline_manager)
-			.expect("Failed to create text graphics pipeline");
-
-		Self { pipeline }
+		let attributes = [
+			(0, Format::V4Float32, 0),
+			(1, Format::V4Float32, 16),
+			(2, Format::V4Float32, 32),
+		];
+		Self {
+			pipeline: super::pipeline::<GlyphInstance>(pipeline_manager, color_format, texture_array, "text", &attributes),
+		}
 	}
 
 	pub fn pipeline(&self) -> &dyn PipelineGraphics {

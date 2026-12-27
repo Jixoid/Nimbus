@@ -14,6 +14,14 @@ use crate::{AsAny, PipelineManager, RhiResult, ShaderStage};
 pub trait Shader: AsAny + Send + Sync {}
 
 
+/// The language a backend takes shaders in.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ShaderFormat {
+	SpirV,
+	Wgsl,
+}
+
+
 // Shader Builder
 pub struct ShaderBuilder<'a> {
 	pub stage: ShaderStage,

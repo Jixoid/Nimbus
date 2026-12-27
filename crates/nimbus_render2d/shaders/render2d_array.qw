@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+// The fragment shaders for devices that keep all textures in one array.
+
+use core::gpu::*;
+
+mod canvas;
+
+use canvas::*;
+
+
+![fragment]
+pub fun rect_fs(
+	![builtin: frag_coord] frag: vec4,
+	![loc = 0] local: vec2,
+	![loc = 1] half_size: vec2,
+	![loc = 2] radii: vec4,
+	![loc = 3] fill: vec4,
+	![loc = 4] border: vec4,
+	![loc = 5] shadow: vec4,
+	![loc = 6] shadow_offset: vec2,
+	![loc = 7] effects: vec3,
+	![loc = 8, flat] texture_id: u32,
+	![push_constant] pc: Push,
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 1] smps: &[Sampler],
+) -> ![loc = 0] vec4 {
+	var texel = vec4::splat(1.0);
+	if texture_id != NO_TEXTURE {
+		let id = texture_id.nonuniform() as usize;
+		texel = textures[id].sample(smps[id], rect_uv(local, half_size));
+	}
+	let color = rect_color(Rect { local, half_size, radii, fill, border, shadow, shadow_offset, effects }, texel);
+	cover(color, clip_coverage(pc, frag))
+}
+
+![fragment]
+pub fun text_fs(
+	![builtin: frag_coord] frag: vec4,
+	![loc = 0] uv: vec2,
+	![loc = 1] color: vec4,
+	![push_constant] pc: Push,
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 1] smps: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let id = pc.texture_id.nonuniform() as usize;
+	cover(color, textures[id].sample(smps[id], uv).x * clip_coverage(pc, frag))
+}
