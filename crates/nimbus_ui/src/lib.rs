@@ -7,6 +7,8 @@
 // Copyright Kadir Aydın
 
 
+pub mod adaptive_scaffold;
+pub mod bottom_sheet;
 pub mod button;
 pub mod card;
 pub mod check;
@@ -30,10 +32,13 @@ pub mod listview;
 pub mod menubar;
 pub mod multi_progress;
 pub mod navigation_bar;
+pub mod navigation_rail;
 pub mod page_stack;
 pub mod popup;
 pub mod progress;
+pub mod pull_refresh;
 pub mod radio;
+pub mod reorderable_list;
 pub mod responsive;
 pub mod safe_area;
 pub mod scroll;
@@ -55,6 +60,8 @@ pub mod tooltip;
 pub mod treeview;
 pub mod viewport;
 
+pub use adaptive_scaffold::AdaptiveScaffold;
+pub use bottom_sheet::{BottomSheet, SheetAction, SheetHeader, SheetLeadingDrawer};
 pub use button::{Button, ButtonBuilder, ButtonVariant};
 pub use card::{Card, CardBuilder};
 pub use check::{Check, CheckBuilder};
@@ -78,10 +85,13 @@ pub use listview::{ListItem, ListItemCtx, ListItemDrawer, ListView, ListViewBuil
 pub use menubar::{MenuBar, MenuBarBuilder};
 pub use multi_progress::{MultiProgressBar, MultiProgressBarBuilder, ProgressSegment};
 pub use navigation_bar::{NavIconDrawer, NavItem, NavigationBar, NavigationBarBuilder};
+pub use navigation_rail::{NavigationRail, NavigationRailBuilder};
 pub use page_stack::{PageStack, PageStackBuilder};
 pub use popup::{Popup, PopupBuilder, PopupItem, PopupItemBuilder};
 pub use progress::{ProgressBar, ProgressBarBuilder};
+pub use pull_refresh::PullRefresh;
 pub use radio::{Radio, RadioBuilder};
+pub use reorderable_list::{DragPreviewDrawer, ReorderableList};
 pub use responsive::{MaxWidth, ResponsiveGrid, ResponsiveGridBuilder, SizeClass};
 pub use safe_area::{SafeArea, SafeAreaBuilder};
 pub use scroll::{ScrollState, ScrollView, ScrollViewBuilder};
@@ -154,4 +164,7 @@ pub fn register_widgets(registry: &mut WidgetRegistry) {
 	registry.register("qstd::skeleton", || Box::new(Skeleton::default()));
 	registry.register("qstd::empty_state", || Box::new(EmptyState::default()));
 	registry.register("qstd::list_tile", || Box::new(ListTile::default()));
+	registry.register("qstd::navigation_rail", || Box::new(NavigationRail::default()));
+	registry.register("qstd::bottom_sheet", || Box::new(BottomSheet::default()));
+	registry.register("qstd::adaptive_scaffold", || Box::new(AdaptiveScaffold::default()));
 }
