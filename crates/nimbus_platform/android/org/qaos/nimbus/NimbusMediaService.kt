@@ -13,16 +13,23 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 
 
 private const val MEDIA_CHANNEL_ID = "nimbus_media_playback"
@@ -98,7 +105,65 @@ internal fun mediaUpdateMetadata(
     }
 }
 
+// Audio Focus
+//
+// Whoever starts to play takes the focus, and the other apps fall silent. When another app takes it from us, we do.
+
+// Set when the playback starts, until the service has asked for the focus.
+@Volatile
+private var focusWanted: Boolean = false
+// Whether a short interruption, such as a call, paused the playback. It then goes on afterwards.
+@Volatile
+private var resumeAfterInterruption: Boolean = false
+
+private val mainHandler = Handler(Looper.getMainLooper())
+
+private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+    if (change == AudioManager.AUDIOFOCUS_GAIN) {
+        if (resumeAfterInterruption) {
+            resumeAfterInterruption = false
+            dispatchNimbusMediaAction(MEDIA_KIND_PLAY, 0L)
+        }
+    } else if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+        // For AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK the system turns us down by itself.
+        if (currentMediaState == MEDIA_STATE_PLAYING) {
+            resumeAfterInterruption = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+            dispatchNimbusMediaAction(MEDIA_KIND_PAUSE, 0L)
+        } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            resumeAfterInterruption = false
+        }
+    }
+}
+
+private val focusRequest: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+    .setAudioAttributes(
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+    )
+    .setOnAudioFocusChangeListener(focusListener, mainHandler)
+    .build()
+
+private fun takeAudioFocus(ctx: Context): Boolean {
+    resumeAfterInterruption = false
+    val am = ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+    return am.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+}
+
+private fun giveUpAudioFocus(ctx: Context) {
+    focusWanted = false
+    resumeAfterInterruption = false
+    val am = ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    val _given = am.abandonAudioFocusRequest(focusRequest)
+}
+
 internal fun mediaUpdatePlayback(ctx: Context, state: Int, positionMs: Long) {
+    if (state == MEDIA_STATE_PLAYING && currentMediaState != MEDIA_STATE_PLAYING) {
+        focusWanted = true
+    } else if (state == MEDIA_STATE_STOPPED) {
+        giveUpAudioFocus(ctx)
+    }
     currentMediaState = state
     currentMediaPosMs = positionMs
     if (state == MEDIA_STATE_PLAYING) {
@@ -126,6 +191,7 @@ internal fun mediaUpdateActive(ctx: Context, active: Boolean) {
 internal fun mediaShutdownImmediate(ctx: Context) {
     mediaServiceActive = false
     currentMediaState = MEDIA_STATE_STOPPED
+    giveUpAudioFocus(ctx)
     val svc = activeMediaService
     if (svc != null) {
         svc.shutdown()
@@ -142,6 +208,12 @@ internal fun mediaShutdownImmediate(ctx: Context) {
 }
 
 private fun sendMediaSync(ctx: Context) {
+    // After a call the app may be in the background, where it must not start a foreground service. It still is one then.
+    val running = activeMediaService
+    if (running != null && running.inForeground) {
+        val _posted = mainHandler.post { running.syncSessionAndNotification() }
+        return
+    }
     val intent = Intent(ctx, NimbusMediaService::class.java)
     intent.action = MEDIA_ACTION_SYNC
     try {
@@ -157,6 +229,33 @@ private fun sendMediaSync(ctx: Context) {
 
 class NimbusMediaService : Service() {
     private var session: MediaSession? = null
+    @Volatile
+    internal var inForeground: Boolean = false
+    private var listensForNoise: Boolean = false
+
+    // The headphones went away: without this the music would go on over the loudspeaker.
+    private val noiseReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.action)) return
+            // Not after the call either.
+            resumeAfterInterruption = false
+            if (currentMediaState == MEDIA_STATE_PLAYING) {
+                dispatchNimbusMediaAction(MEDIA_KIND_PAUSE, 0L)
+            } else {
+                syncSessionAndNotification()
+            }
+        }
+    }
+
+    private fun listenForNoise(listen: Boolean) {
+        if (listen == listensForNoise) return
+        listensForNoise = listen
+        if (listen) {
+            val _sticky = registerReceiver(noiseReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        } else {
+            unregisterReceiver(noiseReceiver)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -167,6 +266,7 @@ class NimbusMediaService : Service() {
                 dispatchNimbusMediaAction(MEDIA_KIND_PLAY, 0L)
             }
             override fun onPause() {
+                resumeAfterInterruption = false
                 dispatchNimbusMediaAction(MEDIA_KIND_PAUSE, 0L)
             }
             override fun onSkipToNext() {
@@ -219,6 +319,8 @@ class NimbusMediaService : Service() {
         if (activeMediaService === this) {
             activeMediaService = null
         }
+        inForeground = false
+        listenForNoise(false)
         val s = session
         if (s != null) {
             s.isActive = false
@@ -232,6 +334,12 @@ class NimbusMediaService : Service() {
     internal fun shutdown() {
         mediaServiceActive = false
         currentMediaState = MEDIA_STATE_STOPPED
+        giveUpAudioFocus(this)
+        inForeground = false
+        listenForNoise(false)
+        if (activeMediaService === this) {
+            activeMediaService = null
+        }
         val s = session
         if (s != null) {
             s.isActive = false
@@ -268,8 +376,11 @@ class NimbusMediaService : Service() {
         return Notification.Action.Builder(icon, label, serviceActionIntent(action, reqCode)).build()
     }
 
-    private fun syncSessionAndNotification() {
+    internal fun syncSessionAndNotification() {
         val s = session ?: return
+        // A call may have paused the playback only for a while.
+        val keepsGoing = currentMediaState == MEDIA_STATE_PLAYING || resumeAfterInterruption
+        listenForNoise(keepsGoing)
 
         val metaBuilder = MediaMetadata.Builder()
         metaBuilder.putString(MediaMetadata.METADATA_KEY_TITLE, metaTitle)
@@ -348,17 +459,27 @@ class NimbusMediaService : Service() {
         notifBuilder.setStyle(style)
 
         val notif = notifBuilder.build()
-        if (currentMediaState == MEDIA_STATE_PLAYING) {
+        if (keepsGoing) {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(MEDIA_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             } else {
                 startForeground(MEDIA_NOTIF_ID, notif)
+            }
+            inForeground = true
+            // Since Android 15 only a foreground service or the app on top gets it.
+            if (focusWanted && currentMediaState == MEDIA_STATE_PLAYING) {
+                focusWanted = false
+                if (!takeAudioFocus(this)) {
+                    // Something like a call does not let go of it.
+                    dispatchNimbusMediaAction(MEDIA_KIND_PAUSE, 0L)
+                }
             }
         } else {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             if (nm != null) {
                 nm.notify(MEDIA_NOTIF_ID, notif)
             }
+            inForeground = false
             if (Build.VERSION.SDK_INT >= 33) {
                 stopForeground(Service.STOP_FOREGROUND_DETACH)
             } else {

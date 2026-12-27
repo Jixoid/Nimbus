@@ -404,6 +404,11 @@ impl ToastHost {
 		rects
 	}
 
+	/// A compact toast that has no close button is only there to be read.
+	fn takes_pointer(toast: &Toast) -> bool {
+		toast.style != ToastStyle::Compact || toast.closable
+	}
+
 	fn close_rect(card: Rect<f32>) -> Rect<f32> {
 		let size = 22.0;
 		Rect::new(card.max.x - size - 8.0, card.y() + 8.0, size, size)
@@ -684,6 +689,12 @@ impl Widget for ToastHost {
 		}
 	}
 
+	// The bounds include the margins and the offset from the bottom.
+	fn is_hit(&self, bounds: Rect<f32>, pos: Vec2<f32>) -> bool {
+		let cards = self.card_rects(bounds);
+		self.entries.iter().zip(cards).any(|(entry, card)| Self::takes_pointer(&entry.toast) && card.contains_point(pos))
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		let bounds = self.last_bounds.get();
 		let rects = self.card_rects(bounds);
@@ -693,7 +704,7 @@ impl Widget for ToastHost {
 				let mut new_hov = None;
 				let mut new_close = None;
 				for (i, &card) in rects.iter().enumerate() {
-					if self.entries[i].toast.style == ToastStyle::Compact && !self.entries[i].toast.closable {
+					if !Self::takes_pointer(&self.entries[i].toast) {
 						continue;
 					}
 					if card.contains_point(*position) {
@@ -727,7 +738,7 @@ impl Widget for ToastHost {
 
 			InputEvent::Click { position } => {
 				for (i, &card) in rects.iter().enumerate() {
-					if self.entries[i].toast.style == ToastStyle::Compact && !self.entries[i].toast.closable {
+					if !Self::takes_pointer(&self.entries[i].toast) {
 						continue;
 					}
 					if card.contains_point(*position) {
@@ -754,6 +765,30 @@ impl Widget for ToastHost {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn only_a_card_keeps_the_pointer_from_what_is_underneath() {
+		let window = Vec2::new(412.0, 915.0);
+		let hits = |toast: Toast| {
+			let mut tree = UiTree::new();
+			let page = tree.insert_root(crate::Stack::default());
+			let host_id = Toast::push(&mut tree, toast);
+			tree.layout_all(window);
+			let host = tree.get_widget::<ToastHost>(host_id).unwrap();
+			let card = host.card_rects(tree.bounds(host_id))[0];
+			// The toast itself, right beside it, and all the way down to the edge of the window.
+			let places = [card.center(), Vec2::new(card.x() - 4.0, card.center().y), Vec2::new(206.0, card.max.y + 4.0), Vec2::new(206.0, 910.0)];
+			places.map(|pos| {
+				let hit = tree.hit_test(pos);
+				assert!(hit == Some(page) || hit == Some(host_id));
+				hit == Some(host_id)
+			})
+		};
+		let toast = || Toast::builder().message("Beğenildi");
+		assert_eq!(hits(toast().compact().bottom_offset(150.0).build()), [false; 4]);
+		assert_eq!(hits(toast().compact().closable(true).bottom_offset(150.0).build()), [true, false, false, false]);
+		assert_eq!(hits(toast().bottom_offset(150.0).build()), [true, false, false, false]);
+	}
 
 	#[test]
 	fn compact_toast_is_tight_capsule_and_card_stays_full() {

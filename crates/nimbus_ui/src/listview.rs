@@ -85,6 +85,8 @@ pub struct ListView {
 	pub padding: f32,
 	pub selected: Option<usize>,
 	pub scroll: ScrollState,
+	/// Whether the thumb is drawn and can be dragged. Without it the list scrolls all the same.
+	pub scrollbar: bool,
 	pub background: Option<DColor>,
 	pub draw_item: Option<ListItemDrawer>,
 	pub on_select: Option<MethodCallback>,
@@ -104,6 +106,7 @@ impl Default for ListView {
 			padding: 4.0,
 			selected: None,
 			scroll: ScrollState::new(),
+			scrollbar: true,
 			background: None,
 			draw_item: None,
 			on_select: None,
@@ -347,7 +350,9 @@ impl Widget for ListView {
 		}
 		canvas.pop_clip();
 
-		self.scroll.draw(canvas, ctx.bounds, true, ctx.theme);
+		if self.scrollbar {
+			self.scroll.draw(canvas, ctx.bounds, true, ctx.theme);
+		}
 	}
 
 	fn focusable(&self) -> bool {
@@ -366,7 +371,8 @@ impl Widget for ListView {
 		let bounds = ctx.bounds();
 		self.last_bounds.set(bounds);
 
-		if self.scroll.handle_event(ctx, event, bounds, true) == EventResponse::Handled {
+		let for_thumb = matches!(event, InputEvent::PointerButton { .. } | InputEvent::PointerMoved { .. });
+		if (self.scrollbar || !for_thumb) && self.scroll.handle_event(ctx, event, bounds, true) == EventResponse::Handled {
 			if matches!(event, InputEvent::TouchScroll { .. } | InputEvent::PointerScroll { .. }) {
 				self.pressed_index = None;
 			}
@@ -581,6 +587,11 @@ impl ListViewBuilder {
 		self
 	}
 
+	pub fn scrollbar(mut self, shown: bool) -> Self {
+		self.inner.scrollbar = shown;
+		self
+	}
+
 	pub fn draw_item(mut self, drawer: impl Fn(&DrawCtx, &mut Canvas2D, ListItemCtx) + Send + 'static) -> Self {
 		self.inner.draw_item = Some(Box::new(drawer));
 		self
@@ -659,5 +670,21 @@ mod tests {
 			pressed: true,
 		});
 		assert_eq!(*chosen.lock().unwrap(), vec![11, 12]);
+	}
+
+	#[test]
+	fn a_list_without_scrollbar_takes_taps_where_the_thumb_would_be() {
+		let selected_at_the_edge = |scrollbar: bool| {
+			let mut tree = UiTree::new();
+			let list = ListView::builder().item_count(100).row_height(50.0).spacing(0.0).padding(0.0).scrollbar(scrollbar).build();
+			let id = tree.insert_root(list);
+			tree.layout_node(id, BoxConstraints::tight(Vec2::new(200.0, 200.0)));
+			let pos = Vec2::new(196.0, 10.0);
+			tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, pos);
+			tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, pos);
+			tree.get_widget::<ListView>(id).unwrap().selected
+		};
+		assert_eq!(selected_at_the_edge(true), None);
+		assert_eq!(selected_at_the_edge(false), Some(0));
 	}
 }

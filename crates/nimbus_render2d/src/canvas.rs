@@ -14,26 +14,42 @@ use nimbus_rhi::{
 
 use crate::{CurveShape, RectShape, TextShape, TriangleShape};
 use crate::atlas::GlyphAtlas;
-use crate::{CurveInstance, CurvePipeline, CurvePushConstants};
-use crate::{RectInstance, RectPipeline, RectPushConstants};
-use crate::{GlyphInstance, TextPipeline, TextPushConstants};
-use crate::{TriangleInstance, TrianglePipeline, TrianglePushConstants};
+use crate::{CurveInstance, CurvePipeline};
+use crate::{RectInstance, RectPipeline};
+use crate::{GlyphInstance, TextPipeline};
+use crate::{TriangleInstance, TrianglePipeline};
+use crate::shape::CanvasPushConstants;
 
 const INITIAL_BUFFER_CAPACITY: usize = 1024;
 const FRAME_BUFFER_SLOTS: usize = 3;
 
 
+/// A rectangle whose corners are cut off too, in logical pixels.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct RoundClip {
+	pub rect: Rect<f32>,
+	/// Top left, top right, bottom right and bottom left.
+	pub radii: [f32; 4],
+}
+
+/// Where a batch may draw.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct Clip {
+	pub rect: Option<Rect<f32>>,
+	pub round: Option<RoundClip>,
+}
+
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum DrawBatch {
 	/// `texture` is only set where the device has no texture array.
-	Rects { start: u32, count: u32, clip: Option<Rect<f32>>, texture: Option<u32> },
-	Text { start: u32, count: u32, clip: Option<Rect<f32>> },
-	Curves { start: u32, count: u32, clip: Option<Rect<f32>> },
-	Triangles { start: u32, count: u32, clip: Option<Rect<f32>> },
+	Rects { start: u32, count: u32, clip: Clip, texture: Option<u32> },
+	Text { start: u32, count: u32, clip: Clip },
+	Curves { start: u32, count: u32, clip: Clip },
+	Triangles { start: u32, count: u32, clip: Clip },
 }
 
 impl DrawBatch {
-	pub fn clip(&self) -> Option<Rect<f32>> {
+	pub fn clip(&self) -> Clip {
 		match self {
 			DrawBatch::Rects { clip, .. }
 			| DrawBatch::Text { clip, .. }
@@ -73,6 +89,7 @@ pub struct Canvas2D {
 	triangle_instances: Vec<TriangleInstance>,
 	batches: Vec<DrawBatch>,
 	clip_stack: Vec<Rect<f32>>,
+	round_clip_stack: Vec<RoundClip>,
 	transform_stack: Vec<CanvasTransform>,
 	rect_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
 	glyph_buffers: [Option<Box<dyn Buffer>>; FRAME_BUFFER_SLOTS],
@@ -104,6 +121,7 @@ impl Canvas2D {
 			triangle_instances: Vec::with_capacity(256),
 			batches: Vec::with_capacity(INITIAL_BUFFER_CAPACITY),
 			clip_stack: Vec::new(),
+			round_clip_stack: Vec::new(),
 			transform_stack: Vec::new(),
 			rect_buffers: std::array::from_fn(|_| None),
 			glyph_buffers: std::array::from_fn(|_| None),
@@ -130,6 +148,7 @@ impl Canvas2D {
 		self.triangle_instances.clear();
 		self.batches.clear();
 		self.clip_stack.clear();
+		self.round_clip_stack.clear();
 		self.transform_stack.clear();
 	}
 
@@ -180,8 +199,36 @@ impl Canvas2D {
 		self.clip_stack.pop();
 	}
 
+	/// Clips to `rect` with round corners. Of nested ones only the innermost rounds its corners.
+	pub fn push_round_clip(&mut self, rect: Rect<f32>, radii: [f32; 4]) {
+		let round = match self.transform_stack.last() {
+			Some(t) => {
+				let min = t.apply([rect.x(), rect.y()]);
+				RoundClip {
+					rect: Rect::new(min[0], min[1], rect.width() * t.scale[0], rect.height() * t.scale[1]),
+					radii: radii.map(|r| r * t.scale[0].min(t.scale[1])),
+				}
+			}
+			None => RoundClip { rect, radii },
+		};
+		self.push_clip(rect);
+		self.round_clip_stack.push(round);
+	}
+
+	pub fn pop_round_clip(&mut self) {
+		self.round_clip_stack.pop();
+		self.pop_clip();
+	}
+
 	pub fn current_clip(&self) -> Option<Rect<f32>> {
 		self.clip_stack.last().copied()
+	}
+
+	fn batch_clip(&self) -> Clip {
+		Clip {
+			rect: self.current_clip(),
+			round: self.round_clip_stack.last().copied(),
+		}
 	}
 
 	// Draw API
@@ -346,9 +393,10 @@ impl Canvas2D {
 		let mut current_scissor: Option<Rect2D> = None;
 		let mut active_pipeline: Option<ActivePipeline> = None;
 		let mut rect_texture = None;
+		let mut active_round = None;
 
 		for batch in &self.batches {
-			let desired_scissor = match batch.clip() {
+			let desired_scissor = match batch.clip().rect {
 				Some(c) => {
 					let x0 = ((c.x() * scale).floor().max(0.0).min(width as f32) as i32).max(0);
 					let y0 = ((c.y() * scale).floor().max(0.0).min(height as f32) as i32).max(0);
@@ -366,16 +414,28 @@ impl Canvas2D {
 				current_scissor = Some(desired_scissor);
 			}
 
+			let round = batch.clip().round;
+			if active_round != round {
+				active_round = round;
+				// The constants go along with the pipeline.
+				active_pipeline = None;
+			}
+			let constants = CanvasPushConstants {
+				screen_size,
+				texture_id: self.atlas.texture_id(),
+				round_clip: round.map_or([0.0; 4], |r| [r.rect.x(), r.rect.y(), r.rect.max.x, r.rect.max.y].map(|v| v * scale)),
+				round_clip_radii: round.map_or([0.0; 4], |r| r.radii.map(|v| v * scale)),
+				..Default::default()
+			};
+			let stages = ShaderStage::Vertex | ShaderStage::Pixel;
+
 			match batch {
 				DrawBatch::Rects { start, count, texture, .. } => {
 					if let Some(buf) = &self.rect_buffers[slot] {
 						if active_pipeline != Some(ActivePipeline::Rect) {
 							rec.bind_pipeline(self.rect_pipeline.pipeline());
 							rec.bind_vertex_buffer(0, buf.as_ref(), 0);
-							let pc = RectPushConstants {
-								screen_size,
-							};
-							rec.push_constant(ShaderStage::Vertex, 0, &pc);
+							rec.push_constant(stages, 0, &constants);
 							active_pipeline = Some(ActivePipeline::Rect);
 							rect_texture = None;
 						}
@@ -393,12 +453,7 @@ impl Canvas2D {
 						if active_pipeline != Some(ActivePipeline::Text) {
 							rec.bind_pipeline(self.text_pipeline.pipeline());
 							rec.bind_vertex_buffer(0, buf.as_ref(), 0);
-							let pc = TextPushConstants {
-								screen_size,
-								texture_id: self.atlas.texture_id(),
-								_pad: 0,
-							};
-							rec.push_constant(ShaderStage::Vertex | ShaderStage::Pixel, 0, &pc);
+							rec.push_constant(stages, 0, &constants);
 							rec.bind_texture(self.atlas.texture_id());
 							active_pipeline = Some(ActivePipeline::Text);
 						}
@@ -410,10 +465,7 @@ impl Canvas2D {
 						if active_pipeline != Some(ActivePipeline::Curve) {
 							rec.bind_pipeline(self.curve_pipeline.pipeline());
 							rec.bind_vertex_buffer(0, buf.as_ref(), 0);
-							let pc = CurvePushConstants {
-								screen_size,
-							};
-							rec.push_constant(ShaderStage::Vertex, 0, &pc);
+							rec.push_constant(stages, 0, &constants);
 							active_pipeline = Some(ActivePipeline::Curve);
 						}
 						rec.draw(6, *count, 0, *start);
@@ -424,10 +476,7 @@ impl Canvas2D {
 						if active_pipeline != Some(ActivePipeline::Triangle) {
 							rec.bind_pipeline(self.triangle_pipeline.pipeline());
 							rec.bind_vertex_buffer(0, buf.as_ref(), 0);
-							let pc = TrianglePushConstants {
-								screen_size,
-							};
-							rec.push_constant(ShaderStage::Vertex, 0, &pc);
+							rec.push_constant(stages, 0, &constants);
 							active_pipeline = Some(ActivePipeline::Triangle);
 						}
 						rec.draw(6, *count, 0, *start);
@@ -450,7 +499,7 @@ impl DrawShape for RectShape {
 			let min = t.apply([x, y]);
 			shape.inst.rect = [min[0], min[1], w * t.scale[0], h * t.scale[1]];
 		}
-		let clip = canvas.current_clip();
+		let clip = canvas.batch_clip();
 		let idx = canvas.rect_instances.len() as u32;
 		canvas.rect_instances.push(shape.inst);
 
@@ -484,7 +533,7 @@ impl DrawShape for CurveShape {
 		if shape.count == 0 {
 			return;
 		}
-		let clip = canvas.current_clip();
+		let clip = canvas.batch_clip();
 		let start = canvas.curve_instances.len() as u32;
 		let added = shape.count as u32;
 		let tf = canvas.current_transform();
@@ -518,7 +567,7 @@ impl DrawShape for TriangleShape {
 			shape.inst.p2 = t.apply(shape.inst.p2);
 			shape.inst.radius *= (t.scale[0] + t.scale[1]) * 0.5;
 		}
-		let clip = canvas.current_clip();
+		let clip = canvas.batch_clip();
 		let start = canvas.triangle_instances.len() as u32;
 		canvas.triangle_instances.push(shape.inst);
 
@@ -549,7 +598,7 @@ impl<'a, 'fface> DrawShape for TextShape<'a, 'fface> {
 		let phys_px = (shape.size * scale).round().max(1.0) as u32;
 		let mut pen_x = shape.pos[0];
 		let mut pen_y = shape.pos[1] + line_height * 0.8;
-		let clip = canvas.current_clip();
+		let clip = canvas.batch_clip();
 		let start_glyph_idx = canvas.glyph_instances.len() as u32;
 
 		for ch in shape.text.chars() {

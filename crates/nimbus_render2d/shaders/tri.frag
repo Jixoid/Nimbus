@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec2 v_pos;
 layout(location = 1) flat in vec2 v_p0;
@@ -16,6 +17,8 @@ layout(location = 4) flat in float v_radius;
 layout(location = 5) flat in vec4 v_color;
 
 layout(location = 0) out vec4 out_color;
+
+#include "round_clip.glsl"
 
 float sd_triangle(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
     vec2 e0 = p1 - p0;
@@ -47,7 +50,7 @@ void main() {
     float dist = sd_triangle(v_pos, v_p0, v_p1, v_p2) - v_radius;
     float aa = max(fwidth(dist), 0.75);
     float coverage = clamp(0.5 - dist / aa, 0.0, 1.0);
-    float alpha = v_color.a * coverage;
+    float alpha = v_color.a * coverage * round_clip_coverage();
 
     if (alpha <= 0.001) {
         discard;

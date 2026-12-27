@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nimbus_platform::Clipboard;
+use nimbus_platform::back::BackEvent;
 use nimbus_theme::{MonetRole, Theme};
 use slotmap::{SecondaryMap, SlotMap};
 use nimbus_math::{Color, Insets, Rect, Vec2};
@@ -40,6 +41,8 @@ pub struct UiTree {
 	pub pressed_node: Option<ObjectID>,
 	pub focused_node: Option<ObjectID>,
 	pub drag_session: Option<DragSession>,
+	/// Which widget took the start of the back gesture that is going on.
+	back_owner: Option<ObjectID>,
 	pub needs_layout: bool,
 	pub needs_redraw: bool,
 	pub task_queue: TaskQueue,
@@ -63,6 +66,7 @@ pub struct UiTree {
 	content_rect: Rect<f32>,
 	window_rect: Rect<f32>,
 	safe_insets: Insets,
+	window_corners: [f32; 4],
 	clipboard: Rc<RefCell<Clipboard>>,
 	last_press: Option<Press>,
 	wake_at: Cell<Option<Instant>>,
@@ -92,6 +96,7 @@ impl UiTree {
 			pressed_node: None,
 			focused_node: None,
 			drag_session: None,
+			back_owner: None,
 			needs_layout: true,
 			needs_redraw: true,
 			task_queue: TaskQueue::new(),
@@ -107,6 +112,7 @@ impl UiTree {
 			content_rect: Rect::ZERO,
 			window_rect: Rect::ZERO,
 			safe_insets: Insets::ZERO,
+			window_corners: [0.0; 4],
 			clipboard: Rc::new(RefCell::new(Clipboard::local())),
 			last_press: None,
 			wake_at: Cell::new(None),
@@ -326,6 +332,17 @@ impl UiTree {
 		self.nodes.get(id).map(|n| n.children.as_slice()).unwrap_or(&[])
 	}
 
+	/// Draws `id` over its siblings, whatever the order they were inserted in.
+	pub fn bring_to_front(&mut self, id: ObjectID) {
+		let Some(parent) = self.parent(id).and_then(|parent| self.nodes.get_mut(parent)) else { return };
+		if parent.children.last() != Some(&id) {
+			parent.children.retain(|&child| child != id);
+			parent.children.push(id);
+			self.needs_layout = true;
+			self.needs_redraw = true;
+		}
+	}
+
 	pub fn parent(&self, id: ObjectID) -> Option<ObjectID> {
 		self.nodes.get(id).and_then(|n| n.parent)
 	}
@@ -507,6 +524,16 @@ impl UiTree {
 	/// The whole window, also the part under the system bars.
 	pub fn window_rect(&self) -> Rect<f32> {
 		self.window_rect
+	}
+
+	/// Radii of the screen's round corners that lie in the window: top left, top right, bottom right and bottom left.
+	/// Zero where the screen has none, and on desktops.
+	pub fn window_corners(&self) -> [f32; 4] {
+		self.window_corners
+	}
+
+	pub(crate) fn set_window_corners(&mut self, radii: [f32; 4]) {
+		self.window_corners = radii;
 	}
 
 	/// What the system covers of [`Self::content_rect`]: zero unless the window is edge to edge.
@@ -722,7 +749,14 @@ impl UiTree {
 				if let Some((origin, scale, offset)) = c_tf {
 					canvas.push_transform(origin, scale, offset);
 				}
+				let corners = self.widgets.get(id).and_then(|w| w.as_ref()).and_then(|w| w.child_corners(child_id));
+				if let Some(radii) = corners {
+					canvas.push_round_clip(self.bounds(child_id), radii);
+				}
 				self.draw_node(child_id, canvas, theme, redraw_requested, layout_requested);
+				if corners.is_some() {
+					canvas.pop_round_clip();
+				}
 				if c_tf.is_some() {
 					canvas.pop_transform();
 				}
@@ -1013,7 +1047,8 @@ impl UiTree {
 			}
 		}
 
-		if node.bounds.contains_point(pos) {
+		let widget = self.widgets.get(id).and_then(|w| w.as_ref());
+		if node.bounds.contains_point(pos) && widget.is_none_or(|w| w.is_hit(node.bounds, pos)) {
 			return Some(id);
 		}
 
@@ -1803,12 +1838,25 @@ impl UiTree {
 	}
 
 	/// Dispatches a system back event from the topmost visible overlay/widget downwards.
-	pub fn dispatch_back(&mut self, event: nimbus_platform::back::BackEvent) -> bool {
+	pub fn dispatch_back(&mut self, event: BackEvent) -> bool {
 		let mut order = Vec::new();
 		for &root in &self.roots {
 			self.collect_visible_back_order(root, &mut order);
 		}
 		order.reverse();
+
+		// A gesture stays with the widget that took its start: what it reveals on the way must not take over.
+		let owner = match event {
+			BackEvent::Started { .. } => {
+				self.back_owner = None;
+				None
+			}
+			BackEvent::Progressed { .. } => self.back_owner,
+			BackEvent::Committed | BackEvent::Cancelled => self.back_owner.take(),
+		};
+		if let Some(at) = owner.and_then(|owner| order.iter().position(|&id| id == owner)) {
+			order[..=at].rotate_right(1);
+		}
 
 		let mut redraw_requested = false;
 		let mut layout_requested = false;
@@ -1821,6 +1869,9 @@ impl UiTree {
 				continue;
 			}
 			if self.send_event(id, &input, &mut redraw_requested, &mut layout_requested) == EventResponse::Handled {
+				if matches!(event, BackEvent::Started { .. }) {
+					self.back_owner = Some(id);
+				}
 				handled = true;
 				break;
 			}
@@ -2055,6 +2106,46 @@ mod tests {
 			}
 			EventResponse::Ignored
 		}
+	}
+
+	#[test]
+	fn a_back_gesture_stays_with_the_widget_that_took_its_start() {
+		use nimbus_platform::back::BackEdge;
+
+		struct Takes(Arc<AtomicUsize>);
+		impl Widget for Takes {
+			fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+				constraints.constrain(Vec2::ZERO)
+			}
+
+			fn draw(&self, _ctx: &DrawCtx, _canvas: &mut Canvas2D) {}
+
+			fn wants_back(&self) -> bool {
+				true
+			}
+
+			fn handle_event(&mut self, _ctx: &mut EventCtx, _event: &InputEvent) -> EventResponse {
+				self.0.fetch_add(1, Ordering::Relaxed);
+				EventResponse::Handled
+			}
+		}
+
+		let (outer, inner) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+		let counts = || (outer.load(Ordering::Relaxed), inner.load(Ordering::Relaxed));
+		let mut tree = UiTree::new();
+		let root = tree.insert_root(Takes(outer.clone()));
+		let below = tree.insert_child(root, Takes(inner.clone()));
+		tree.set_visible(below, false);
+
+		tree.dispatch_back(BackEvent::Started { progress: 0.0, y: 0.0, edge: BackEdge::Left });
+		// The gesture uncovers a page that wants back too.
+		tree.set_visible(below, true);
+		tree.dispatch_back(BackEvent::Progressed { progress: 0.5, y: 0.0, edge: BackEdge::Left });
+		tree.dispatch_back(BackEvent::Committed);
+		assert_eq!(counts(), (3, 0));
+		// The next one goes to the topmost again.
+		tree.dispatch_back(BackEvent::Committed);
+		assert_eq!(counts(), (3, 1));
 	}
 
 	#[test]

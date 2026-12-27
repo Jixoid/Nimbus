@@ -39,6 +39,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.RoundedCorner
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -121,7 +122,10 @@ class NimbusActivity: NativeActivity() {
     external fun nativeOnImeSetSelection(start: Int, end: Int)
     external fun nativeOnImeGesture(kind: Int, area: FloatArray, byWord: Boolean, text: String)
     external fun nativeOnTextPanel(action: Int)
-    external fun nativeOnInsets(left: Int, top: Int, right: Int, bottom: Int, keyboard: Int)
+    external fun nativeOnInsets(
+        left: Int, top: Int, right: Int, bottom: Int, keyboard: Int,
+        topLeft: Int, topRight: Int, bottomRight: Int, bottomLeft: Int
+    )
     external fun nativeOnBackStarted(progress: Float, y: Float, edge: Int)
     external fun nativeOnBackProgressed(progress: Float, y: Float, edge: Int)
     external fun nativeOnBackCommitted()
@@ -164,13 +168,37 @@ class NimbusActivity: NativeActivity() {
         }
     }
 
+    // How round a corner of the screen is, in pixels; 0 when it is square or outside the window.
+    private fun cornerRadius(insets: WindowInsets, position: Int): Int {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return insets.getRoundedCorner(position)?.radius ?: 0
+        }
+        // Before Android 12 only a resource of the system tells it.
+        if (isInMultiWindowMode) return 0
+        val top = position == RoundedCorner.POSITION_TOP_LEFT || position == RoundedCorner.POSITION_TOP_RIGHT
+        val own = systemDimension(if (top) "rounded_corner_radius_top" else "rounded_corner_radius_bottom")
+        return if (own > 0) own else systemDimension("rounded_corner_radius")
+    }
+
+    private fun systemDimension(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id != 0) resources.getDimensionPixelSize(id) else 0
+    }
+
     @Suppress("DEPRECATION")
     private fun sendInsets(insets: WindowInsets) {
         if (!insetsStarted) return
+        val topLeft = cornerRadius(insets, RoundedCorner.POSITION_TOP_LEFT)
+        val topRight = cornerRadius(insets, RoundedCorner.POSITION_TOP_RIGHT)
+        val bottomRight = cornerRadius(insets, RoundedCorner.POSITION_BOTTOM_RIGHT)
+        val bottomLeft = cornerRadius(insets, RoundedCorner.POSITION_BOTTOM_LEFT)
         if (Build.VERSION.SDK_INT >= 30) {
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
-            nativeOnInsets(bars.left, bars.top, bars.right, bars.bottom, keyboard)
+            nativeOnInsets(
+                bars.left, bars.top, bars.right, bars.bottom, keyboard,
+                topLeft, topRight, bottomRight, bottomLeft
+            )
             return
         }
         val cutout = insets.displayCutout
@@ -180,7 +208,8 @@ class NimbusActivity: NativeActivity() {
             Math.max(insets.stableInsetTop, cutout?.safeInsetTop ?: 0),
             Math.max(insets.stableInsetRight, cutout?.safeInsetRight ?: 0),
             Math.max(insets.stableInsetBottom, cutout?.safeInsetBottom ?: 0),
-            if (bottom > insets.stableInsetBottom) bottom else 0
+            if (bottom > insets.stableInsetBottom) bottom else 0,
+            topLeft, topRight, bottomRight, bottomLeft
         )
     }
 

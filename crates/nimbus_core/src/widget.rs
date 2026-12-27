@@ -73,9 +73,20 @@ pub trait Widget: AsAny + 'static {
 		None
 	}
 
+	/// Optional radii (top left, top right, bottom right, bottom left) that a single direct child is clipped with.
+	fn child_corners(&self, _child: ObjectID) -> Option<[f32; 4]> {
+		None
+	}
+
 	/// Returns `true` when this widget can handle a system back navigation event right now.
 	fn wants_back(&self) -> bool {
 		false
+	}
+
+	/// Whether the pointer at `pos`, inside `bounds`, is on this widget. Where it is not, what lies underneath gets it.
+	/// For widgets whose bounds are larger than what they show; children are asked first.
+	fn is_hit(&self, _bounds: Rect<f32>, _pos: Vec2<f32>) -> bool {
+		true
 	}
 
 	fn blocks_touch_scroll(&self, _delta: Vec2<f32>) -> bool {
@@ -190,8 +201,16 @@ impl Widget for Box<dyn Widget> {
 		(**self).child_transform(child)
 	}
 
+	fn child_corners(&self, child: ObjectID) -> Option<[f32; 4]> {
+		(**self).child_corners(child)
+	}
+
 	fn wants_back(&self) -> bool {
 		(**self).wants_back()
+	}
+
+	fn is_hit(&self, bounds: Rect<f32>, pos: Vec2<f32>) -> bool {
+		(**self).is_hit(bounds, pos)
 	}
 
 	fn blocks_touch_scroll(&self, delta: Vec2<f32>) -> bool {

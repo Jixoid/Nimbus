@@ -19,6 +19,9 @@ pub struct SystemInsets {
 	pub bars: Insets,
 	/// Height of the soft keyboard, from the bottom of the window.
 	pub keyboard: f32,
+	/// Radii of the screen's round corners: top left, top right, bottom right and bottom left. Zero for those that the
+	/// screen does not have or that lie outside the window.
+	pub corners: [f32; 4],
 }
 
 impl SystemInsets {
@@ -33,6 +36,7 @@ impl SystemInsets {
 static CURRENT: Mutex<SystemInsets> = Mutex::new(SystemInsets {
 	bars: Insets::ZERO,
 	keyboard: 0.0,
+	corners: [0.0; 4],
 });
 
 pub fn system_insets() -> SystemInsets {

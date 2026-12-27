@@ -21,13 +21,14 @@ use nimbus_render2d::Canvas2D;
 ///
 /// The top page sits over the previous page; on Android 14+ live back gestures scrub
 /// the top page away, and on Android 10-13 or desktops a committed back plays a smooth
-/// synthesized slide-out before popping.
+/// synthesized slide-out before popping. A pushed page slides in the same way.
 pub struct PageStack {
 	stack: Vec<ObjectID>,
 	back: BackAnimator,
 	pub reduced_motion: bool,
 	pub on_pop: Option<MethodCallback>,
 	last_bounds: Cell<Rect<f32>>,
+	screen_corners: [f32; 4],
 	was_animating: Cell<bool>,
 	pending_pop: bool,
 }
@@ -40,6 +41,7 @@ impl Default for PageStack {
 			reduced_motion: false,
 			on_pop: None,
 			last_bounds: Cell::new(Rect::ZERO),
+			screen_corners: [0.0; 4],
 			was_animating: Cell::new(false),
 			pending_pop: false,
 		}
@@ -71,23 +73,38 @@ impl PageStack {
 		}
 	}
 
-	/// Pushes an existing child page onto the navigation stack and updates visibility.
+	/// Pushes an existing child page onto the navigation stack and lets it slide in over the page before it. The first
+	/// page and one that is on top already are just there.
 	pub fn push_id(tree: &mut UiTree, stack_id: ObjectID, page_id: ObjectID) {
-		let to_hide: Vec<ObjectID> = {
+		// A page that is on its way out must not stay under the new one.
+		if tree.get_widget::<PageStack>(stack_id).is_some_and(|ps| ps.pending_pop) {
+			Self::pop_id(tree, stack_id);
+		}
+		let (to_hide, under): (Vec<ObjectID>, Option<ObjectID>) = {
 			let Some(ps) = tree.get_widget_mut::<PageStack>(stack_id) else {
 				return;
 			};
+			let is_new = ps.current() != Some(page_id);
 			ps.stack.retain(|&id| id != page_id);
 			let prev = ps.stack.clone();
 			ps.stack.push(page_id);
 			ps.back = BackAnimator::new();
 			ps.pending_pop = false;
-			prev
+			let under = prev.last().copied().filter(|_| is_new && !ps.reduced_motion);
+			if under.is_some() {
+				ps.back.enter();
+			}
+			(prev, under)
 		};
 		for id in to_hide {
 			tree.set_visible(id, false);
 		}
+		// Hidden first all the same: that ends what is going on in it, such as typing.
+		if let Some(under) = under {
+			tree.set_visible(under, true);
+		}
 		tree.set_visible(page_id, true);
+		tree.bring_to_front(page_id);
 		tree.needs_layout = true;
 		tree.needs_redraw = true;
 	}
@@ -161,6 +178,7 @@ impl PageStack {
 
 impl Widget for PageStack {
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+		self.screen_corners = ctx.tree.window_corners();
 		let was_active = self.back.is_active();
 		let mut popped_now = false;
 		if self.pending_pop && self.back.poll() == BackStep::Complete {
@@ -231,6 +249,16 @@ impl Widget for PageStack {
 		}
 	}
 
+	fn child_corners(&self, child: ObjectID) -> Option<[f32; 4]> {
+		if Some(child) == self.current() && self.stack.len() > 1 {
+			self.back.card_corners(self.screen_corners)
+		} else if Some(child) == self.previous() {
+			self.back.underneath_corners(self.screen_corners)
+		} else {
+			None
+		}
+	}
+
 	fn wants_back(&self) -> bool {
 		self.stack.len() > 1 || self.back.is_active()
 	}
@@ -241,6 +269,19 @@ impl Widget for PageStack {
 		};
 		if self.stack.len() <= 1 && !self.back.is_active() {
 			return EventResponse::Ignored;
+		}
+		if self.pending_pop {
+			// The page on its way out does not come back.
+			if matches!(ev, BackEvent::Progressed { .. } | BackEvent::Cancelled) {
+				return EventResponse::Handled;
+			}
+			// Going back again does not wait for it.
+			self.pending_pop = false;
+			self.back = BackAnimator::new();
+			self.finish_pop(ctx);
+			if self.stack.len() <= 1 {
+				return EventResponse::Handled;
+			}
 		}
 		let step = self.back.feed(ev, self.reduced_motion);
 		let stack_id = ctx.node_id();
@@ -340,5 +381,56 @@ mod tests {
 		assert!(tree.dispatch_back(BackEvent::Committed));
 		assert_eq!(tree.get_widget::<PageStack>(stack).unwrap().depth(), 1);
 		assert!(!tree.wants_back());
+	}
+
+	fn three_pages() -> (UiTree, ObjectID, [ObjectID; 3]) {
+		let mut tree = UiTree::new();
+		let stack = tree.insert_root(PageStack::new());
+		let pages = [(); 3].map(|_| tree.insert_child(stack, Stack::default()));
+		// The last one opens the one before it.
+		for page in [pages[0], pages[2], pages[1]] {
+			PageStack::push_id(&mut tree, stack, page);
+		}
+		(tree, stack, pages)
+	}
+
+	#[test]
+	fn the_top_page_is_drawn_over_the_others() {
+		let (tree, stack, pages) = three_pages();
+		assert_eq!(tree.children(stack), [pages[0], pages[2], pages[1]]);
+	}
+
+	#[test]
+	fn a_pushed_page_slides_in_over_the_one_before_it() {
+		let (mut tree, stack, [first, second, third]) = three_pages();
+		let window = Vec2::new(400.0, 800.0);
+		let shown = |tree: &UiTree| [first, second, third].map(|page| tree.is_visible(page));
+		let place = |tree: &UiTree| {
+			let ps = tree.get_widget::<PageStack>(stack).unwrap();
+			ps.last_bounds.set(Rect::new(0.0, 0.0, window.x, window.y));
+			ps.child_transform(second).map_or(0.0, |(_, _, offset)| offset[0])
+		};
+		tree.layout_all(window);
+		assert_eq!((shown(&tree), place(&tree)), ([false, true, true], 400.0));
+		tree.layout_all(window);
+		std::thread::sleep(std::time::Duration::from_millis(320));
+		tree.layout_all(window);
+		assert_eq!((shown(&tree), place(&tree)), ([false, true, false], 0.0));
+		// It is on top already.
+		PageStack::push_id(&mut tree, stack, second);
+		assert_eq!((shown(&tree), place(&tree)), ([false, true, false], 0.0));
+	}
+
+	#[test]
+	fn going_back_twice_does_not_wait_for_the_first_page() {
+		let (mut tree, stack, pages) = three_pages();
+		let left = |tree: &UiTree| tree.get_widget::<PageStack>(stack).unwrap().stack.clone();
+		assert!(tree.dispatch_back(BackEvent::Committed));
+		assert_eq!(left(&tree).len(), 3);
+		assert!(tree.dispatch_back(BackEvent::Committed));
+		assert_eq!(left(&tree), [pages[0], pages[2]]);
+		// Opening a page ends the way out too.
+		PageStack::push_id(&mut tree, stack, pages[1]);
+		assert_eq!(left(&tree), [pages[0], pages[1]]);
 	}
 }

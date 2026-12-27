@@ -709,6 +709,8 @@ impl Window {
 	fn relayout(&mut self) {
 		let logical = Self::logical_size(self.width(), self.height(), self.scale_factor());
 		let window = Self::window_rect(logical, self.active_csd_margin());
+		let scale = self.scale_factor();
+		self.tree.set_window_corners(self.insets.corners.map(|r| r / scale));
 		self.tree.layout_in_window(window, self.safe_insets(), self.edge_to_edge);
 		self.tree.needs_layout = false;
 		self.tree.needs_redraw = true;
@@ -1287,6 +1289,9 @@ impl Window {
 								} else if let Some(target) = self.tree.dispatch_touch_scroll(self.touch.start_pos, total) {
 									self.touch.gesture = TouchGesture::Scrolling(target);
 									self.tree.cancel_pressed();
+									if touch.id != PEN_ID {
+										self.leave_touched();
+									}
 									redraw_needed = true;
 								} else {
 									self.touch.gesture = TouchGesture::DirectDrag;
@@ -1332,10 +1337,19 @@ impl Window {
 						let has_panel = prev == TouchGesture::Holding || self.tree.click_count() > 1;
 						self.show_text_tools(target, Some(self.touch.start_pos), touch.id != PEN_ID, has_panel);
 					}
+					// A finger does not hover, unlike a pen: what it touched must not stay highlighted.
+					if touch.id != PEN_ID {
+						redraw_needed |= self.leave_touched();
+					}
 				}
 			}
 		}
 		(redraw_needed, retrigger_ime)
+	}
+
+	/// Ends the hover of what a finger touched.
+	fn leave_touched(&mut self) -> bool {
+		self.tree.dispatch_pointer_move(Vec2::new(-1.0, -1.0))
 	}
 
 	pub(crate) fn render_frame(&mut self, device: &dyn Device, allocator: &dyn Allocator, uploader: &dyn Uploader, theme: &Theme) {
@@ -1558,6 +1572,7 @@ mod tests {
 	const PHONE: SystemInsets = SystemInsets {
 		bars: Insets::new(0.0, 80.0, 0.0, 40.0),
 		keyboard: 0.0,
+		corners: [60.0, 60.0, 50.0, 50.0],
 	};
 
 	fn phone() -> Window {
@@ -1590,6 +1605,7 @@ mod tests {
 		window.set_system_insets(SystemInsets {
 			bars: Insets::new(80.0, 0.0, 40.0, 0.0),
 			keyboard: 0.0,
+			..PHONE
 		});
 		assert_eq!(window.tree.bounds(page), Rect::new(40.0, 0.0, 940.0, 500.0));
 	}
@@ -1616,6 +1632,15 @@ mod tests {
 		window.set_edge_to_edge(true);
 		assert_eq!(window.tree.bounds(page), Rect::new(0.0, 0.0, 500.0, 1000.0));
 		assert_eq!(window.tree.safe_insets(), Insets::new(0.0, 40.0, 0.0, 20.0));
+	}
+
+	#[test]
+	fn the_widgets_know_the_corners_of_the_screen() {
+		let mut window = phone();
+		assert_eq!(window.tree.window_corners(), [30.0, 30.0, 25.0, 25.0]);
+		// In split screen none of them may lie in the window.
+		window.set_system_insets(SystemInsets { corners: [0.0; 4], ..PHONE });
+		assert_eq!(window.tree.window_corners(), [0.0; 4]);
 	}
 
 	/// Takes presses and the focus, and scrolls.
@@ -1702,6 +1727,18 @@ mod tests {
 		assert_eq!(window.tree.focused_node, None);
 		let events: Vec<_> = window.tree.get_widget::<Field>(field).unwrap().events.iter().map(|e| e.0).collect();
 		assert_eq!(events, ["press", "scroll", "cancel"]);
+	}
+
+	#[test]
+	fn a_finger_leaves_no_hover_behind() {
+		let (mut window, field) = phone_with_field();
+		touch(&mut window, TouchPhase::Started, 600.0, None);
+		assert_eq!(window.tree.hovered_node, Some(field));
+		touch(&mut window, TouchPhase::Ended, 600.0, None);
+		assert_eq!(window.tree.hovered_node, None);
+		touch(&mut window, TouchPhase::Started, 600.0, None);
+		touch(&mut window, TouchPhase::Moved, 500.0, None);
+		assert_eq!(window.tree.hovered_node, None, "a scroll already ends it");
 	}
 
 	#[test]

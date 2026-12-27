@@ -104,12 +104,6 @@ impl CurveShape {
 }
 
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CurvePushConstants {
-	pub(crate) screen_size: [f32; 2],
-}
-
 pub struct CurvePipeline {
 	pipeline: Arc<dyn PipelineGraphics>,
 }
@@ -124,8 +118,8 @@ impl CurvePipeline {
 			.expect("Failed to create curve fragment shader");
 
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
-			stage: ShaderStage::Vertex,
-			types: vec![VT::new(std::mem::size_of::<CurvePushConstants>() as u64, 4, Format::Undefined, 1)],
+			stage: ShaderStage::Vertex | ShaderStage::Pixel,
+			types: vec![VT::new(std::mem::size_of::<super::CanvasPushConstants>() as u64, 4, Format::Undefined, 1)],
 		}])
 		.build(pipeline_manager)
 		.expect("Failed to create curve pipeline layout");

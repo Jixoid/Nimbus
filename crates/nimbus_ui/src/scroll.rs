@@ -356,6 +356,8 @@ impl ScrollState {
 pub struct ScrollView {
 	pub scrollable_x: bool,
 	pub scrollable_y: bool,
+	/// Whether the thumb is drawn and can be dragged. Without it the content scrolls all the same.
+	pub scrollbar: bool,
 	pub scroll_x: ScrollState,
 	pub scroll_y: ScrollState,
 	last_bounds: Cell<Rect<f32>>,
@@ -366,6 +368,7 @@ impl Default for ScrollView {
 		Self {
 			scrollable_x: false,
 			scrollable_y: true,
+			scrollbar: true,
 			scroll_x: ScrollState::new(),
 			scroll_y: ScrollState::new(),
 			last_bounds: Cell::new(Rect::ZERO),
@@ -431,10 +434,10 @@ impl Widget for ScrollView {
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
 		self.last_bounds.set(ctx.bounds);
-		if self.scrollable_y {
+		if self.scrollbar && self.scrollable_y {
 			self.scroll_y.draw(canvas, ctx.bounds, true, ctx.theme);
 		}
-		if self.scrollable_x {
+		if self.scrollbar && self.scrollable_x {
 			self.scroll_x.draw(canvas, ctx.bounds, false, ctx.theme);
 		}
 
@@ -446,6 +449,9 @@ impl Widget for ScrollView {
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		let bounds = self.last_bounds.get();
+		if !self.scrollbar && matches!(event, InputEvent::PointerButton { .. } | InputEvent::PointerMoved { .. }) {
+			return EventResponse::Ignored;
+		}
 		if matches!(event, InputEvent::TouchScrollEnd) {
 			let mut handled = false;
 			if self.scrollable_y && self.scroll_y.handle_event(ctx, event, bounds, true) == EventResponse::Handled {
@@ -503,6 +509,7 @@ impl Widget for ScrollView {
 		match key {
 			"scrollable_x" => self.scrollable_x = value.expect_bool()?,
 			"scrollable_y" => self.scrollable_y = value.expect_bool()?,
+			"scrollbar" => self.scrollbar = value.expect_bool()?,
 			_ => return Err(nimbus_core::PropertyError::NotFound),
 		}
 		Ok(())
@@ -535,6 +542,11 @@ impl ScrollViewBuilder {
 
 	pub fn scrollable_y(mut self, scrollable: bool) -> Self {
 		self.inner.scrollable_y = scrollable;
+		self
+	}
+
+	pub fn scrollbar(mut self, shown: bool) -> Self {
+		self.inner.scrollbar = shown;
 		self
 	}
 

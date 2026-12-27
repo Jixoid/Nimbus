@@ -101,12 +101,6 @@ impl RectShape {
 }
 
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct RectPushConstants {
-	pub(crate) screen_size: [f32; 2],
-}
-
 pub struct RectPipeline {
 	pipeline: Arc<dyn PipelineGraphics>,
 }
@@ -121,8 +115,8 @@ impl RectPipeline {
 			.expect("Failed to create rect fragment shader");
 
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
-			stage: ShaderStage::Vertex,
-			types: vec![VT::new(std::mem::size_of::<RectPushConstants>() as u64, 4, Format::Undefined, 1)],
+			stage: ShaderStage::Vertex | ShaderStage::Pixel,
+			types: vec![VT::new(std::mem::size_of::<super::CanvasPushConstants>() as u64, 4, Format::Undefined, 1)],
 		}])
 		.build(pipeline_manager)
 		.expect("Failed to create rect pipeline layout");

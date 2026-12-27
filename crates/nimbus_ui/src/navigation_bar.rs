@@ -228,7 +228,8 @@ impl Widget for NavigationBar {
 		let cur_cx = {
 			let mut ind = self.indicator_x.borrow_mut();
 			let target_cx = slot_w * (selected as f32 + 0.5);
-			if ind.value() == 0.0 && *ind.target() == 0.0 {
+			// On its first frame, and when the bar got another width, such as on a turned phone.
+			if (*ind.target() - target_cx).abs() > 0.5 {
 				ind.snap_to(target_cx);
 			}
 			let val = ind.value();

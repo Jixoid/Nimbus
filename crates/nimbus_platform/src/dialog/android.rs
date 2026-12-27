@@ -115,7 +115,7 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 				},
 				NativeMethod {
 					name: "nativeOnInsets".into(),
-					sig: "(IIIII)V".into(),
+					sig: "(IIIIIIIII)V".into(),
 					fn_ptr: native_on_insets as *mut c_void,
 				},
 				NativeMethod {
@@ -555,6 +555,7 @@ pub fn set_clipboard_text(text: &str) {
 	}
 }
 
+#[allow(clippy::too_many_arguments)]
 extern "system" fn native_on_insets(
 	_env: JNIEnv<'_>,
 	_class: JClass<'_>,
@@ -563,10 +564,15 @@ extern "system" fn native_on_insets(
 	right: jint,
 	bottom: jint,
 	keyboard: jint,
+	top_left: jint,
+	top_right: jint,
+	bottom_right: jint,
+	bottom_left: jint,
 ) {
 	crate::insets::set_system_insets(crate::insets::SystemInsets {
 		bars: nimbus_math::Insets::new(left as f32, top as f32, right as f32, bottom as f32),
 		keyboard: keyboard as f32,
+		corners: [top_left, top_right, bottom_right, bottom_left].map(|r| r as f32),
 	});
 }
 

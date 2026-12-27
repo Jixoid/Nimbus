@@ -57,14 +57,6 @@ impl<'a, 'fface> TextShape<'a, 'fface> {
 }
 
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct TextPushConstants {
-	pub screen_size: [f32; 2],
-	pub texture_id: u32,
-	pub _pad: u32,
-}
-
 pub struct TextPipeline {
 	pipeline: Arc<dyn PipelineGraphics>,
 }
@@ -80,7 +72,7 @@ impl TextPipeline {
 
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex | ShaderStage::Pixel,
-			types: vec![VT::new(std::mem::size_of::<TextPushConstants>() as u64, 4, Format::Undefined, 1)],
+			types: vec![VT::new(std::mem::size_of::<super::CanvasPushConstants>() as u64, 4, Format::Undefined, 1)],
 		}])
 		.build(pipeline_manager)
 		.expect("Failed to create text pipeline layout");

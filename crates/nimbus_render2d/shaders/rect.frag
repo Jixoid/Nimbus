@@ -10,6 +10,7 @@
 #ifdef TEXTURE_ARRAY
 #extension GL_EXT_nonuniform_qualifier : require
 #endif
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec2 v_local_pos;
 layout(location = 1) in vec2 v_rect_half_size;
@@ -24,6 +25,8 @@ layout(location = 9) in float v_noise;
 layout(location = 10) flat in uint v_texture_id;
 
 layout(location = 0) out vec4 out_color;
+
+#include "round_clip.glsl"
 
 #ifdef TEXTURE_ARRAY
 layout(set = 0, binding = 0) uniform sampler2D u_textures[];
@@ -107,6 +110,7 @@ void main() {
         }
     }
 
+    final_color.a *= round_clip_coverage();
     if (final_color.a <= 0.001) {
         discard;
     }
