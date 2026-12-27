@@ -611,7 +611,7 @@ mod tests {
 			edge: BackEdge::Left,
 		}));
 		let mid = tree.get_widget::<BottomSheet>(id).unwrap().progress.value();
-		assert!(mid < 1.0 && mid >= 0.35, "expected partial slide, got {mid}");
+		assert!((0.35..1.0).contains(&mid), "expected partial slide, got {mid}");
 
 		assert!(tree.dispatch_back(BackEvent::Cancelled));
 		{
