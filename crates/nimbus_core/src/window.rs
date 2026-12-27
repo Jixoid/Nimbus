@@ -23,7 +23,7 @@ use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Up
 
 use crate::pen::{Pen, PenGesture, PenButtons, PenSample, PenTool};
 use crate::anim::{Animated, Easing, Interpolate};
-use crate::event::{ButtonState, Cursor, InputEvent, MouseButton};
+use crate::event::{ButtonState, Cursor, InputEvent, InputKind, MouseButton};
 use crate::id::WindowHandle;
 use crate::task::{IntoTask, Task, TaskQueue};
 use crate::shortcut::Modifiers;
@@ -150,6 +150,7 @@ impl WindowBuilder {
 			frame_index: 0,
 			resize_pending: false,
 			last_cursor: Vec2::ZERO,
+			lone_cursor_moves: 0,
 			last_cursor_icon: Cursor::Default,
 			edge_resize_dir: None,
 			last_csd_margin: 0.0,
@@ -196,6 +197,8 @@ pub struct Window {
 	pub(crate) frame_index: usize,
 	resize_pending: bool,
 	pub(crate) last_cursor: Vec2<f32>,
+	/// Without a touch in between.
+	lone_cursor_moves: u8,
 	pub(crate) last_cursor_icon: Cursor,
 	pub(crate) edge_resize_dir: Option<ResizeDirection>,
 	pub(crate) last_csd_margin: f32,
@@ -233,6 +236,7 @@ pub type InputTap = Box<dyn FnMut(&mut Window, RawInput) -> bool>;
 pub(crate) enum TouchGesture {
 	Undecided,
 	Scrolling(crate::ObjectID),
+	Pinching,
 	DirectDrag,
 	/// The finger rested on text, and now selects.
 	Holding,
@@ -255,9 +259,11 @@ pub(crate) struct BackGestureTracker {
 
 pub(crate) struct TouchGestureState {
 	pub finger_id: Option<u64>,
+	pub second_finger_id: Option<u64>,
 	pub start_pos: Vec2<f32>,
 	pub start_time: std::time::Instant,
 	pub last_pos: Vec2<f32>,
+	pub second_last_pos: Vec2<f32>,
 	pub last_time: std::time::Instant,
 	pub gesture: TouchGesture,
 	/// Whether the finger already rested for long enough.
@@ -292,9 +298,11 @@ impl Default for TouchGestureState {
 		let now = std::time::Instant::now();
 		Self {
 			finger_id: None,
+			second_finger_id: None,
 			start_pos: Vec2::ZERO,
 			start_time: now,
 			last_pos: Vec2::ZERO,
+			second_last_pos: Vec2::ZERO,
 			last_time: now,
 			gesture: TouchGesture::Undecided,
 			was_held: false,
@@ -944,6 +952,11 @@ impl Window {
 				let pos = Vec2::new(position.x as f32 / scale, position.y as f32 / scale);
 				self.last_cursor = pos;
 				self.tree.without_pen(false);
+				// X11 also moves the cursor to a finger, right before each of its events.
+				self.lone_cursor_moves = self.lone_cursor_moves.saturating_add(1);
+				if self.lone_cursor_moves > 1 && self.touch.finger_id.is_none() {
+					self.tree.set_input_kind(InputKind::Mouse);
+				}
 				self.edge_resize_dir = self.resize_direction_at(pos);
 				if self.tree.dispatch_pointer_move(pos) {
 					redraw_needed = true;
@@ -953,6 +966,7 @@ impl Window {
 
 			WindowEvent::MouseInput { state, button, .. } => {
 				self.tree.without_pen(false);
+				self.tree.set_input_kind(InputKind::Mouse);
 				self.text_tools.hide();
 				if *button == WinitMouseButton::Left
 					&& *state == ElementState::Pressed
@@ -991,6 +1005,7 @@ impl Window {
 
 			WindowEvent::MouseWheel { delta, .. } => {
 				self.tree.without_pen(false);
+				self.tree.set_input_kind(InputKind::Mouse);
 				let scale = self.scale_factor();
 				let scroll_delta = match delta {
 					MouseScrollDelta::LineDelta(x, y) => Vec2::new(*x * 32.0, *y * 32.0),
@@ -1063,8 +1078,18 @@ impl Window {
 				retrigger_ime |= ended;
 			}
 
+			WindowEvent::PinchGesture { delta, .. } => {
+				let scale_delta = (1.0 + *delta as f32).clamp(0.5, 2.0);
+				if self.tree.dispatch_touch_pinch(self.last_cursor, scale_delta, 0.0, Vec2::ZERO) {
+					redraw_needed = true;
+				}
+			}
+
 			WindowEvent::Pen(pen) => {
 				let (redraw, ended) = self.handle_pen(pen);
+				if !self.pen.is_down {
+					self.tree.set_input_kind(InputKind::Pen);
+				}
 				redraw_needed |= redraw;
 				retrigger_ime |= ended;
 				self.sync_cursor();
@@ -1089,6 +1114,7 @@ impl Window {
 	}
 
 	fn handle_touch(&mut self, touch: &winit::event::Touch) -> (bool, bool) {
+		self.lone_cursor_moves = 0;
 		let is_palm = self.pen.is_down || self.pen.seen.is_some_and(|seen| seen.elapsed() < PALM_TIME);
 		if is_palm && self.touch.finger_id != Some(touch.id) {
 			return (false, false);
@@ -1096,6 +1122,9 @@ impl Window {
 		let released = self.pen.is_right && self.release_pen_button();
 		self.tree.without_pen(true);
 		let (redraw, ended) = self.handle_contact(touch);
+		if self.touch.finger_id.is_none() {
+			self.tree.set_input_kind(InputKind::Touch);
+		}
 		(redraw | released, ended)
 	}
 
@@ -1212,6 +1241,12 @@ impl Window {
 						self.tree.needs_redraw = true;
 						return (true, false);
 					}
+				} else if self.touch.finger_id != Some(touch.id) && self.touch.second_finger_id.is_none() && touch.id != PEN_ID {
+					self.touch.second_finger_id = Some(touch.id);
+					self.touch.second_last_pos = pos;
+					self.touch.gesture = TouchGesture::Pinching;
+					self.tree.cancel_pressed();
+					return (true, false);
 				}
 				if self.tree.dispatch_pointer_move(pos) {
 					redraw_needed = true;
@@ -1248,6 +1283,34 @@ impl Window {
 					}
 					return (redraw_needed, false);
 				}
+				if self.touch.gesture == TouchGesture::Pinching
+					&& (self.touch.finger_id == Some(touch.id) || self.touch.second_finger_id == Some(touch.id))
+				{
+					let p1 = self.touch.last_pos;
+					let p2 = self.touch.second_last_pos;
+					if self.touch.finger_id == Some(touch.id) {
+						self.touch.last_pos = pos;
+					} else {
+						self.touch.second_last_pos = pos;
+					}
+					let q1 = self.touch.last_pos;
+					let q2 = self.touch.second_last_pos;
+					let prev_dist = p1.dist(&p2);
+					let new_dist = q1.dist(&q2);
+					let prev_center = (p1 + p2) * 0.5;
+					let new_center = (q1 + q2) * 0.5;
+					if prev_dist > 8.0 && new_dist > 8.0 {
+						let scale_delta = (new_dist / prev_dist).clamp(0.5, 2.0);
+						let pan_delta = new_center - prev_center;
+						let (before, after) = (p2 - p1, q2 - q1);
+						let cross = before.x * after.y - before.y * after.x;
+						let rotation_delta = cross.atan2(before.x * after.x + before.y * after.y);
+						if self.tree.dispatch_touch_pinch(new_center, scale_delta, rotation_delta, pan_delta) {
+							redraw_needed = true;
+						}
+					}
+					return (redraw_needed, false);
+				}
 				if self.touch.finger_id == Some(touch.id) {
 					let delta = pos - self.touch.last_pos;
 					let dt = now.duration_since(self.touch.last_time).as_secs_f32().max(0.001);
@@ -1267,7 +1330,7 @@ impl Window {
 								redraw_needed = true;
 							}
 						}
-						TouchGesture::Handwriting | TouchGesture::Back => {}
+						TouchGesture::Handwriting | TouchGesture::Back | TouchGesture::Pinching => {}
 						TouchGesture::Handle => redraw_needed |= self.drag_handle(pos),
 						TouchGesture::DirectDrag | TouchGesture::Holding => {
 							if self.tree.dispatch_pointer_move(pos) {
@@ -1307,6 +1370,21 @@ impl Window {
 				}
 			}
 			TouchPhase::Ended | TouchPhase::Cancelled => {
+				if self.touch.gesture == TouchGesture::Pinching {
+					if self.touch.second_finger_id == Some(touch.id) {
+						self.touch.second_finger_id = None;
+						self.touch.gesture = TouchGesture::Undecided;
+						self.touch.start_pos = self.touch.last_pos;
+						return (true, false);
+					}
+					if self.touch.finger_id == Some(touch.id) {
+						self.touch.finger_id = self.touch.second_finger_id.take();
+						self.touch.last_pos = self.touch.second_last_pos;
+						self.touch.start_pos = self.touch.second_last_pos;
+						self.touch.gesture = TouchGesture::Undecided;
+						return (true, false);
+					}
+				}
 				if self.touch.finger_id == Some(touch.id) {
 					self.touch.finger_id = None;
 					let prev = std::mem::replace(&mut self.touch.gesture, TouchGesture::Undecided);
@@ -1975,5 +2053,113 @@ mod tests {
 
 		window.dispatch_back(BackEvent::Cancelled);
 		assert!(!window.back_gesture.active);
+	}
+
+	#[test]
+	fn the_input_kind_changes_once_nothing_is_pressed() {
+		let mut window = phone();
+		let device_id = winit::event::DeviceId::dummy();
+		let position = winit::dpi::PhysicalPosition::new(150.0, 300.0);
+		let touch = |phase| WindowEvent::Touch(winit::event::Touch { device_id, phase, location: position, id: 1, force: None });
+		let cursor = WindowEvent::CursorMoved { device_id, position };
+		let mut send = |event: &WindowEvent| {
+			window.handle_event(event);
+			window.tree.input_kind()
+		};
+
+		assert_eq!(send(&cursor), InputKind::Mouse);
+		assert_eq!(send(&touch(TouchPhase::Started)), InputKind::Mouse);
+		assert_eq!(send(&touch(TouchPhase::Ended)), InputKind::Touch);
+		// What X11 sends for a finger
+		for phase in [TouchPhase::Started, TouchPhase::Moved, TouchPhase::Moved, TouchPhase::Ended] {
+			assert_eq!(send(&cursor), InputKind::Touch);
+			assert_eq!(send(&touch(phase)), InputKind::Touch);
+		}
+		send(&cursor);
+		assert_eq!(send(&cursor), InputKind::Mouse);
+
+		let sample = winit::event::PenSample {
+			location: position,
+			pressure: 0.0,
+			tilt: 0.0,
+			orientation: 0.0,
+			distance: 1.0,
+			time: Duration::ZERO,
+		};
+		let hover = WindowEvent::Pen(winit::event::Pen {
+			device_id,
+			phase: PenPhase::Hovered,
+			is_eraser: false,
+			buttons: winit::event::PenButtons { primary: false, secondary: false },
+			samples: vec![sample],
+			id: 0,
+		});
+		assert_eq!(send(&hover), InputKind::Pen);
+	}
+
+	#[test]
+	fn test_two_finger_touch_pinch_dispatches() {
+		use std::cell::RefCell;
+		use std::rc::Rc;
+
+		type PinchLog = Rc<RefCell<Vec<(f32, f32, Vec2<f32>)>>>;
+		struct PinchSpy(PinchLog);
+		impl crate::Widget for PinchSpy {
+			fn layout(&mut self, _ctx: &mut crate::LayoutCtx, constraints: crate::BoxConstraints) -> Vec2<f32> {
+				constraints.max_size()
+			}
+			fn draw(&self, _ctx: &crate::DrawCtx, _canvas: &mut crate::Canvas2D) {}
+			fn handle_event(&mut self, _ctx: &mut crate::EventCtx, event: &InputEvent) -> crate::EventResponse {
+				if let InputEvent::TouchPinch {
+					scale_delta,
+					rotation_delta,
+					pan_delta,
+					..
+				} = event
+				{
+					self.0.borrow_mut().push((*scale_delta, *rotation_delta, *pan_delta));
+					crate::EventResponse::Handled
+				} else {
+					crate::EventResponse::Ignored
+				}
+			}
+		}
+
+		let mut window = phone();
+		let seen = Rc::new(RefCell::new(Vec::new()));
+		let root = window.tree.insert_root(PinchSpy(Rc::clone(&seen)));
+		window.tree.layout_node(root, crate::BoxConstraints::tight(Vec2::new(400.0, 800.0)));
+
+		let touch_at = |window: &mut Window, id, phase, x, y| {
+			window.handle_touch(&winit::event::Touch {
+				device_id: winit::event::DeviceId::dummy(),
+				phase,
+				location: winit::dpi::PhysicalPosition::new(x, y),
+				id,
+				force: None,
+			});
+		};
+
+		// `phone()` uses scale_factor() (2.0), so physical delta 50 px moves center by 25 px / scale.
+		let expected_pan_x = 25.0 / window.scale_factor();
+		touch_at(&mut window, 1, TouchPhase::Started, 150.0, 300.0);
+		touch_at(&mut window, 2, TouchPhase::Started, 250.0, 300.0);
+		assert_eq!(window.touch.gesture, TouchGesture::Pinching);
+
+		touch_at(&mut window, 2, TouchPhase::Moved, 300.0, 300.0);
+		let events = seen.borrow();
+		assert_eq!(events.len(), 1);
+		assert!((events[0].0 - 1.5).abs() < 1e-4);
+		assert!(events[0].1.abs() < 1e-4);
+		assert!((events[0].2.x - expected_pan_x).abs() < 1e-4);
+		drop(events);
+
+		// From right of the other finger to below it: a quarter turn clockwise.
+		touch_at(&mut window, 2, TouchPhase::Moved, 150.0, 450.0);
+		assert!((seen.borrow()[1].1 - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+
+		touch_at(&mut window, 2, TouchPhase::Ended, 150.0, 450.0);
+		assert_eq!(window.touch.gesture, TouchGesture::Undecided);
+		assert!(window.touch.second_finger_id.is_none());
 	}
 }

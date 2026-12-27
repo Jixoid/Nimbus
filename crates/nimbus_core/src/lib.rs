@@ -33,7 +33,7 @@ pub use app::{AppContext, Application, PreRenderRhi, PreRenderRhiCallback};
 pub use back::{BackAnimator, BackEdge, BackEvent, BackStep};
 pub use dnd::{DRAG_THRESHOLD_PX, DragPayload, DragPreview, DragSession, DropEffect};
 pub use draw::DrawCtx;
-pub use event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Message, MessageTarget, MouseButton};
+pub use event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, InputKind, Message, MessageTarget, MouseButton};
 pub use id::{ObjectID, WindowHandle};
 pub use layout::{BoxConstraints, LayoutCtx};
 pub use method::{ActionCallback, FromMethodArg, IntoMethod, MethodCallback, MethodTable};

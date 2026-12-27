@@ -77,6 +77,19 @@ impl Cursor {
 }
 
 
+/// What someone points with.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum InputKind {
+	Mouse,
+	Touch,
+	Pen,
+}
+
+impl InputKind {
+	/// The likely one before there was any input.
+	pub(crate) const INITIAL: Self = if cfg!(any(target_os = "android", target_os = "ios")) { Self::Touch } else { Self::Mouse };
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum MouseButton {
 	Left,
@@ -110,6 +123,13 @@ pub enum InputEvent {
 		delta: Vec2<f32>,
 	},
 	TouchScrollEnd,
+	TouchPinch {
+		center: Vec2<f32>,
+		scale_delta: f32,
+		/// How far the fingers turned around each other, in radians, clockwise on the screen.
+		rotation_delta: f32,
+		pan_delta: Vec2<f32>,
+	},
 	PointerEntered,
 	PointerLeft,
 	PointerCancel,

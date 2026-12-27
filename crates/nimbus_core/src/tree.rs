@@ -23,7 +23,7 @@ use nimbus_render2d::{Canvas2D, RectShape};
 use crate::pen::{Pen, PenSample};
 use crate::dnd::{DRAG_THRESHOLD_PX, DragPayload, DragSession, DropEffect};
 use crate::draw::DrawCtx;
-use crate::event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Message, MessageTarget, MouseButton};
+use crate::event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, InputKind, Message, MessageTarget, MouseButton};
 use crate::id::ObjectID;
 use crate::layout::{BoxConstraints, LayoutCtx};
 use crate::node::NodeData;
@@ -59,6 +59,7 @@ pub struct UiTree {
 	pub pen: Option<Pen>,
 	/// Where the pen was since the last event.
 	pub samples: Rc<[PenSample]>,
+	input_kind: InputKind,
 	/// Whether a pen was ever used.
 	pub has_pen: bool,
 	/// The focus at the time of a touch, and what it goes to.
@@ -105,6 +106,7 @@ impl UiTree {
 			focus_visible: false,
 			pressure: None,
 			is_touch: false,
+			input_kind: InputKind::INITIAL,
 			pen: None,
 			samples: Rc::default(),
 			has_pen: false,
@@ -1393,6 +1395,44 @@ impl UiTree {
 		redraw_requested || layout_requested
 	}
 
+	pub fn dispatch_touch_pinch(&mut self, center: Vec2<f32>, scale_delta: f32, rotation_delta: f32, pan_delta: Vec2<f32>) -> bool {
+		let mut redraw_requested = false;
+		let mut layout_requested = false;
+
+		let mut curr = self.hit_test(center);
+		while let Some(target) = curr {
+			let resp = self.send_event(
+				target,
+				&InputEvent::TouchPinch {
+					center,
+					scale_delta,
+					rotation_delta,
+					pan_delta,
+				},
+				&mut redraw_requested,
+				&mut layout_requested,
+			);
+			if resp == EventResponse::Handled {
+				redraw_requested = true;
+				break;
+			}
+			curr = self.nodes.get(target).and_then(|n| n.parent);
+		}
+
+		if !self.task_queue.is_empty() && self.process_tasks() {
+			redraw_requested = true;
+		}
+
+		if layout_requested {
+			self.needs_layout = true;
+		}
+		if redraw_requested {
+			self.needs_redraw = true;
+		}
+
+		redraw_requested || layout_requested
+	}
+
 	/// The pressed text field gets the focus and no longer the pointer, when a pen can write into it.
 	pub(crate) fn take_handwriting(&mut self) -> Option<ObjectID> {
 		let id = self.pressed_node?;
@@ -1439,6 +1479,21 @@ impl UiTree {
 	pub(crate) fn touch_drags(&self, held: Duration) -> bool {
 		let selects_text = || self.pressed_node.and_then(|id| self.widgets.get(id)?.as_ref()).is_some_and(|w| w.accepts_text_input());
 		held >= TOUCH_HOLD_TIME && (self.drag_session.is_some() || selects_text())
+	}
+
+	/// What the last input came from. Widgets may show what fits it, such as larger targets or fewer controls, in their
+	/// layout, which runs again when this changes. A finger or pen counts once it is lifted, so that nothing moves away
+	/// from under it.
+	pub fn input_kind(&self) -> InputKind {
+		self.input_kind
+	}
+
+	pub fn set_input_kind(&mut self, kind: InputKind) {
+		if self.input_kind != kind {
+			self.input_kind = kind;
+			self.needs_layout = true;
+			self.needs_redraw = true;
+		}
 	}
 
 	/// The input now comes from a mouse, or from a finger.

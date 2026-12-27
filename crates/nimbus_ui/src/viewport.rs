@@ -36,6 +36,8 @@ pub struct Viewport {
 	pub on_mouse_down: Option<MethodCallback>,
 	pub on_mouse_up: Option<MethodCallback>,
 	pub on_scroll: Option<MethodCallback>,
+	/// The position, then the scale, the pan and the clockwise rotation since the last call.
+	pub on_pinch: Option<MethodCallback>,
 	pub on_key: Option<MethodCallback>,
 	pub on_focus_lost: Option<MethodCallback>,
 	/// The ids of dropped tree items or the paths of dropped files, then the position.
@@ -64,6 +66,7 @@ impl Default for Viewport {
 			on_mouse_down: None,
 			on_mouse_up: None,
 			on_scroll: None,
+			on_pinch: None,
 			on_key: None,
 			on_focus_lost: None,
 			on_drop: None,
@@ -233,6 +236,26 @@ impl Widget for Viewport {
 					return EventResponse::Handled;
 				}
 			}
+			InputEvent::TouchPinch {
+				center,
+				scale_delta,
+				rotation_delta,
+				pan_delta,
+			} => {
+				if let Some(cb) = &self.on_pinch {
+					let local = self.local_position(*center);
+					cb.call(&[
+						local.x.into(),
+						local.y.into(),
+						(*scale_delta).into(),
+						pan_delta.x.into(),
+						pan_delta.y.into(),
+						(*rotation_delta).into(),
+					]);
+					ctx.request_redraw();
+					return EventResponse::Handled;
+				}
+			}
 			InputEvent::Key { key_name, pressed, .. } => {
 				if let Some(cb) = &self.on_key {
 					cb.call2(key_name.clone(), *pressed);
@@ -299,7 +322,16 @@ impl Widget for Viewport {
 	fn is_method(&self, name: &str) -> bool {
 		matches!(
 			name,
-			"on_resize" | "on_click" | "on_mouse_move" | "on_mouse_down" | "on_mouse_up" | "on_scroll" | "on_key" | "on_focus_lost" | "on_drop"
+			"on_resize"
+				| "on_click"
+				| "on_mouse_move"
+				| "on_mouse_down"
+				| "on_mouse_up"
+				| "on_scroll"
+				| "on_pinch"
+				| "on_key"
+				| "on_focus_lost"
+				| "on_drop"
 		)
 	}
 
@@ -327,6 +359,10 @@ impl Widget for Viewport {
 			}
 			"on_scroll" => {
 				self.on_scroll = Some(callback);
+				true
+			}
+			"on_pinch" => {
+				self.on_pinch = Some(callback);
 				true
 			}
 			"on_key" => {
@@ -447,6 +483,11 @@ impl ViewportBuilder {
 
 	pub fn on_scroll<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
 		self.inner.on_scroll = Some(MethodCallback::new(callback));
+		self
+	}
+
+	pub fn on_pinch<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_pinch = Some(MethodCallback::new(callback));
 		self
 	}
 
