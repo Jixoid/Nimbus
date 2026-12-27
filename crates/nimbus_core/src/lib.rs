@@ -29,7 +29,7 @@ pub mod widget;
 pub mod window;
 
 pub use anim::{Animated, Easing, Interpolate, Spring};
-pub use app::{AppContext, Application};
+pub use app::{AppContext, Application, PreRenderRhi, PreRenderRhiCallback};
 pub use back::{BackAnimator, BackEdge, BackEvent, BackStep};
 pub use dnd::{DRAG_THRESHOLD_PX, DragPayload, DragPreview, DragSession, DropEffect};
 pub use draw::DrawCtx;

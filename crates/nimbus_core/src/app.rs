@@ -34,6 +34,16 @@ use crate::window::Window;
 pub type PreRenderCallback = Box<dyn FnMut(&dyn Device, &dyn CommandManager, &mut Window) + 'static>;
 pub type PreRenderResourcesCallback = Box<dyn FnMut(&dyn Device, &dyn Allocator, &dyn CommandManager, &dyn Uploader, &mut Window) + 'static>;
 
+pub struct PreRenderRhi<'a> {
+	pub device: &'a dyn Device,
+	pub allocator: &'a dyn Allocator,
+	pub pipeline_manager: &'a dyn PipelineManager,
+	pub cmd_manager: &'a dyn CommandManager,
+	pub uploader: &'a dyn Uploader,
+}
+
+pub type PreRenderRhiCallback = Box<dyn FnMut(&PreRenderRhi<'_>, &mut Window) + 'static>;
+
 
 pub struct AppContext<'a> {
 	windows: &'a mut SlotMap<WindowHandle, Window>,
@@ -131,6 +141,7 @@ pub struct Application {
 	pub task_queue: TaskQueue,
 	on_pre_render: Option<PreRenderCallback>,
 	on_pre_render_resources: Option<PreRenderResourcesCallback>,
+	on_pre_render_rhi: Option<PreRenderRhiCallback>,
 	follow_system_theme: bool,
 	theme_transition_duration: Duration,
 	pipeline_cache_dir: Option<PathBuf>,
@@ -145,6 +156,7 @@ impl Application {
 			task_queue: TaskQueue::new(),
 			on_pre_render: None,
 			on_pre_render_resources: None,
+			on_pre_render_rhi: None,
 			follow_system_theme: false,
 			theme_transition_duration: Duration::from_millis(220),
 			pipeline_cache_dir: None,
@@ -193,6 +205,15 @@ impl Application {
 		F: FnMut(&dyn Device, &dyn Allocator, &dyn CommandManager, &dyn Uploader, &mut Window) + 'static,
 	{
 		self.on_pre_render_resources = Some(Box::new(callback));
+	}
+
+	/// Like [`set_on_pre_render_with_resources`](Self::set_on_pre_render_with_resources),
+	/// also exposing the [`PipelineManager`] so custom GPU pipelines can be created on the shared device.
+	pub fn set_on_pre_render_rhi<F>(&mut self, callback: F)
+	where
+		F: FnMut(&PreRenderRhi<'_>, &mut Window) + 'static,
+	{
+		self.on_pre_render_rhi = Some(Box::new(callback));
 	}
 
 	pub fn task_queue(&self) -> TaskQueue {
@@ -288,6 +309,7 @@ impl Application {
 			task_queue: self.task_queue,
 			on_pre_render: self.on_pre_render,
 			on_pre_render_resources: self.on_pre_render_resources,
+			on_pre_render_rhi: self.on_pre_render_rhi,
 			winit_map: HashMap::new(),
 			is_resumed: false,
 			device: None,
@@ -321,6 +343,7 @@ struct AppRunner {
 	task_queue: TaskQueue,
 	on_pre_render: Option<PreRenderCallback>,
 	on_pre_render_resources: Option<PreRenderResourcesCallback>,
+	on_pre_render_rhi: Option<PreRenderRhiCallback>,
 	winit_map: HashMap<WindowId, WindowHandle>,
 	is_resumed: bool,
 	uploader: Option<Arc<dyn Uploader>>,
@@ -485,6 +508,7 @@ impl Drop for AppRunner {
 		}
 		self.on_pre_render = None;
 		self.on_pre_render_resources = None;
+		self.on_pre_render_rhi = None;
 		self.windows.clear();
 		self.winit_map.clear();
 		self.uploader = None;
@@ -552,6 +576,16 @@ impl ApplicationHandler for AppRunner {
 						}
 						if let Some(cb) = &mut self.on_pre_render_resources {
 							cb(device, allocator.as_ref(), cmd_manager.as_ref(), uploader.as_ref(), window);
+						}
+						if let (Some(cb), Some(pipeline_manager)) = (&mut self.on_pre_render_rhi, &self.pipeline_manager) {
+							let rhi = PreRenderRhi {
+								device,
+								allocator: allocator.as_ref(),
+								pipeline_manager: pipeline_manager.as_ref(),
+								cmd_manager: cmd_manager.as_ref(),
+								uploader: uploader.as_ref(),
+							};
+							cb(&rhi, window);
 						}
 						let current_theme = self.theme.value();
 						window.render_frame(device, allocator.as_ref(), uploader.as_ref(), &current_theme);
@@ -681,6 +715,7 @@ mod tests {
 			task_queue: app.task_queue,
 			on_pre_render: app.on_pre_render,
 			on_pre_render_resources: app.on_pre_render_resources,
+			on_pre_render_rhi: app.on_pre_render_rhi,
 			winit_map: HashMap::new(),
 			is_resumed: false,
 			uploader: None,
@@ -742,5 +777,30 @@ mod tests {
 
 		assert_eq!(runner.windows.len(), 2);
 		assert!(runner.windows.values().any(|w| w.title == "From Widget"));
+	}
+
+	#[test]
+	fn test_set_on_pre_render_rhi_registers_and_drops() {
+		struct DropGuard(Arc<AtomicBool>);
+		impl Drop for DropGuard {
+			fn drop(&mut self) {
+				self.0.store(true, Ordering::SeqCst);
+			}
+		}
+
+		let dropped = Arc::new(AtomicBool::new(false));
+		let guard = DropGuard(dropped.clone());
+
+		let mut app = Application::new(test_theme());
+		app.set_on_pre_render_rhi(move |_rhi, _window| {
+			let _keep = &guard;
+		});
+
+		let runner = make_runner(app);
+		assert!(runner.on_pre_render_rhi.is_some());
+		assert!(!dropped.load(Ordering::SeqCst));
+
+		drop(runner);
+		assert!(dropped.load(Ordering::SeqCst));
 	}
 }

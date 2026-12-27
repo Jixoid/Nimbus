@@ -31,6 +31,7 @@ pub struct PipelineGraphicsBuilder<'a> {
 	pub blend_enable: Option<bool>,
 	pub depth_write: Option<bool>,
 	pub samples: Option<MsaaSamples>,
+	pub primitive_restart: Option<bool>,
 }
 
 impl<'a> PipelineGraphicsBuilder<'a> {
@@ -47,6 +48,7 @@ impl<'a> PipelineGraphicsBuilder<'a> {
 			blend_enable: None,
 			depth_write: None,
 			samples: None,
+			primitive_restart: None,
 		}
 	}
 
@@ -102,6 +104,12 @@ impl<'a> PipelineGraphicsBuilder<'a> {
 	pub fn samples(mut self, samples: MsaaSamples) -> Self {
 		debug_assert_matches!(self.samples, None);
 		self.samples = Some(samples);
+		self
+	}
+
+	pub fn primitive_restart(mut self, enable: bool) -> Self {
+		debug_assert_matches!(self.primitive_restart, None);
+		self.primitive_restart = Some(enable);
 		self
 	}
 }

@@ -119,7 +119,7 @@ impl VkPipelineGraphics {
 
 		let input_assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
 			.topology(to_vk_primitive_topology(topology))
-			.primitive_restart_enable(false);
+			.primitive_restart_enable(desc.primitive_restart.unwrap_or(false));
 
 		let viewport_state = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
 
