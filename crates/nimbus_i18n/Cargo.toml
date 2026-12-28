@@ -1,0 +1,20 @@
+[package]
+name = "nimbus_i18n"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[features]
+# Reading translations. Without it, every text is its key, and the widgets speak English.
+fluent = ["dep:fluent-bundle", "dep:sys-locale", "dep:unic-langid"]
+
+[dependencies]
+nimbus_except = { path = "../nimbus_except", default-features = false }
+fluent-bundle = { version = "0.16", optional = true }
+unic-langid = { version = "0.9", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sys-locale = { version = "0.3", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+sys-locale = { version = "0.3", features = ["js"], optional = true }

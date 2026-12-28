@@ -10,6 +10,7 @@
 use nimbus_math::{Rect, Vec2};
 use crate::id::ObjectID;
 use crate::layout::BoxConstraints;
+use crate::property::PropertyValue;
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -110,6 +111,8 @@ pub struct NodeData {
 	pub clip_children: bool,
 	/// What a screen reader calls it.
 	pub accessible_name: Option<String>,
+	/// The properties that change with the language.
+	pub(crate) translated: Vec<(String, PropertyValue)>,
 	/// What it was laid out with, and its size then. `None` when it or something in it may have changed.
 	pub(crate) laid_out: Option<(BoxConstraints, Vec2<f32>)>,
 }
@@ -129,6 +132,7 @@ impl Default for NodeData {
 			focused: false,
 			clip_children: false,
 			accessible_name: None,
+			translated: Vec::new(),
 			laid_out: None,
 		}
 	}

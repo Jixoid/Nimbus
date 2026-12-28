@@ -38,6 +38,7 @@ winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }
 | `log` | açık | Günlük iletileri |
 | `gamepad` | kapalı | Arayüzde oyun kumandasıyla gezinme; Linux (`libudev` gerekir) ve Windows |
 | `accessibility` | kapalı | Arayüzü ekran okuyuculara anlatma; Linux ve Windows |
+| `i18n` | kapalı | Fluent dosyalarından, kullanıcının dilinde metinler |
 | `external_memory` | kapalı | Başka bir Vulkan veya D3D12 cihazının görüntülerini gösterme |
 
 Kumandada yön tuşları ve sol çubuk odağı taşır; odaktaki bileşen o oku kullanıyorsa onu değiştirir. A etkinleştirir, B geri gider, LB ve RB önceki ve sonraki bileşene geçer, sağ çubuk kaydırır.
@@ -48,7 +49,7 @@ Bir yazı tipinde olmayan karakterler Linux, Windows ve Android'de sistemin yaz�
 
 Masaüstünde ve Android'de GPU sıfırlanır ya da ayrılırsa pencereler yeni bir aygıtla devam eder. Kendi dokuları veya pipeline'ları olan uygulama, bunları `Application::set_on_device_restored` içinde yeniden oluşturur.
 
-Arayüz dili [docs/qdl.md](docs/qdl.md) belgesinde; bildirim, medya, konum ve diğer hizmetler [docs/platform_services.md](docs/platform_services.md) belgesinde anlatılır (İngilizce).
+Arayüz dili [docs/qdl.md](docs/qdl.md), çeviriler [docs/i18n.md](docs/i18n.md) belgesinde; bildirim, medya, konum ve diğer hizmetler [docs/platform_services.md](docs/platform_services.md) belgesinde anlatılır (İngilizce).
 
 ---
 

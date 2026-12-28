@@ -30,9 +30,32 @@ pub enum PropertyValue {
 	Array(Vec<PropertyValue>),
 	Object(HashMap<String, PropertyValue>),
 	Ident(String),
+	/// The key of a text that is translated. Widgets never get this, but the text; see [`Self::translated`].
+	Translated(String),
 }
 
 impl PropertyValue {
+	/// The value with its texts in the language of the user, if there are any to translate.
+	pub fn translated(&self) -> Option<Self> {
+		fn has_key(value: &PropertyValue) -> bool {
+			match value {
+				PropertyValue::Translated(_) => true,
+				PropertyValue::Array(items) => items.iter().any(has_key),
+				PropertyValue::Object(items) => items.values().any(has_key),
+				_ => false,
+			}
+		}
+		fn translate(value: &PropertyValue) -> PropertyValue {
+			match value {
+				PropertyValue::Translated(key) => PropertyValue::String(nimbus_i18n::tr(key)),
+				PropertyValue::Array(items) => PropertyValue::Array(items.iter().map(translate).collect()),
+				PropertyValue::Object(items) => PropertyValue::Object(items.iter().map(|(key, value)| (key.clone(), translate(value))).collect()),
+				other => other.clone(),
+			}
+		}
+		has_key(self).then(|| translate(self))
+	}
+
 	pub fn as_str(&self) -> Option<&str> {
 		match self {
 			PropertyValue::String(s) | PropertyValue::Ident(s) => Some(s.as_str()),

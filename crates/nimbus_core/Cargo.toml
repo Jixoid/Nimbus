@@ -7,6 +7,7 @@ license.workspace = true
 [features]
 external_memory = ["nimbus_rhi_vk/external_memory"]
 gamepad = ["dep:gilrs"]
+i18n = ["nimbus_i18n/fluent"]
 accessibility = ["dep:accesskit", "dep:accesskit_winit"]
 
 [dependencies]
@@ -14,6 +15,7 @@ slotmap = "1.1.1"
 winit = "0.30"
 nimbus_math = { path = "../nimbus_math" }
 nimbus_theme = { path = "../nimbus_theme" }
+nimbus_i18n = { path = "../nimbus_i18n" }
 nimbus_except = { path = "../nimbus_except", default-features = false }
 nimbus_rhi = { path = "../nimbus_rhi" }
 nimbus_render2d = { path = "../nimbus_render2d" }

@@ -190,23 +190,24 @@ async fn show_message(dlg: MessageDialog) -> Result<MessageResult, JsValue> {
 		add("p", description)?.set_attribute("style", "white-space: pre-wrap")?;
 	}
 
-	let buttons: &[(&str, MessageResult)] = match dlg.buttons {
-		MessageButtons::Ok => &[("OK", MessageResult::Ok)],
-		MessageButtons::OkCancel => &[("OK", MessageResult::Ok), ("Cancel", MessageResult::Cancel)],
-		MessageButtons::YesNo => &[("Yes", MessageResult::Yes), ("No", MessageResult::No)],
-		MessageButtons::YesNoCancel => &[
-			("Yes", MessageResult::Yes),
-			("No", MessageResult::No),
-			("Cancel", MessageResult::Cancel),
-		],
+	let own = nimbus_i18n::own;
+	let ok = (own("nimbus-ok", "OK"), MessageResult::Ok);
+	let cancel = (own("nimbus-cancel", "Cancel"), MessageResult::Cancel);
+	let yes = (own("nimbus-yes", "Yes"), MessageResult::Yes);
+	let no = (own("nimbus-no", "No"), MessageResult::No);
+	let buttons = match dlg.buttons {
+		MessageButtons::Ok => vec![ok],
+		MessageButtons::OkCancel => vec![ok, cancel],
+		MessageButtons::YesNo => vec![yes, no],
+		MessageButtons::YesNoCancel => vec![yes, no, cancel],
 	};
 	let form = add("form", "")?;
 	form.set_attribute("method", "dialog")?;
 	form.set_attribute("style", "display: flex; gap: 8px; justify-content: end")?;
-	for (label, _) in buttons {
+	for (index, (label, _)) in buttons.iter().enumerate() {
 		let button = document.create_element("button")?;
 		button.set_text_content(Some(label));
-		button.set_attribute("value", label)?;
+		button.set_attribute("value", &index.to_string())?;
 		button.set_attribute("style", "padding: 6px 16px")?;
 		form.append_child(&button)?;
 	}
@@ -217,12 +218,8 @@ async fn show_message(dlg: MessageDialog) -> Result<MessageResult, JsValue> {
 	closed.await?;
 	dialog.remove();
 	let chosen = dialog.return_value();
-	Ok(
-		buttons
-			.iter()
-			.find(|(label, _)| *label == chosen)
-			.map_or(MessageResult::Cancel, |(_, result)| *result),
-	)
+	let chosen = chosen.parse::<usize>().ok().and_then(|index| buttons.get(index));
+	Ok(chosen.map_or(MessageResult::Cancel, |(_, result)| *result))
 }
 
 pub fn show_message_async(dlg: MessageDialog, cb: impl FnOnce(MessageResult) + Send + 'static) {

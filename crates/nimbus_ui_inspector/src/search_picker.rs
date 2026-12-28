@@ -1,4 +1,3 @@
-const ALL: &str = "All";
 // SPDX-License-Identifier: MPL-2.0
 //
 // This Source Code Form is subject to the terms of the Mozilla Public
@@ -76,12 +75,12 @@ pub struct SearchPicker {
 impl SearchPicker {
 	/// `items` are listed in their order; those of a category have to be together. `on_choose` gets the id of the chosen one.
 	pub fn new(items: Vec<PickerItem>, on_choose: impl Fn(&str) + 'static) -> Self {
-		let mut categories = vec![ALL.to_string()];
+		let mut categories = vec![nimbus_i18n::own("nimbus-all", "All")];
 		categories.extend(items.iter().map(|item| item.category.clone()));
 		categories.dedup();
 		let mut picker = Self {
 			items,
-			hint: "Search...".to_string(),
+			hint: nimbus_i18n::own("nimbus-search", "Search..."),
 			action: None,
 			size: Vec2::new(640.0, 400.0),
 			on_choose: Box::new(on_choose),
@@ -391,7 +390,7 @@ impl Widget for SearchPicker {
 			}
 		}
 		if self.rows.is_empty() {
-			write(canvas, "Nothing found", 13.0, list.x() + 16.0, list.y() + MARGIN + ROW * 0.5, dim);
+			write(canvas, &nimbus_i18n::own("nimbus-nothing-found", "Nothing found"), 13.0, list.x() + 16.0, list.y() + MARGIN + ROW * 0.5, dim);
 		}
 		canvas.pop_clip();
 		self.scroll.draw(canvas, list, true, ctx.theme);

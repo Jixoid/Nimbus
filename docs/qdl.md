@@ -46,6 +46,7 @@ If the source has an error, `load_into_tree` tells its line and column, and leav
 | Value | Written as |
 | --- | --- |
 | Text | `"text"`; `\"`, `\\`, `\n` and `\t` are special characters |
+| Translated text | `tr("save")`, the text with this key in the language of the user, wherever a text can be: [i18n.md](i18n.md) |
 | Number | `12`, `-0.5` |
 | True or false | `true`, `false` |
 | Color | `"#rrggbb"`, `"#rrggbbaa"`, `"rgb(r, g, b)"`, `"oklch(l, c, h)"`, a name such as `"transparent"`, or a role of the theme such as `"monet(Primary)"`, also with an opacity: `"monet(Primary, 0.5)"` |

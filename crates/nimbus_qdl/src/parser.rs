@@ -22,6 +22,8 @@ pub enum Token {
 	BraceClose,
 	BracketOpen,
 	BracketClose,
+	ParenOpen,
+	ParenClose,
 	Colon,
 	Comma,
 	At,
@@ -55,6 +57,8 @@ impl fmt::Display for Token {
 			Token::BraceClose => f.write_str("'}'"),
 			Token::BracketOpen => f.write_str("'['"),
 			Token::BracketClose => f.write_str("']'"),
+			Token::ParenOpen => f.write_str("'('"),
+			Token::ParenClose => f.write_str("')'"),
 			Token::Colon => f.write_str("':'"),
 			Token::Comma => f.write_str("','"),
 			Token::At => f.write_str("'@'"),
@@ -175,6 +179,14 @@ impl<'a> Lexer<'a> {
 				':' => {
 					self.chars.next();
 					tokens.push((Token::Colon, at));
+				}
+				'(' => {
+					self.chars.next();
+					tokens.push((Token::ParenOpen, at));
+				}
+				')' => {
+					self.chars.next();
+					tokens.push((Token::ParenClose, at));
 				}
 				',' => {
 					self.chars.next();
@@ -421,6 +433,15 @@ impl Parser {
 			Token::Ident(s) => match s.as_str() {
 				"true" => Ok(QdlValue::Bool(true)),
 				"false" => Ok(QdlValue::Bool(false)),
+				"tr" if *self.peek() == Token::ParenOpen => {
+					self.next();
+					let at = self.at();
+					let Token::StringLit(key) = self.next() else {
+						return Err(at.error("Expected the key of a text in quotes, as in tr(\"save\")"));
+					};
+					self.expect(Token::ParenClose)?;
+					Ok(QdlValue::Translated(key))
+				}
 				_ => Ok(QdlValue::Ident(s)),
 			},
 			Token::BracketOpen => {
@@ -482,6 +503,16 @@ mod tests {
 	#[test]
 	fn a_node_takes_several_styles() {
 		assert_eq!(root(r#"root a::b { styles: ["x", "y"] style: "z" }"#).styles, ["x", "y", "z"]);
+	}
+
+	#[test]
+	fn texts_to_translate_have_a_key() {
+		let node = root(r#"root a { text: tr("save") items: [tr("one"), "two"] other: tr }"#);
+		assert_eq!(node.props.get("text"), Some(&QdlValue::Translated("save".into())));
+		let items = [QdlValue::Translated("one".into()), QdlValue::String("two".into())];
+		assert_eq!(node.props.get("items").and_then(|v| v.as_array()), Some(&items[..]));
+		assert_eq!(node.props.get("other"), Some(&QdlValue::Ident("tr".into())));
+		assert!(parse("root a { text: tr(save) }").unwrap_err().starts_with("line 1, column 19: "));
 	}
 
 	#[test]

@@ -21,11 +21,14 @@ external_memory = ["nimbus_core/external_memory"]
 gamepad = ["nimbus_core/gamepad"]
 # Telling screen readers about the user interface, on Linux and Windows.
 accessibility = ["nimbus_core/accessibility"]
+# Texts in the language of the user.
+i18n = ["nimbus_core/i18n"]
 
 [dependencies]
 nimbus_core = { path = "crates/nimbus_core" }
 nimbus_ui = { path = "crates/nimbus_ui" }
 nimbus_except = { path = "crates/nimbus_except", default-features = false }
+nimbus_i18n = { path = "crates/nimbus_i18n" }
 nimbus_math = { path = "crates/nimbus_math" }
 nimbus_platform = { path = "crates/nimbus_platform" }
 nimbus_render2d = { path = "crates/nimbus_render2d" }

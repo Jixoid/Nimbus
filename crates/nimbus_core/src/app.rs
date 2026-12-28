@@ -45,6 +45,8 @@ pub struct PreRenderRhi<'a> {
 pub type PreRenderRhiCallback = Box<dyn FnMut(&PreRenderRhi<'_>, &mut Window) + 'static>;
 
 
+type LanguageCallback = Box<dyn FnMut(&mut AppContext)>;
+
 pub struct AppContext<'a> {
 	windows: &'a mut SlotMap<WindowHandle, Window>,
 	theme: &'a mut Animated<Theme>,
@@ -145,6 +147,7 @@ pub struct Application {
 	#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 	on_device_restored: Option<PreRenderRhiCallback>,
 	on_suspend: Option<Box<dyn FnMut()>>,
+	on_language_changed: Option<LanguageCallback>,
 	follow_system_theme: bool,
 	theme_transition_duration: Duration,
 	pipeline_cache_dir: Option<PathBuf>,
@@ -163,6 +166,7 @@ impl Application {
 			on_pre_render_rhi: None,
 			on_device_restored: None,
 			on_suspend: None,
+			on_language_changed: None,
 			follow_system_theme: false,
 			theme_transition_duration: Duration::from_millis(220),
 			pipeline_cache_dir: None,
@@ -240,6 +244,27 @@ impl Application {
 		self.on_suspend = Some(Box::new(callback));
 	}
 
+	/// Adds the texts of a language, in the format of Fluent; see [`nimbus_i18n::add_language`].
+	#[cfg(feature = "i18n")]
+	pub fn add_language(&mut self, tag: &str, source: &str) -> Result<&mut Self, String> {
+		nimbus_i18n::add_language(tag, source)?;
+		Ok(self)
+	}
+
+	/// The language of the system is the default. [`nimbus_i18n::set_language`] changes it while the application runs.
+	#[cfg(feature = "i18n")]
+	pub fn set_language(&mut self, language: impl Into<nimbus_i18n::Language>) -> Result<&mut Self, String> {
+		nimbus_i18n::set_language(language)?;
+		Ok(self)
+	}
+
+	/// Runs after the language changed and the widgets with bound texts got theirs. Texts that the application puts
+	/// together itself, such as the title of a window, are made again here.
+	#[cfg(feature = "i18n")]
+	pub fn set_on_language_changed<F: FnMut(&mut AppContext) + 'static>(&mut self, callback: F) {
+		self.on_language_changed = Some(Box::new(callback));
+	}
+
 	pub fn task_queue(&self) -> TaskQueue {
 		self.task_queue.clone()
 	}
@@ -309,6 +334,8 @@ impl Application {
 		};
 		self.task_queue.set_waker(waker.clone());
 		nimbus_platform::ime::set_ime_waker(waker.clone());
+		#[cfg(feature = "i18n")]
+		nimbus_i18n::set_waker(waker.clone());
 
 		let reduced_motion = Arc::new(AtomicBool::new(false));
 		let theme_sub = if self.follow_system_theme {
@@ -339,6 +366,8 @@ impl Application {
 			on_pre_render_resources: self.on_pre_render_resources,
 			on_pre_render_rhi: self.on_pre_render_rhi,
 			on_suspend: self.on_suspend,
+			on_language_changed: self.on_language_changed,
+			texts_revision: None,
 			winit_map: HashMap::new(),
 			is_resumed: false,
 			gpu: None,
@@ -398,6 +427,9 @@ struct AppRunner {
 	on_pre_render_resources: Option<PreRenderResourcesCallback>,
 	on_pre_render_rhi: Option<PreRenderRhiCallback>,
 	on_suspend: Option<Box<dyn FnMut()>>,
+	on_language_changed: Option<LanguageCallback>,
+	/// Of the texts that the widgets have. `None` before the first frame.
+	texts_revision: Option<u64>,
 	winit_map: HashMap<WindowId, WindowHandle>,
 	is_resumed: bool,
 	gpu: Option<Gpu>,
@@ -540,6 +572,32 @@ impl AppRunner {
 		}
 	}
 
+	/// Gives the windows their texts again if the language changed.
+	fn update_language(&mut self) {
+		let revision = nimbus_i18n::revision();
+		let before = self.texts_revision.replace(revision);
+		let is_changed = before != Some(revision);
+		let theme = self.theme.value();
+		for window in self.windows.values_mut() {
+			if is_changed || window.tree.has_pending_texts() {
+				window.tree.translate(&theme);
+			}
+		}
+		// The first time, the application only made its texts.
+		if is_changed
+			&& before.is_some()
+			&& let Some(changed) = &mut self.on_language_changed
+		{
+			changed(&mut AppContext {
+				windows: &mut self.windows,
+				theme: &mut self.theme,
+				theme_anim_duration: self.theme_anim_duration,
+				reduced_motion: self.reduced_motion.as_ref(),
+				task_queue: &self.task_queue,
+			});
+		}
+	}
+
 	fn process_app_tasks(&mut self) {
 		for _ in 0..64 {
 			let tasks = self.task_queue.drain_all();
@@ -613,6 +671,9 @@ impl ApplicationHandler for AppRunner {
 		}
 
 		self.is_resumed = true;
+		#[cfg(feature = "i18n")]
+		nimbus_i18n::check_system();
+		self.update_language();
 		self.init_pending_windows(event_loop);
 	}
 
@@ -764,6 +825,7 @@ impl ApplicationHandler for AppRunner {
 		if cfg!(target_os = "android") {
 			self.drop_closed_windows(event_loop);
 		}
+		self.update_language();
 		if self.is_resumed {
 			self.init_pending_windows(event_loop);
 		}
@@ -819,6 +881,8 @@ mod tests {
 			on_pre_render_resources: app.on_pre_render_resources,
 			on_pre_render_rhi: app.on_pre_render_rhi,
 			on_suspend: app.on_suspend,
+			on_language_changed: app.on_language_changed,
+			texts_revision: None,
 			winit_map: HashMap::new(),
 			is_resumed: false,
 			gpu: None,
@@ -829,6 +893,24 @@ mod tests {
 			recovery: None,
 			vulkan: app.vulkan,
 		}
+	}
+
+	#[cfg(feature = "i18n")]
+	#[test]
+	fn windows_change_with_the_language() {
+		let mut app = Application::new(test_theme());
+		app.add_language("en", "title = Notes").unwrap().add_language("tr", "title = Notlar").unwrap().set_language("en").unwrap();
+		let handle = app.add_window("", 800, 600);
+		app.set_on_language_changed(move |ctx| {
+			let title = nimbus_i18n::tr("title");
+			ctx.window_mut(handle).unwrap().set_title(&title);
+		});
+		let mut runner = make_runner(app);
+		runner.update_language();
+		assert_eq!(runner.windows[handle].title, "", "nothing changed yet");
+		nimbus_i18n::set_language("tr").unwrap();
+		runner.update_language();
+		assert_eq!(runner.windows[handle].title, "Notlar");
 	}
 
 	#[test]

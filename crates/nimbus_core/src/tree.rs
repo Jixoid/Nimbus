@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-use nimbus_except::Instant;
+use nimbus_except::{Instant, nimbus_warn};
 
 use nimbus_platform::Clipboard;
 use nimbus_platform::back::BackEvent;
@@ -28,6 +28,7 @@ use crate::event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, Inp
 use crate::id::ObjectID;
 use crate::layout::{BoxConstraints, LayoutCtx};
 use crate::node::NodeData;
+use crate::property::{PropertyCtx, PropertyValue};
 use crate::text_touch::TextSelection;
 use crate::shortcut::{Modifiers, Shortcut, ShortcutRegistry};
 use crate::task::{IntoTask, Task, TaskQueue};
@@ -48,6 +49,8 @@ pub struct UiTree {
 	pub needs_layout: bool,
 	/// Whether widgets asked for a layout. Those that did not change keep theirs.
 	wants_layout: bool,
+	/// Whether there are bound texts that the widgets did not get yet.
+	texts_pending: bool,
 	/// The widgets that asked for a layout as they were drawn.
 	drawn_wishes: RefCell<Vec<ObjectID>>,
 	pub needs_redraw: bool,
@@ -106,6 +109,7 @@ impl UiTree {
 			back_owner: None,
 			needs_layout: true,
 			wants_layout: false,
+			texts_pending: false,
 			drawn_wishes: RefCell::default(),
 			needs_redraw: true,
 			task_queue: TaskQueue::new(),
@@ -515,6 +519,61 @@ impl UiTree {
 			.get_mut(id)
 			.and_then(|w| w.as_mut())
 			.and_then(|w| w.as_any_mut().downcast_mut::<W>())
+	}
+
+
+	// Languages
+
+	/// Gives the property the text with this key, now and after each change of the language. It is set before the next frame.
+	pub fn bind_text(&mut self, id: ObjectID, property: impl Into<String>, key: impl Into<String>) {
+		self.bind_translated(id, property, PropertyValue::Translated(key.into()));
+		self.texts_pending = true;
+		self.needs_redraw = true;
+	}
+
+	/// Sets `value`, which holds [`PropertyValue::Translated`], again after each change of the language.
+	pub fn bind_translated(&mut self, id: ObjectID, property: impl Into<String>, value: PropertyValue) {
+		let Some(node) = self.nodes.get_mut(id) else { return };
+		let property = property.into();
+		node.translated.retain(|(known, _)| *known != property);
+		node.translated.push((property, value));
+	}
+
+	/// Leaves the property as it is from now on. Do this before setting another text than the translated one.
+	pub fn unbind_text(&mut self, id: ObjectID, property: &str) {
+		if let Some(node) = self.nodes.get_mut(id) {
+			node.translated.retain(|(known, _)| known != property);
+		}
+	}
+
+	pub(crate) fn has_pending_texts(&self) -> bool {
+		self.texts_pending
+	}
+
+	/// Gives all widgets their texts in the current language.
+	pub fn translate(&mut self, theme: &Theme) {
+		self.texts_pending = false;
+		let ids: Vec<_> = self.nodes.iter().filter(|(_, node)| !node.translated.is_empty()).map(|(id, _)| id).collect();
+		for id in ids {
+			let bound = std::mem::take(&mut self.nodes[id].translated);
+			for (property, value) in &bound {
+				let Some(value) = value.translated() else { continue };
+				if property == "accessible_name" {
+					self.set_accessible_name(id, value.as_str().unwrap_or_default());
+				} else if let Some(Some(widget)) = self.widgets.get_mut(id)
+					&& let Err(e) = widget.set_property(property, &value, &PropertyCtx { theme })
+				{
+					nimbus_warn!("The text of '{property}' on '{}' was not set: {e:?}", widget.name());
+				}
+			}
+			if let Some(Some(widget)) = self.widgets.get_mut(id) {
+				widget.finish_properties();
+			}
+			self.nodes[id].translated = bound;
+		}
+		// The widgets have texts of their own, too.
+		self.needs_layout = true;
+		self.needs_redraw = true;
 	}
 
 

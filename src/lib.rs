@@ -10,6 +10,8 @@
 pub use nimbus_core as core;
 pub use nimbus_ui as ui;
 pub use nimbus_except as except;
+pub use nimbus_i18n as i18n;
+pub use nimbus_i18n::tr;
 pub use nimbus_math as math;
 pub use nimbus_platform as platform;
 pub use nimbus_render2d as render2d;

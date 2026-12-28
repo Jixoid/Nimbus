@@ -99,7 +99,7 @@ pub fn open_prompt(tree: &mut UiTree, prompt: Prompt, on_ok: impl Fn(String) + S
 	tree.insert_child(
 		actions,
 		Button::builder()
-			.text("Cancel")
+			.text(nimbus_i18n::own("nimbus-cancel", "Cancel"))
 			.variant(ButtonVariant::Outlined)
 			.on_click(move || {
 				close();

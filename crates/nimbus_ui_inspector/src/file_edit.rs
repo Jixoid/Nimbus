@@ -32,10 +32,12 @@ enum DropHoverState {
 pub struct FileEdit {
 	pub title: String,
 	pub path: String,
+	/// Shown while there is no path. If this is empty, it asks for a file in the language of the user.
 	pub placeholder: String,
 	pub badge: Option<String>,
 	pub accept: Vec<String>,
 	pub extensions: Vec<String>,
+	/// What the dialog calls the files with these extensions. Empty for "Files".
 	pub filter_name: String,
 	pub base_dir: Option<PathBuf>,
 	pub save_mode: bool,
@@ -55,8 +57,8 @@ pub struct FileEdit {
 impl Default for FileEdit {
 	fn default() -> Self {
 		Self {
-			title: "Files".to_string(),
-			path: "Pick a file or drop it here...".to_string(),
+			title: String::new(),
+			path: String::new(),
 			placeholder: String::new(),
 			badge: None,
 			accept: vec![
@@ -196,7 +198,11 @@ impl FileEdit {
 		}
 		if !self.extensions.is_empty() {
 			let refs: Vec<&str> = self.extensions.iter().map(|s| s.as_str()).collect();
-			dlg = dlg.filter(self.filter_name.clone(), &refs);
+			let name = match self.filter_name.as_str() {
+				"" => nimbus_i18n::own("nimbus-files", "Files"),
+				name => name.to_string(),
+			};
+			dlg = dlg.filter(name, &refs);
 		}
 
 		let node_id = ctx.node_id();
@@ -341,8 +347,9 @@ impl Widget for FileEdit {
 		// Clipped path / placeholder text
 		let clip_w = (text_max_x - x).max(0.0);
 		canvas.push_clip(Rect::new(x, bounds.y(), clip_w, bounds.height()));
+		let hint = self.placeholder.is_empty().then(|| nimbus_i18n::own("nimbus-pick-file", "Pick a file or drop it here..."));
 		let (display, fg) = if self.path.trim().is_empty() {
-			(self.placeholder.as_str(), monet[MonetRole::OnSurfaceVariant])
+			(hint.as_deref().unwrap_or(&self.placeholder), monet[MonetRole::OnSurfaceVariant])
 		} else {
 			(self.path.as_str(), monet[MonetRole::OnSurface])
 		};

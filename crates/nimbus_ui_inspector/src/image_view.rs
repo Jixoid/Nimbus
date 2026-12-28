@@ -113,7 +113,7 @@ struct Canvas {
 impl ImageView {
 	/// `height` is in points; 0 takes all there is.
 	pub fn new(height: f32) -> Self {
-		Self { texture: None, hint: "Loading...".to_string(), height, checker: false, orbit: None, look: (30.0, 18.0, 1.0), drag: None, canvas: None, film: None }
+		Self { texture: None, hint: nimbus_i18n::own("nimbus-loading", "Loading..."), height, checker: false, orbit: None, look: (30.0, 18.0, 1.0), drag: None, canvas: None, film: None }
 	}
 
 	/// Lets a picture of something in 3D be turned: `on_look` gets the node of the view, the angles in degrees and how

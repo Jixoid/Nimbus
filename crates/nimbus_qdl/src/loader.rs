@@ -23,6 +23,8 @@ struct NodeAttributes {
 	anchor: Option<Anchor>,
 	visible: Option<bool>,
 	enabled: Option<bool>,
+	/// What is set again after the language changed.
+	translated: Vec<(String, PropertyValue)>,
 }
 
 pub struct QdlScene {
@@ -89,6 +91,9 @@ fn apply_node_attributes(tree: &mut UiTree, id: ObjectID, attrs: NodeAttributes)
 	}
 	if let Some(enabled) = attrs.enabled {
 		tree.set_enabled(id, enabled);
+	}
+	for (property, value) in attrs.translated {
+		tree.bind_translated(id, property, value);
 	}
 }
 
@@ -161,6 +166,14 @@ fn apply_property(
 	ctx: &PropertyCtx,
 	methods: &MethodTable,
 ) {
+	// A property may override that of a style.
+	attrs.translated.retain(|(known, _)| known != key);
+	let text = val.translated();
+	if text.is_some() {
+		attrs.translated.push((key.to_string(), val.clone()));
+	}
+	let val = text.as_ref().unwrap_or(val);
+
 	if key == "anchor" {
 		if let Some(parsed) = val.as_str().and_then(Anchor::parse) {
 			attrs.anchor = Some(parsed);
