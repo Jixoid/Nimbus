@@ -142,6 +142,7 @@ pub struct Application {
 	on_pre_render: Option<PreRenderCallback>,
 	on_pre_render_resources: Option<PreRenderResourcesCallback>,
 	on_pre_render_rhi: Option<PreRenderRhiCallback>,
+	on_suspend: Option<Box<dyn FnMut()>>,
 	follow_system_theme: bool,
 	theme_transition_duration: Duration,
 	pipeline_cache_dir: Option<PathBuf>,
@@ -158,6 +159,7 @@ impl Application {
 			on_pre_render: None,
 			on_pre_render_resources: None,
 			on_pre_render_rhi: None,
+			on_suspend: None,
 			follow_system_theme: false,
 			theme_transition_duration: Duration::from_millis(220),
 			pipeline_cache_dir: None,
@@ -218,6 +220,12 @@ impl Application {
 		F: FnMut(&PreRenderRhi<'_>, &mut Window) + 'static,
 	{
 		self.on_pre_render_rhi = Some(Box::new(callback));
+	}
+
+	/// Runs when the application goes to the background on Android, which may end it there without any further notice. What
+	/// is not saved yet has to be saved before `callback` returns.
+	pub fn set_on_suspend<F: FnMut() + 'static>(&mut self, callback: F) {
+		self.on_suspend = Some(Box::new(callback));
 	}
 
 	pub fn task_queue(&self) -> TaskQueue {
@@ -316,6 +324,7 @@ impl Application {
 			on_pre_render: self.on_pre_render,
 			on_pre_render_resources: self.on_pre_render_resources,
 			on_pre_render_rhi: self.on_pre_render_rhi,
+			on_suspend: self.on_suspend,
 			winit_map: HashMap::new(),
 			is_resumed: false,
 			gpu: None,
@@ -364,6 +373,7 @@ struct AppRunner {
 	on_pre_render: Option<PreRenderCallback>,
 	on_pre_render_resources: Option<PreRenderResourcesCallback>,
 	on_pre_render_rhi: Option<PreRenderRhiCallback>,
+	on_suspend: Option<Box<dyn FnMut()>>,
 	winit_map: HashMap<WindowId, WindowHandle>,
 	is_resumed: bool,
 	gpu: Option<Gpu>,
@@ -533,6 +543,9 @@ impl ApplicationHandler for AppRunner {
 		// A page that the user left keeps its canvas.
 		if cfg!(target_arch = "wasm32") {
 			return;
+		}
+		if let Some(save) = &mut self.on_suspend {
+			save();
 		}
 		self.is_resumed = false;
 		if let Some(gpu) = &self.gpu {
@@ -711,6 +724,7 @@ mod tests {
 			on_pre_render: app.on_pre_render,
 			on_pre_render_resources: app.on_pre_render_resources,
 			on_pre_render_rhi: app.on_pre_render_rhi,
+			on_suspend: app.on_suspend,
 			winit_map: HashMap::new(),
 			is_resumed: false,
 			gpu: None,

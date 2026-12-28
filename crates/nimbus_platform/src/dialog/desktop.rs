@@ -19,6 +19,10 @@ use super::{FileDialog, MessageButtons, MessageDialog, MessageLevel, MessageResu
 pub(crate) struct Place(PathBuf);
 
 impl Place {
+	pub fn from_uri(uri: String) -> Self {
+		Self(uri.into())
+	}
+
 	pub fn path(&self) -> Option<&Path> {
 		Some(&self.0)
 	}

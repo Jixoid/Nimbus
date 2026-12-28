@@ -167,6 +167,7 @@ impl WindowBuilder {
 			input_tap: None,
 			on_back: None,
 			back_enabled: false,
+			on_close_request: None,
 			back_gesture: BackGestureTracker::default(),
 			cursor_captured: false,
 		}
@@ -215,9 +216,13 @@ pub struct Window {
 	pub(crate) input_tap: Option<InputTap>,
 	pub(crate) on_back: Option<BackCallback>,
 	pub(crate) back_enabled: bool,
+	pub(crate) on_close_request: Option<CloseRequestCallback>,
 	pub(crate) back_gesture: BackGestureTracker,
 	pub(crate) cursor_captured: bool,
 }
+
+/// Decides whether a window that the user wants to close does so.
+pub type CloseRequestCallback = Box<dyn FnMut(&mut UiTree) -> bool>;
 
 /// Handles a system back navigation event after the widget tree declines it.
 /// Return `true` if handled.
@@ -541,6 +546,12 @@ impl Window {
 	/// For content that reads the keyboard and mouse itself, such as a game that runs in a viewport.
 	pub fn set_input_tap(&mut self, tap: Option<InputTap>) {
 		self.input_tap = tap;
+	}
+
+	/// Runs when the user closes the window, such as with its title bar. The window stays open if `callback` returns `false`,
+	/// which then may ask what to do and [`close`](Self::close) it later.
+	pub fn set_on_close_request<F: FnMut(&mut UiTree) -> bool + 'static>(&mut self, callback: F) {
+		self.on_close_request = Some(Box::new(callback));
 	}
 
 	pub fn set_on_back<F: FnMut(&mut UiTree, nimbus_platform::back::BackEvent) -> bool + 'static>(&mut self, callback: F) {
@@ -904,7 +915,8 @@ impl Window {
 
 		match event {
 			WindowEvent::CloseRequested => {
-				self.should_close = true;
+				let is_allowed = self.on_close_request.as_mut().is_none_or(|ask| ask(&mut self.tree));
+				self.should_close |= is_allowed;
 			}
 
 			WindowEvent::ModifiersChanged(modifiers) => {
@@ -1665,6 +1677,19 @@ mod tests {
 		window.set_scale_override(Some(2.0));
 		window.set_system_insets(PHONE);
 		window
+	}
+
+	#[test]
+	fn a_window_stays_open_until_its_owner_agrees() {
+		let mut window = Window::new("test", 100, 100);
+		let answers = std::rc::Rc::new(std::cell::Cell::new(false));
+		let answer = answers.clone();
+		window.set_on_close_request(move |_| answer.get());
+		window.handle_event(&WindowEvent::CloseRequested);
+		assert!(!window.should_close);
+		answers.set(true);
+		window.handle_event(&WindowEvent::CloseRequested);
+		assert!(window.should_close);
 	}
 
 	#[test]

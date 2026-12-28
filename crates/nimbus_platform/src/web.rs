@@ -45,6 +45,11 @@ pub(crate) fn set_clipboard_text(text: String) {
 	*CLIPBOARD.lock().unwrap() = Some(text);
 }
 
+pub(crate) fn open_url(url: &str) -> bool {
+	let opened = web_sys::window().map(|w| w.open_with_url_and_target(url, "_blank"));
+	matches!(opened, Some(Ok(Some(_))))
+}
+
 /// Shows in the page why there is no application.
 pub fn show_error(text: &str) {
 	web_sys::console::error_1(&text.into());

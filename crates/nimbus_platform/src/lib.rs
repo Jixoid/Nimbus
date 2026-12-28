@@ -13,6 +13,7 @@ pub mod dialog;
 pub mod display;
 pub mod ime;
 pub mod insets;
+pub mod location;
 pub mod media;
 pub mod notification;
 pub mod permissions;
@@ -26,6 +27,7 @@ pub use dialog::*;
 pub use display::*;
 pub use ime::*;
 pub use insets::*;
+pub use location::*;
 pub use media::*;
 pub use notification::*;
 pub use permissions::*;
@@ -38,6 +40,33 @@ pub fn uses_command_key() -> bool {
 	return web::is_apple();
 	#[cfg(not(target_arch = "wasm32"))]
 	cfg!(target_os = "macos")
+}
+
+/// Shows a web page in the browser of the user. `false` if there is none.
+pub fn open_url(url: &str) -> bool {
+	// Anything else could start a program.
+	if !(url.starts_with("https://") || url.starts_with("http://")) {
+		return false;
+	}
+	#[cfg(target_os = "android")]
+	return dialog::android::open_url(url);
+	#[cfg(target_arch = "wasm32")]
+	return web::open_url(url);
+	#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+	{
+		let program = if cfg!(target_os = "macos") {
+			"open"
+		} else if cfg!(target_os = "windows") {
+			"explorer"
+		} else {
+			"xdg-open"
+		};
+		std::process::Command::new(program).arg(url).spawn().is_ok_and(|mut child| {
+			// Nobody else would wait for it to end.
+			std::thread::spawn(move || child.wait());
+			true
+		})
+	}
 }
 
 /// Runs this after some time, on a thread of its own where there are threads. A browser has none and would freeze while it

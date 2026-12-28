@@ -22,6 +22,9 @@ import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -117,6 +120,7 @@ class NimbusActivity: NativeActivity() {
     external fun nativeOnMessageResult(requestId: Long, resultCode: Int)
     external fun nativeOnFileResult(requestId: Long, uris: Array<String>, names: Array<String>)
     external fun nativeOnPermissionResult(requestId: Long, perms: Array<String>, granted: BooleanArray)
+    external fun nativeOnLocation(requestId: Long, known: Boolean, latitude: Double, longitude: Double, accuracy: Float)
     external fun nativeOnImeCommit(text: String)
     external fun nativeOnImeKey(keyName: String)
     external fun nativeOnImeSetSelection(start: Int, end: Int)
@@ -871,6 +875,65 @@ class NimbusActivity: NativeActivity() {
             i++
         }
         nativeOnPermissionResult(requestId, names, granted)
+    }
+
+    fun openUrl(url: String): Boolean {
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // Location
+
+    private fun finishLocation(done: AtomicBoolean, requestId: Long, location: Location?) {
+        if (!done.compareAndSet(false, true)) return
+        if (location == null) {
+            nativeOnLocation(requestId, false, 0.0, 0.0, 0f)
+        } else {
+            nativeOnLocation(requestId, true, location.latitude, location.longitude, location.accuracy)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun requestLocation(requestId: Long) {
+        runOnUiThread {
+            val done = AtomicBoolean(false)
+            try {
+                val manager = getSystemService(LocationManager::class.java)
+                val provider = when {
+                    Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+                    checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+                        manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+                    manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                    else -> null
+                }
+                if (provider == null) {
+                    finishLocation(done, requestId, null)
+                } else if (Build.VERSION.SDK_INT >= 30) {
+                    manager.getCurrentLocation(provider, null, mainExecutor) { location -> finishLocation(done, requestId, location) }
+                } else {
+                    val listener = object : LocationListener {
+                        override fun onLocationChanged(location: Location) {
+                            finishLocation(done, requestId, location)
+                        }
+                        // Abstract before API 30
+                        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                        override fun onProviderEnabled(provider: String) {}
+                        override fun onProviderDisabled(provider: String) {}
+                    }
+                    manager.requestSingleUpdate(provider, listener, mainLooper)
+                    window.decorView.postDelayed({
+                        manager.removeUpdates(listener)
+                        finishLocation(done, requestId, null)
+                    }, 30_000L)
+                }
+            } catch (_: Exception) {
+                finishLocation(done, requestId, null)
+            }
+        }
     }
 
     // Predictive Back Navigation

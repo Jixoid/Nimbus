@@ -46,6 +46,17 @@ pub struct PickedFile {
 }
 
 impl PickedFile {
+	/// A file from an earlier run, by its [`uri`](Self::uri) and [`name`](Self::name). On Android the application needs to
+	/// have [persisted the permission](Self::persist_permission) for it.
+	#[cfg(not(target_arch = "wasm32"))]
+	pub fn from_uri(uri: impl Into<String>, name: impl Into<String>) -> Self {
+		Self {
+			place: system::Place::from_uri(uri.into()),
+			name: name.into(),
+			is_dir: false,
+		}
+	}
+
 	pub fn name(&self) -> &str {
 		&self.name
 	}

@@ -16,6 +16,30 @@ if !has_permission("android.permission.READ_MEDIA_AUDIO") {
 
 On non-Android platforms, `has_permission` returns `true` and `request_permissions_async` resolves immediately with all entries granted.
 
+## Location (`nimbus_platform::location`)
+
+```rust
+use nimbus::platform::{request_location_async, supports_location};
+
+if supports_location() {
+    request_location_async(|found| {
+        // Ok(Location { latitude, longitude, accuracy_m }), or why it is not known
+    });
+}
+```
+
+Asks for the permission itself. The manifest has to list `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`. Only Android has it for now; other platforms answer `Err(LocationError::Unsupported)`.
+
+## Unsaved Work
+
+- `Window::set_on_close_request` runs when the user closes a window. Return `false` to keep it open, ask what to do, and call `Window::close` later.
+- `Application::set_on_suspend` runs when an Android application goes to the background, where the system may end it without notice.
+- `PickedFile::from_uri` opens a file from an earlier run again. On Android, call `persist_permission` on it when it is picked.
+
+## Links
+
+`nimbus_platform::open_url(url)` opens a page in the browser of the user. It returns `false` if there is none.
+
 ## Native Notifications (`nimbus_platform::notification`)
 
 - **Android:** `NotificationChannel` + `NotificationManager.notify` via `NimbusActivity`.

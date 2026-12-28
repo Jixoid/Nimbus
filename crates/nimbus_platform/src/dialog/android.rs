@@ -23,6 +23,8 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use nimbus_except::*;
 
+use crate::location::Location;
+
 use super::{FileDialog, FileFilter, MessageButtons, MessageDialog, MessageResult, PickedFile, read_all, write_all};
 
 
@@ -31,6 +33,10 @@ use super::{FileDialog, FileFilter, MessageButtons, MessageDialog, MessageResult
 pub(crate) struct Place(String);
 
 impl Place {
+	pub fn from_uri(uri: String) -> Self {
+		Self(uri)
+	}
+
 	pub fn path(&self) -> Option<&Path> {
 		None
 	}
@@ -84,6 +90,7 @@ enum PendingCallback {
 	MultiFile(Box<dyn FnOnce(Option<Vec<PickedFile>>) + Send>),
 	Message(Box<dyn FnOnce(MessageResult) + Send>),
 	Permission(Box<dyn FnOnce(Vec<(String, bool)>) + Send>),
+	Location(Box<dyn FnOnce(Option<Location>) + Send>),
 }
 
 static ANDROID_CTX: OnceLock<AndroidContext> = OnceLock::new();
@@ -173,6 +180,11 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 					name: "nativeOnPermissionResult".into(),
 					sig: "(J[Ljava/lang/String;[Z)V".into(),
 					fn_ptr: native_on_permission_result as *mut c_void,
+				},
+				NativeMethod {
+					name: "nativeOnLocation".into(),
+					sig: "(JZDDF)V".into(),
+					fn_ptr: native_on_location as *mut c_void,
 				},
 				NativeMethod {
 					name: "nativeOnBackStarted".into(),
@@ -271,7 +283,7 @@ extern "system" fn native_on_file_result(
 	match cb {
 		PendingCallback::SingleFile(f) => f(files.into_iter().next()),
 		PendingCallback::MultiFile(f) => f(if files.is_empty() { None } else { Some(files) }),
-		PendingCallback::Message(_) | PendingCallback::Permission(_) => {}
+		PendingCallback::Message(_) | PendingCallback::Permission(_) | PendingCallback::Location(_) => {}
 	}
 }
 
@@ -318,7 +330,7 @@ fn open_document_picker(dlg: FileDialog, multiple: bool, cb: PendingCallback) {
 		match cb {
 			PendingCallback::SingleFile(f) => f(None),
 			PendingCallback::MultiFile(f) => f(None),
-			PendingCallback::Message(_) | PendingCallback::Permission(_) => {}
+			PendingCallback::Message(_) | PendingCallback::Permission(_) | PendingCallback::Location(_) => {}
 		}
 		return;
 	};
@@ -357,7 +369,7 @@ fn open_document_picker(dlg: FileDialog, multiple: bool, cb: PendingCallback) {
 			match cb {
 				PendingCallback::SingleFile(f) => f(None),
 				PendingCallback::MultiFile(f) => f(None),
-				PendingCallback::Message(_) | PendingCallback::Permission(_) => {}
+				PendingCallback::Message(_) | PendingCallback::Permission(_) | PendingCallback::Location(_) => {}
 			}
 		}
 	}
@@ -862,6 +874,56 @@ pub fn request_permissions_async(permissions: &[&str], cb: impl FnOnce(Vec<(Stri
 		if let Some(PendingCallback::Permission(f)) = pending_map().lock().unwrap().remove(&req_id) {
 			f(permissions.iter().map(|p| ((*p).to_string(), false)).collect());
 		}
+	}
+}
+
+pub(crate) fn open_url(url: &str) -> bool {
+	let Some(ctx) = ANDROID_CTX.get() else { return false };
+	let call = || -> jni::errors::Result<bool> {
+		let mut env = ctx.vm.attach_current_thread()?;
+		let url = env.new_string(url)?;
+		env.call_method(&ctx.activity, "openUrl", "(Ljava/lang/String;)Z", &[(&url).into()])?.z()
+	};
+	call().unwrap_or(false)
+}
+
+/// The permission has to be there already.
+pub(crate) fn request_location(cb: impl FnOnce(Option<Location>) + Send + 'static) {
+	let Some(ctx) = ANDROID_CTX.get() else {
+		cb(None);
+		return;
+	};
+	let req_id = NEXT_REQ_ID.fetch_add(1, Ordering::Relaxed);
+	pending_map().lock().unwrap().insert(req_id, PendingCallback::Location(Box::new(cb)));
+	let call_res = (|| -> jni::errors::Result<()> {
+		let mut env = ctx.vm.attach_current_thread()?;
+		env.call_method(&ctx.activity, "requestLocation", "(J)V", &[(req_id as jlong).into()])?;
+		Ok(())
+	})();
+	if let Err(e) = call_res {
+		nimbus_warn!("Failed to ask for the location: {e}");
+		if let Some(PendingCallback::Location(f)) = pending_map().lock().unwrap().remove(&req_id) {
+			f(None);
+		}
+	}
+}
+
+extern "system" fn native_on_location(
+	_env: JNIEnv<'_>,
+	_class: JClass<'_>,
+	request_id: jlong,
+	is_known: jboolean,
+	latitude: jni::sys::jdouble,
+	longitude: jni::sys::jdouble,
+	accuracy_m: jni::sys::jfloat,
+) {
+	let cb = pending_map().lock().unwrap().remove(&(request_id as i64));
+	if let Some(PendingCallback::Location(f)) = cb {
+		f((is_known != 0).then_some(Location {
+			latitude,
+			longitude,
+			accuracy_m,
+		}));
 	}
 }
 

@@ -14,8 +14,12 @@ use nimbus_core::{
 	PropertyCtx, PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, CurveShape, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
+
+
+/// The room for a button that closes a tab
+const CLOSE_SIZE: f32 = 18.0;
 
 
 pub struct Tabs {
@@ -24,10 +28,13 @@ pub struct Tabs {
 	pub font: Option<FontId>,
 	pub font_size: f32,
 	pub on_changed: Option<MethodCallback>,
+	/// Tabs have a button to close them if this is set. It gets the index of the tab, which stays until the owner removes it.
+	pub on_close: Option<MethodCallback>,
 
 	indicator: RefCell<Animated<Rect<f32>>>,
 	hovered_tab: Option<usize>,
 	pressed_tab: Option<usize>,
+	pressed_close: Option<usize>,
 	last_bounds: Cell<Rect<f32>>,
 }
 
@@ -39,15 +46,32 @@ impl Default for Tabs {
 			font: None,
 			font_size: 14.0,
 			on_changed: None,
+			on_close: None,
 			indicator: RefCell::new(Animated::new(Rect::ZERO)),
 			hovered_tab: None,
 			pressed_tab: None,
+			pressed_close: None,
 			last_bounds: Cell::new(Rect::ZERO),
 		}
 	}
 }
 
 impl Tabs {
+	fn close_room(&self) -> f32 {
+		if self.on_close.is_some() { CLOSE_SIZE } else { 0.0 }
+	}
+
+	/// The button that closes a tab
+	fn close_rect(&self, bounds: Rect<f32>, index: usize) -> Option<Rect<f32>> {
+		self.on_close.as_ref()?;
+		let tab = self.tab_rect(bounds, index)?;
+		Some(Rect::new(tab.max.x - CLOSE_SIZE - 3.0, bounds.center().y - CLOSE_SIZE * 0.5, CLOSE_SIZE, CLOSE_SIZE))
+	}
+
+	fn close_at(&self, bounds: Rect<f32>, at: Vec2<f32>) -> Option<usize> {
+		(0..self.tabs.len()).find(|&i| self.close_rect(bounds, i).is_some_and(|r| r.contains_point(at)))
+	}
+
 	pub fn local_tab_rect(&self, height: f32, index: usize) -> Option<Rect<f32>> {
 		let mut x_off = 16.0;
 
@@ -57,11 +81,11 @@ impl Tabs {
 				return Some(Rect::new(
 					x_off - 6.0,
 					(height * 0.5) - (tab_h * 0.5) - 6.0,
-					tab_w + 12.0,
+					tab_w + 12.0 + self.close_room(),
 					tab_h + 12.0,
 				));
 			}
-			x_off += tab_w + 16.0;
+			x_off += tab_w + 16.0 + self.close_room();
 		}
 		None
 	}
@@ -103,13 +127,13 @@ impl Tabs {
 		for (i, tab) in self.tabs.iter().enumerate() {
 			let (tab_w, _) = Font::of(self.font, self.font_size).measure_text(tab);
 			let tab_start = x_off - 6.0;
-			let tab_end = x_off + tab_w + 6.0;
+			let tab_end = x_off + tab_w + 6.0 + self.close_room();
 
 			if x >= tab_start && x <= tab_end {
 				return Some(i);
 			}
 
-			x_off += tab_w + 16.0;
+			x_off += tab_w + 16.0 + self.close_room();
 		}
 		None
 	}
@@ -120,7 +144,7 @@ impl Widget for Tabs {
 		let mut total_w = 16.0;
 		for tab in &self.tabs {
 			let (w, _) = ctx.measure_text_with_font(tab, self.font, self.font_size);
-			total_w += w + 16.0;
+			total_w += w + 16.0 + self.close_room();
 		}
 		let height = 32.0;
 		constraints.constrain(Vec2::new(total_w.ceil(), height))
@@ -171,7 +195,7 @@ impl Widget for Tabs {
 			let pos = Vec2::new(x_off, text_y);
 			label_positions.push((pos, tab_w));
 			canvas.draw(TextShape::new(tab, font, self.font_size, pos, monet[MonetRole::OnSurface]));
-			x_off += tab_w + 16.0;
+			x_off += tab_w + 16.0 + self.close_room();
 		}
 
 		// 2. Draw sliding indicator pill on top, then mask OnPrimary labels inside the pill
@@ -186,6 +210,17 @@ impl Widget for Tabs {
 				}
 			}
 			canvas.pop_clip();
+		}
+
+		// 3. Draw the crosses that close tabs
+		for index in 0..self.tabs.len() {
+			let Some(button) = self.close_rect(bounds, index) else { break };
+			let role = if self.tab_id == index as i32 { MonetRole::OnPrimary } else { MonetRole::OnSurface };
+			let (c, r) = (button.center(), 3.5);
+			for turn in [-1.0, 1.0] {
+				let (from, to) = (Vec2::new(c.x - r, c.y - r * turn), Vec2::new(c.x + r, c.y + r * turn));
+				canvas.draw(CurveShape::line(from, to, 1.4, monet[role] * 0.8));
+			}
 		}
 	}
 
@@ -202,6 +237,10 @@ impl Widget for Tabs {
 				position,
 			} => {
 				let bounds = self.last_bounds.get();
+				self.pressed_close = self.close_at(bounds, *position);
+				if self.pressed_close.is_some() {
+					return EventResponse::Handled;
+				}
 				self.pressed_tab = self.tab_at_x(bounds, position.x);
 				if self.pressed_tab.is_some() {
 					ctx.request_redraw();
@@ -214,6 +253,14 @@ impl Widget for Tabs {
 				state: ButtonState::Released,
 				position,
 			} => {
+				if let Some(pressed) = self.pressed_close.take() {
+					if self.close_at(self.last_bounds.get(), *position) == Some(pressed)
+						&& let Some(cb) = &mut self.on_close
+					{
+						cb.call1(pressed as i32);
+					}
+					return EventResponse::Handled;
+				}
 				if let Some(pressed) = self.pressed_tab.take() {
 					let bounds = self.last_bounds.get();
 					if bounds.contains_point(*position) && self.tab_at_x(bounds, position.x) == Some(pressed) && self.tab_id != pressed as i32 {
@@ -254,6 +301,7 @@ impl Widget for Tabs {
 			}
 
 			InputEvent::PointerCancel => {
+				self.pressed_close = None;
 				if self.pressed_tab.take().is_some() {
 					ctx.request_redraw();
 					return EventResponse::Handled;
@@ -315,12 +363,15 @@ impl Widget for Tabs {
 	}
 
 	fn is_method(&self, name: &str) -> bool {
-		matches!(name, "on_changed")
+		matches!(name, "on_changed" | "on_close")
 	}
 
 	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {
 		if method_name == "on_changed" {
 			self.on_changed = Some(callback);
+			true
+		} else if method_name == "on_close" {
+			self.on_close = Some(callback);
 			true
 		} else {
 			false
@@ -379,6 +430,12 @@ impl TabsBuilder {
 		self
 	}
 
+	/// Gives each tab a button to close it.
+	pub fn on_close<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_close = Some(MethodCallback::new(callback));
+		self
+	}
+
 	pub fn build(self) -> Tabs {
 		if let Some(target_local) = self.inner.local_tab_rect(32.0, self.inner.tab_id as usize) {
 			self.inner.indicator.borrow_mut().snap_to(target_local);
@@ -428,5 +485,19 @@ mod tests {
 		);
 
 		assert_eq!(screen_b.y() - screen_a.y(), 200.0);
+	}
+
+	#[test]
+	fn test_tabs_make_room_for_their_close_buttons() {
+		let plain = Tabs::builder().tabs(["Home", "Settings"]).build();
+		let tabs = Tabs::builder().tabs(["Home", "Settings"]).on_close(|_: i32| {}).build();
+		let bounds = Rect::new(0.0, 0.0, 300.0, 32.0);
+		assert_eq!(plain.close_at(bounds, plain.tab_rect(bounds, 1).expect("tab").center()), None);
+		for index in 0..2 {
+			let (tab, button) = (tabs.tab_rect(bounds, index).expect("tab"), tabs.close_rect(bounds, index).expect("button"));
+			assert!(button.min.x > tab.min.x && button.max.x < tab.max.x);
+			assert_eq!(tabs.close_at(bounds, button.center()), Some(index));
+			assert_eq!(tabs.tab_at_x(bounds, button.center().x), Some(index));
+		}
 	}
 }
