@@ -108,6 +108,10 @@ pub struct NodeData {
 	pub pressed: bool,
 	pub focused: bool,
 	pub clip_children: bool,
+	/// What a screen reader calls it.
+	pub accessible_name: Option<String>,
+	/// What it was laid out with, and its size then. `None` when it or something in it may have changed.
+	pub(crate) laid_out: Option<(BoxConstraints, Vec2<f32>)>,
 }
 
 impl Default for NodeData {
@@ -124,6 +128,8 @@ impl Default for NodeData {
 			pressed: false,
 			focused: false,
 			clip_children: false,
+			accessible_name: None,
+			laid_out: None,
 		}
 	}
 }

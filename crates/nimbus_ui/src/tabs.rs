@@ -9,8 +9,9 @@
 
 use std::cell::{Cell, RefCell};
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	Animated, BoxConstraints, ButtonState, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
 	PropertyCtx, PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Rect, Vec2};
@@ -140,6 +141,10 @@ impl Tabs {
 }
 
 impl Widget for Tabs {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Tabs, "").item(self.tabs.iter().map(String::as_str), usize::try_from(self.tab_id).ok()))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let mut total_w = 16.0;
 		for tab in &self.tabs {
@@ -226,6 +231,10 @@ impl Widget for Tabs {
 
 	fn focusable(&self) -> bool {
 		true
+	}
+
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		direction.is_horizontal()
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {

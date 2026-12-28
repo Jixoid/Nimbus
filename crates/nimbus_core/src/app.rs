@@ -142,6 +142,8 @@ pub struct Application {
 	on_pre_render: Option<PreRenderCallback>,
 	on_pre_render_resources: Option<PreRenderResourcesCallback>,
 	on_pre_render_rhi: Option<PreRenderRhiCallback>,
+	#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+	on_device_restored: Option<PreRenderRhiCallback>,
 	on_suspend: Option<Box<dyn FnMut()>>,
 	follow_system_theme: bool,
 	theme_transition_duration: Duration,
@@ -159,6 +161,7 @@ impl Application {
 			on_pre_render: None,
 			on_pre_render_resources: None,
 			on_pre_render_rhi: None,
+			on_device_restored: None,
 			on_suspend: None,
 			follow_system_theme: false,
 			theme_transition_duration: Duration::from_millis(220),
@@ -220,6 +223,15 @@ impl Application {
 		F: FnMut(&PreRenderRhi<'_>, &mut Window) + 'static,
 	{
 		self.on_pre_render_rhi = Some(Box::new(callback));
+	}
+
+	/// Runs for each window after the GPU was reset or taken away and another device was opened. Everything the application
+	/// made with the old device, such as textures and pipelines, has to be made again here. Not called in browsers.
+	pub fn set_on_device_restored<F>(&mut self, callback: F)
+	where
+		F: FnMut(&PreRenderRhi<'_>, &mut Window) + 'static,
+	{
+		self.on_device_restored = Some(Box::new(callback));
 	}
 
 	/// Runs when the application goes to the background on Android, which may end it there without any further notice. What
@@ -313,6 +325,8 @@ impl Application {
 		};
 
 		let mut runner = AppRunner {
+			#[cfg(all(feature = "gamepad", any(target_os = "linux", target_os = "windows")))]
+			gamepads: Some(crate::gamepad::Gamepads::open(Arc::new(waker.clone()))),
 			waker: Some(Arc::new(waker)),
 			theme: Animated::new(self.theme),
 			theme_was_animating: false,
@@ -331,6 +345,8 @@ impl Application {
 			start_error: None,
 			pipeline_cache_dir: self.pipeline_cache_dir,
 			pipeline_cache: None,
+			on_device_restored: self.on_device_restored,
+			recovery: None,
 			#[cfg(not(target_arch = "wasm32"))]
 			vulkan: self.vulkan,
 		};
@@ -361,7 +377,15 @@ impl Application {
 }
 
 
+/// For a driver that is reset or replaced, 30 seconds in all.
+#[cfg(not(target_arch = "wasm32"))]
+const RECOVERY_TRIES: u32 = 30;
+#[cfg(not(target_arch = "wasm32"))]
+const RECOVERY_DELAY: Duration = Duration::from_secs(1);
+
 struct AppRunner {
+	#[cfg(all(feature = "gamepad", any(target_os = "linux", target_os = "windows")))]
+	gamepads: Option<crate::gamepad::Gamepads>,
 	waker: Option<Arc<dyn Fn() + Send + Sync>>,
 	theme: Animated<Theme>,
 	theme_was_animating: bool,
@@ -381,6 +405,10 @@ struct AppRunner {
 	start_error: Option<String>,
 	pipeline_cache_dir: Option<PathBuf>,
 	pipeline_cache: Option<PipelineCacheFile>,
+	#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+	on_device_restored: Option<PreRenderRhiCallback>,
+	/// How often a lost device was tried to be replaced, and when to try again.
+	recovery: Option<(u32, Instant)>,
 	#[cfg(not(target_arch = "wasm32"))]
 	vulkan: Option<ash::vk::PFN_vkGetInstanceProcAddr>,
 }
@@ -413,7 +441,7 @@ impl AppRunner {
 					let waker = Arc::clone(waker);
 					window.tree.task_queue.set_waker(move || waker());
 				}
-				match window.init_graphics(event_loop, device, allocator, pipeline_manager, cmd_manager) {
+				match window.init_graphics(event_loop, device, allocator, pipeline_manager, cmd_manager, self.waker.clone()) {
 					Ok(winit_id) => {
 						self.winit_map.insert(winit_id, handle);
 						opened = true;
@@ -433,6 +461,55 @@ impl AppRunner {
 		}
 		if opened && let Some(cache) = &mut self.pipeline_cache {
 			cache.save(device);
+		}
+	}
+
+	/// Opens another device if the GPU was reset or taken away, and gives it to every window.
+	#[cfg(not(target_arch = "wasm32"))]
+	fn recover_device(&mut self, event_loop: &ActiveEventLoop) {
+		let is_lost = self.gpu.as_ref().is_some_and(|gpu| gpu.device.is_lost());
+		if !is_lost && self.recovery.is_none() {
+			return;
+		}
+		let (tries, at) = self.recovery.unwrap_or((0, Instant::now()));
+		if Instant::now() < at {
+			return;
+		}
+		for window in self.windows.values_mut() {
+			window.release_graphics();
+		}
+		self.pipeline_cache = None;
+		self.gpu = None;
+
+		let opened = self.init_device().and_then(|()| {
+			let Some(gpu) = &self.gpu else { return Ok(()) };
+			for window in self.windows.values_mut() {
+				window.restore_graphics(
+					gpu.device.as_ref(),
+					gpu.allocator.as_ref(),
+					gpu.pipeline_manager.as_ref(),
+					gpu.cmd_manager.as_ref(),
+				)?;
+				if let Some(restored) = &mut self.on_device_restored {
+					restored(&gpu.pre_render(), window);
+				}
+			}
+			Ok(())
+		});
+		match opened {
+			Ok(()) => {
+				nimbus_log!("Drawing goes on with a new GPU device");
+				self.recovery = None;
+			}
+			// A driver that is just being installed or reset takes a while.
+			Err(e) if tries < RECOVERY_TRIES => {
+				nimbus_warn!("The GPU cannot be used yet: {e}");
+				self.recovery = Some((tries + 1, Instant::now() + RECOVERY_DELAY));
+			}
+			Err(e) => {
+				self.start_error = Some(format!("The GPU was lost and did not come back: {e}"));
+				event_loop.exit();
+			}
 		}
 	}
 
@@ -570,6 +647,10 @@ impl ApplicationHandler for AppRunner {
 		let mut should_destroy = false;
 
 		if let Some(window) = self.windows.get_mut(handle) {
+			#[cfg(all(feature = "accessibility", any(target_os = "linux", target_os = "windows")))]
+			if let (Some(accessibility), Some(display)) = (&mut window.accessibility, &window.display) {
+				accessibility.process_event(display.window(), &event);
+			}
 			match &event {
 				WindowEvent::CloseRequested => {
 					nimbus_log!("Close requested for window \"{}\"", window.title);
@@ -587,14 +668,7 @@ impl ApplicationHandler for AppRunner {
 						cb(device, gpu.allocator.as_ref(), gpu.cmd_manager.as_ref(), gpu.uploader.as_ref(), window);
 					}
 					if let Some(cb) = &mut self.on_pre_render_rhi {
-						let rhi = PreRenderRhi {
-							device,
-							allocator: gpu.allocator.as_ref(),
-							pipeline_manager: gpu.pipeline_manager.as_ref(),
-							cmd_manager: gpu.cmd_manager.as_ref(),
-							uploader: gpu.uploader.as_ref(),
-						};
-						cb(&rhi, window);
+						cb(&gpu.pre_render(), window);
 					}
 					let current_theme = self.theme.value();
 					window.render_frame(device, gpu.allocator.as_ref(), gpu.uploader.as_ref(), &current_theme);
@@ -638,6 +712,16 @@ impl ApplicationHandler for AppRunner {
 			}
 		}
 		self.theme_was_animating = theme_animating;
+
+		#[cfg(all(feature = "gamepad", any(target_os = "linux", target_os = "windows")))]
+		if let Some(gamepads) = &self.gamepads {
+			let inputs = gamepads.take();
+			if let Some(window) = self.windows.values_mut().find(|window| window.window_focused) {
+				for input in inputs {
+					window.dispatch_gamepad(input);
+				}
+			}
+		}
 
 		let has_ime = nimbus_platform::ime::has_pending_ime_events();
 		let back_events = if nimbus_platform::back::has_pending_back_events() {
@@ -685,13 +769,21 @@ impl ApplicationHandler for AppRunner {
 		}
 
 		self.drop_closed_windows(event_loop);
+		#[cfg(not(target_arch = "wasm32"))]
+		if self.is_resumed {
+			self.recover_device(event_loop);
+		}
 		for window in self.windows.values_mut() {
 			window.tick(Instant::now());
-			if window.tree.wake_up(Instant::now()) || window.tree.needs_redraw || window.tree.needs_layout || window.check_size_changed() {
+			#[cfg(all(feature = "accessibility", any(target_os = "linux", target_os = "windows")))]
+			if let Some(accessibility) = &mut window.accessibility {
+				accessibility.run_requests(&mut window.tree);
+			}
+			if window.tree.wake_up(Instant::now()) || window.tree.needs_redraw || window.tree.wants_layout() || window.check_size_changed() {
 				window.request_redraw();
 			}
 		}
-		let wake_at = self.windows.values().flat_map(|w| [w.tree.wake_at(), w.next_tick()]).flatten().min();
+		let wake_at = self.windows.values().flat_map(|w| [w.tree.wake_at(), w.next_tick()]).flatten().chain(self.recovery.map(|(_, at)| at)).min();
 		event_loop.set_control_flow(wake_at.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
 	}
 }
@@ -713,6 +805,8 @@ mod tests {
 
 	fn make_runner(app: Application) -> AppRunner {
 		AppRunner {
+			#[cfg(all(feature = "gamepad", any(target_os = "linux", target_os = "windows")))]
+			gamepads: None,
 			waker: None,
 			theme: Animated::new(app.theme),
 			theme_was_animating: false,
@@ -731,6 +825,8 @@ mod tests {
 			start_error: None,
 			pipeline_cache_dir: app.pipeline_cache_dir,
 			pipeline_cache: None,
+			on_device_restored: app.on_device_restored,
+			recovery: None,
 			vulkan: app.vulkan,
 		}
 	}

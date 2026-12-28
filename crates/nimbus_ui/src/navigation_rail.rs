@@ -9,8 +9,9 @@
 
 use std::cell::{Cell, RefCell};
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback,
+	Animated, BoxConstraints, ButtonState, Cursor, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback,
 	MouseButton, PropertyCtx, PropertyError, PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
@@ -191,6 +192,10 @@ impl NavigationRail {
 }
 
 impl Widget for NavigationRail {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Tabs, "").item(self.items.iter().map(|item| item.label.as_str()), Some(self.selected)))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let w = self.effective_width();
 		let h = if constraints.max_height.is_finite() {
@@ -361,6 +366,10 @@ impl Widget for NavigationRail {
 
 	fn focusable(&self) -> bool {
 		true
+	}
+
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		!direction.is_horizontal()
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {

@@ -19,6 +19,7 @@ use crate::parser::parse;
 
 #[derive(Default)]
 struct NodeAttributes {
+	accessible_name: Option<String>,
 	anchor: Option<Anchor>,
 	visible: Option<bool>,
 	enabled: Option<bool>,
@@ -67,7 +68,10 @@ pub fn load_into_tree_with_registry(
 	}
 
 	for child in &root_node.children {
-		load_child_recursive(child, root_id, tree, &doc, theme, methods, registry, &mut named_nodes)?;
+		if let Err(e) = load_child_recursive(child, root_id, tree, &doc, theme, methods, registry, &mut named_nodes) {
+			tree.remove(root_id);
+			return Err(e);
+		}
 	}
 
 	Ok(QdlScene { root_id, named_nodes })
@@ -79,6 +83,9 @@ fn apply_node_attributes(tree: &mut UiTree, id: ObjectID, attrs: NodeAttributes)
 	}
 	if let Some(visible) = attrs.visible {
 		tree.set_visible(id, visible);
+	}
+	if let Some(name) = attrs.accessible_name {
+		tree.set_accessible_name(id, name);
 	}
 	if let Some(enabled) = attrs.enabled {
 		tree.set_enabled(id, enabled);
@@ -127,17 +134,21 @@ fn instantiate_node(
 
 	// Styles
 	for style_name in &node.styles {
-		if let Some(style_props) = doc.styles.get(style_name) {
-			for (key, val) in style_props {
-				apply_property(&mut widget, &mut attrs, key, val, &ctx, methods);
-			}
+		let Some(style_props) = doc.styles.get(style_name) else {
+			nimbus_warn!("There is no style '{}' for widget '{}'", style_name, widget.name());
+			continue;
+		};
+		for (key, val) in style_props.iter() {
+			apply_property(&mut widget, &mut attrs, key, val, &ctx, methods);
 		}
 	}
 
 	// Properties & Methods
-	for (key, val) in &node.props {
+	for (key, val) in node.props.iter() {
 		apply_property(&mut widget, &mut attrs, key, val, &ctx, methods);
 	}
+
+	widget.finish_properties();
 
 	Ok((widget, attrs))
 }
@@ -169,6 +180,19 @@ fn apply_property(
 		} else {
 			nimbus_warn!(
 				"Invalid value {:?} for property 'visible' on widget '{}' (expected bool)",
+				val,
+				widget.name(),
+			);
+		}
+		return;
+	}
+
+	if key == "accessible_name" {
+		if let Some(name) = val.as_str() {
+			attrs.accessible_name = Some(name.to_string());
+		} else {
+			nimbus_warn!(
+				"Invalid value {:?} for property 'accessible_name' on widget '{}' (expected text)",
 				val,
 				widget.name(),
 			);
@@ -317,6 +341,11 @@ mod tests {
 		assert!(!tree.is_visible(hidden));
 		assert!(!tree.is_enabled(hidden));
 		assert!(tree.is_visible(last));
+
+		let broken = "root dummy::box { node dummy::box { } node no::such { } }";
+		let (roots, nodes) = (tree.roots.len(), tree.nodes.len());
+		assert!(load_into_tree_with_registry(broken, &mut tree, &theme, &methods, &registry).is_err());
+		assert_eq!((tree.roots.len(), tree.nodes.len()), (roots, nodes));
 
 		tree.layout_node(scene.root_id, BoxConstraints::loose(Vec2::new(400.0, 400.0)));
 		// Only first (20) + spacing (10) + last (30) = 60, hidden contributes 0 height and no extra spacing

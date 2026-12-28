@@ -9,6 +9,7 @@
 
 use std::any;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	Animated, BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, Interpolate, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
 	PropertyValue, Spring, Widget,
@@ -43,6 +44,10 @@ impl Default for Switch {
 }
 
 impl Widget for Switch {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Switch, &self.label).on(self.checked))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let switch_w = 51.0f32;
 		let switch_h = 26.0f32;

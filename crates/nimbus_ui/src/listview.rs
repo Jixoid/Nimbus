@@ -9,8 +9,9 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	BoxConstraints, ButtonState, Cursor, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
 	PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Rect, Vec2};
@@ -294,6 +295,10 @@ impl ListView {
 }
 
 impl Widget for ListView {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::List, "").item(self.items.iter().map(|item| item.title.as_str()), self.selected))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let w = if constraints.max_width.is_finite() {
 			constraints.max_width
@@ -365,6 +370,10 @@ impl Widget for ListView {
 		} else {
 			Cursor::Default
 		}
+	}
+
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		!direction.is_horizontal()
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {

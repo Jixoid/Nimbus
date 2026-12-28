@@ -9,6 +9,7 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, TextSelection, Widget,
@@ -387,6 +388,10 @@ impl SpinBox {
 }
 
 impl Widget for SpinBox {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::SpinBox, &self.title).number(self.value as f64, self.min as f64, self.max as f64, Some(self.step as f64)))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		constraints.constrain(Vec2::new(160.0, 40.0))
 	}
@@ -1044,6 +1049,10 @@ impl FloatSpinBox {
 }
 
 impl Widget for FloatSpinBox {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::SpinBox, &self.title).number(self.value, self.min, self.max, Some(self.step)))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		constraints.constrain(Vec2::new(160.0, 40.0))
 	}

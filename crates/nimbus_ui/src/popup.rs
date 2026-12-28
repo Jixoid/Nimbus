@@ -10,8 +10,9 @@
 use std::{any, cell::Cell};
 use std::time::Duration;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
-	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
+	Animated, BoxConstraints, Direction, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx,
 	PropertyValue, Shortcut, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
@@ -486,6 +487,12 @@ fn draw_chevron_left(canvas: &mut Canvas2D, tip_x: f32, cy: f32, size: f32, thic
 }
 
 impl Widget for Popup {
+	fn semantics(&self) -> Option<Semantics> {
+		let name = self.title.as_deref().unwrap_or_default();
+		let items = self.current_items().iter().map(|item| item.text.as_str());
+		Some(Semantics::new(Role::Menu, name).item(items, self.hovered_index))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let font = Font::of(self.font, self.font_size);
 		let mut max_item_w = self.min_width;
@@ -636,6 +643,10 @@ impl Widget for Popup {
 			ctx.request_layout();
 			ctx.request_redraw();
 		}
+	}
+
+	fn owns_arrow(&self, _direction: Direction) -> bool {
+		true
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {

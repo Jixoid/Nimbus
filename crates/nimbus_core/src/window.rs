@@ -8,6 +8,7 @@
 
 
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 use nimbus_theme::Theme;
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
@@ -21,10 +22,12 @@ use nimbus_platform::{Display, DisplayOptions, WindowIcon, WindowStyle};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Uploader};
 
+use crate::preedit::{self, Preedit};
 use crate::pen::{Pen, PenGesture, PenButtons, PenSample, PenTool};
 use crate::anim::{Animated, Easing, Interpolate};
 use crate::event::{ButtonState, Cursor, InputEvent, InputKind, MouseButton};
 use crate::id::WindowHandle;
+use crate::nav::GamepadInput;
 use crate::task::{IntoTask, Task, TaskQueue};
 use crate::shortcut::Modifiers;
 use crate::text_touch::TextTools;
@@ -158,6 +161,8 @@ impl WindowBuilder {
 			focus_anim: Animated::new(1.0),
 			last_ime_type: None,
 			last_ime_snapshot: None,
+			preedit: Preedit::default(),
+			ime_caret: None,
 			should_close: false,
 			scale_override: None,
 			touch: TouchGestureState::default(),
@@ -170,6 +175,8 @@ impl WindowBuilder {
 			on_close_request: None,
 			back_gesture: BackGestureTracker::default(),
 			cursor_captured: false,
+			#[cfg(all(feature = "accessibility", any(target_os = "linux", target_os = "windows")))]
+			accessibility: None,
 		}
 	}
 }
@@ -207,6 +214,9 @@ pub struct Window {
 	pub(crate) focus_anim: Animated<f32>,
 	pub(crate) last_ime_type: Option<nimbus_platform::ime::ImeInputType>,
 	pub(crate) last_ime_snapshot: Option<(String, usize, usize)>,
+	pub(crate) preedit: Preedit,
+	/// The caret that the input method was told of.
+	ime_caret: Option<Rect<f32>>,
 	pub(crate) should_close: bool,
 	pub(crate) scale_override: Option<f32>,
 	pub(crate) touch: TouchGestureState,
@@ -219,6 +229,8 @@ pub struct Window {
 	pub(crate) on_close_request: Option<CloseRequestCallback>,
 	pub(crate) back_gesture: BackGestureTracker,
 	pub(crate) cursor_captured: bool,
+	#[cfg(all(feature = "accessibility", any(target_os = "linux", target_os = "windows")))]
+	pub(crate) accessibility: Option<crate::accessibility::Accessibility>,
 }
 
 /// Decides whether a window that the user wants to close does so.
@@ -572,6 +584,15 @@ impl Window {
 		self.tree.wants_back() || (self.back_enabled && self.on_back.is_some())
 	}
 
+	/// Whether something changed. The `gamepad` feature calls it for the window that has the focus of the system.
+	pub fn dispatch_gamepad(&mut self, input: GamepadInput) -> bool {
+		self.text_tools.hide();
+		let is_used = self.tree.dispatch_gamepad(input)
+			|| (input == GamepadInput::Back && self.wants_back() && self.dispatch_back(nimbus_platform::back::BackEvent::Committed));
+		self.sync_cursor();
+		is_used
+	}
+
 	fn dispatch_back_to_targets(&mut self, event: nimbus_platform::back::BackEvent) -> bool {
 		if self.tree.dispatch_back(event) {
 			return true;
@@ -661,6 +682,12 @@ impl Window {
 		self.cursor_captured = captured;
 	}
 
+	/// Closes the window as the user does: [`set_on_close_request`](Self::set_on_close_request) may keep it open.
+	pub fn request_close(&mut self) {
+		self.should_close |= self.on_close_request.as_mut().is_none_or(|ask| ask(&mut self.tree));
+	}
+
+	/// Closes the window without asking.
 	pub fn close(&mut self) {
 		self.should_close = true;
 	}
@@ -773,6 +800,45 @@ impl Window {
 		Insets::new(csd_margin, csd_margin, csd_margin, csd_margin).shrink(Rect::new(0.0, 0.0, logical.x, logical.y))
 	}
 
+	fn allocate_commands(cmd_manager: &dyn CommandManager) -> Result<Vec<Box<dyn Command>>, String> {
+		(0..FRAMES_IN_FLIGHT)
+			.map(|_| cmd_manager.allocate_graphics_command())
+			.collect::<Result<_, _>>()
+			.map_err(|e| format!("Failed to allocate command buffer: {e}"))
+	}
+
+	/// Lets go of everything from a lost device, and keeps the window itself.
+	#[cfg(not(target_arch = "wasm32"))]
+	pub(crate) fn release_graphics(&mut self) {
+		self.canvas = None;
+		self.cmd_buffers.clear();
+		if let Some(display) = &mut self.display {
+			display.release();
+		}
+	}
+
+	/// Draws with another device after [`release_graphics`](Self::release_graphics).
+	#[cfg(not(target_arch = "wasm32"))]
+	pub(crate) fn restore_graphics(
+		&mut self,
+		device: &dyn Device,
+		allocator: &dyn Allocator,
+		pipeline_manager: &dyn PipelineManager,
+		cmd_manager: &dyn CommandManager,
+	) -> Result<(), String> {
+		let Some(display) = &mut self.display else { return Ok(()) };
+		display.restore(device)?;
+		let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
+		let mut canvas = Canvas2D::new(device, allocator, pipeline_manager, display.color_format());
+		canvas.set_scale_factor(scale);
+		self.canvas = Some(canvas);
+		self.cmd_buffers = Self::allocate_commands(cmd_manager)?;
+		self.frame_index = 0;
+		self.relayout();
+		self.request_redraw();
+		Ok(())
+	}
+
 	pub(crate) fn init_graphics(
 		&mut self,
 		event_loop: &ActiveEventLoop,
@@ -780,6 +846,7 @@ impl Window {
 		allocator: &dyn Allocator,
 		pipeline_manager: &dyn PipelineManager,
 		cmd_manager: &dyn CommandManager,
+		_waker: Option<Arc<dyn Fn() + Send + Sync>>,
 	) -> Result<WindowId, String> {
 		let display = Display::new_with_options(
 			event_loop,
@@ -792,6 +859,8 @@ impl Window {
 				style: self.style,
 				resizable: self.resizable,
 				maximized: self.maximized,
+				// A screen reader has to hear of the window before it is shown.
+				visible: !cfg!(all(feature = "accessibility", any(target_os = "linux", target_os = "windows"))),
 				icon: self.icon.as_ref(),
 				app_id: self.app_id.as_deref(),
 			},
@@ -800,19 +869,17 @@ impl Window {
 			display.set_window_geometry_inset(self.shadow_margin.round() as u32);
 		}
 
+		#[cfg(all(feature = "accessibility", any(target_os = "linux", target_os = "windows")))]
+		if let Some(waker) = _waker {
+			self.accessibility = Some(crate::accessibility::Accessibility::new(event_loop, display.window(), waker));
+			display.window().set_visible(true);
+		}
+
 		let winit_id = display.window().id();
 		let scale = self.scale_override.unwrap_or(display.scale_factor() as f32).max(0.5);
 		let mut canvas = Canvas2D::new(device, allocator, pipeline_manager, display.color_format());
 		canvas.set_scale_factor(scale);
-
-		let mut cmd_buffers = Vec::with_capacity(FRAMES_IN_FLIGHT as usize);
-		for _ in 0..FRAMES_IN_FLIGHT {
-			cmd_buffers.push(
-				cmd_manager
-					.allocate_graphics_command()
-					.map_err(|e| format!("Failed to allocate command buffer: {e}"))?,
-			);
-		}
+		let cmd_buffers = Self::allocate_commands(cmd_manager)?;
 
 		self.winit_id = Some(winit_id);
 		self.display = Some(display);
@@ -898,6 +965,9 @@ impl Window {
 		} else {
 			self.last_ime_snapshot = None;
 		}
+		if next_type.is_none() && self.preedit.set("", None) {
+			self.tree.needs_redraw = true;
+		}
 		if next_type != self.last_ime_type || (next_type.is_some() && force_show) {
 			self.last_ime_type = next_type;
 			if let Some(display) = &self.display {
@@ -914,10 +984,7 @@ impl Window {
 		}
 
 		match event {
-			WindowEvent::CloseRequested => {
-				let is_allowed = self.on_close_request.as_mut().is_none_or(|ask| ask(&mut self.tree));
-				self.should_close |= is_allowed;
-			}
+			WindowEvent::CloseRequested => self.request_close(),
 
 			WindowEvent::ModifiersChanged(modifiers) => {
 				let state = modifiers.state();
@@ -1057,7 +1124,16 @@ impl Window {
 				self.sync_cursor();
 			}
 
+			WindowEvent::Ime(winit::event::Ime::Preedit(text, marked)) => {
+				redraw_needed |= self.preedit.set(text, *marked);
+			}
+
+			WindowEvent::Ime(winit::event::Ime::Disabled) => {
+				redraw_needed |= self.preedit.set("", None);
+			}
+
 			WindowEvent::Ime(winit::event::Ime::Commit(text)) => {
+				self.preedit.set("", None);
 				let input_event = InputEvent::Key {
 					key_name: "Ime".to_string(),
 					text: Some(text.clone()),
@@ -1125,7 +1201,7 @@ impl Window {
 			self.sync_ime(retrigger_ime);
 		}
 
-		if redraw_needed || self.tree.needs_redraw || self.tree.needs_layout {
+		if redraw_needed || self.tree.needs_redraw || self.tree.wants_layout() {
 			self.request_redraw();
 		}
 
@@ -1498,6 +1574,9 @@ impl Window {
 			Ok(idx) => idx,
 			Err(_) => {
 				device.wait_idle();
+				if device.is_lost() {
+					return;
+				}
 				let inner_sz = display.window().inner_size();
 				if inner_sz.width > 0 && inner_sz.height > 0 {
 					// Not asking for another frame: the next event of the window tries again.
@@ -1533,10 +1612,9 @@ impl Window {
 		}
 
 		// Layout pass if tree layout was invalidated
-		if self.tree.needs_layout {
+		if self.tree.wants_layout() {
 			let insets = self.insets.total().scaled(1.0 / scale);
-			self.tree.layout_in_window(window_rect, insets, self.edge_to_edge);
-			self.tree.needs_layout = false;
+			self.tree.update_layout(window_rect, insets, self.edge_to_edge);
 		}
 
 		let page_color = self.tree.page_color(theme).unwrap_or(theme.monet.surface.container_lowest);
@@ -1578,9 +1656,22 @@ impl Window {
 			self.tree.draw(canvas, theme)
 		};
 		self.text_tools.draw(&self.tree, canvas, theme);
+		self.preedit.draw(&self.tree, canvas, theme);
+		let caret = preedit::caret(&self.tree).map(|(caret, _)| caret);
+		if caret != self.ime_caret {
+			self.ime_caret = caret;
+			if let Some(caret) = caret.filter(|_| cfg!(not(target_os = "android"))) {
+				display.set_ime_cursor_area(caret.x(), caret.y(), caret.width(), caret.height(), scale);
+			}
+		}
 		let anim_active = anim_active || focus_animating;
 		if anim_layout_needed {
-			self.tree.needs_layout = true;
+			self.tree.take_drawn_wishes();
+		}
+
+		#[cfg(all(feature = "accessibility", any(target_os = "linux", target_os = "windows")))]
+		if let Some(accessibility) = &mut self.accessibility {
+			accessibility.update(&self.tree, &self.title, scale);
 		}
 
 		// Record graphics pass
@@ -1600,6 +1691,9 @@ impl Window {
 
 		if display.try_present(cmd.as_ref(), image_index).is_err() {
 			device.wait_idle();
+			if device.is_lost() {
+				return;
+			}
 			let inner_sz = display.window().inner_size();
 			if inner_sz.width > 0 && inner_sz.height > 0 {
 				// Not asking for another frame: the next event of the window tries again.
@@ -1617,8 +1711,10 @@ impl Window {
 
 		self.frame_index = (self.frame_index + 1) % self.cmd_buffers.len();
 
+		self.tree.needs_redraw |= canvas.wants_frame();
+
 		// If any animation is actively running or layout/redraw was requested, queue next frame
-		if anim_active || self.tree.needs_redraw || self.tree.needs_layout {
+		if anim_active || self.tree.needs_redraw || self.tree.wants_layout() {
 			self.tree.needs_redraw = false;
 			self.request_redraw();
 		}

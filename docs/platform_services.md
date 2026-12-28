@@ -44,6 +44,8 @@ Asks for the permission itself. The manifest has to list `ACCESS_FINE_LOCATION` 
 
 - **Android:** `NotificationChannel` + `NotificationManager.notify` via `NimbusActivity`.
 - **Linux:** `org.freedesktop.Notifications` over D-Bus (`zbus`).
+- **Browsers:** the Notifications API.
+- **Windows:** not supported yet; `show` returns an error.
 
 ```rust
 use nimbus::platform::Notification;

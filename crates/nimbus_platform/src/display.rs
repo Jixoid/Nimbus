@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes};
 
@@ -63,6 +63,8 @@ pub struct DisplayOptions<'a> {
 	pub style: WindowStyle,
 	pub resizable: bool,
 	pub maximized: bool,
+	/// Whether the window is shown at once.
+	pub visible: bool,
 	pub icon: Option<&'a WindowIcon>,
 	pub app_id: Option<&'a str>,
 }
@@ -125,6 +127,7 @@ impl Display {
 				style: WindowStyle::Native,
 				resizable: true,
 				maximized: false,
+				visible: true,
 				icon: None,
 				app_id: None,
 			},
@@ -136,6 +139,7 @@ impl Display {
 			.with_title(options.title)
 			.with_resizable(options.resizable)
 			.with_maximized(options.maximized)
+			.with_visible(options.visible)
 			.with_transparent(cfg!(target_os = "linux"));
 
 		#[cfg(not(target_arch = "wasm32"))]
@@ -249,6 +253,21 @@ impl Display {
 		if let Some(output) = &self.output {
 			(self.width, self.height) = output.swapchain.extent();
 		}
+		Ok(())
+	}
+
+	/// Gives back what the window holds of a lost device, until [`restore`](Self::restore).
+	pub fn release(&mut self) {
+		self.output = None;
+	}
+
+	/// Draws with another device. The color format may be another one, too.
+	pub fn restore(&mut self, device: &dyn Device) -> Result<(), String> {
+		let size = self.window.inner_size();
+		let output = Output::new(device, &self.window, size.width.max(1), size.height.max(1), self.vsync)?;
+		self.color_format = output.swapchain.color_format();
+		(self.width, self.height) = output.swapchain.extent();
+		self.output = Some(output);
 		Ok(())
 	}
 
@@ -376,6 +395,14 @@ impl Display {
 			Some(t) => crate::ime::show_soft_keyboard(t),
 			None => crate::ime::hide_soft_keyboard(),
 		}
+	}
+
+	/// Where the caret is, for the list of an input method, in points.
+	pub fn set_ime_cursor_area(&self, x: f32, y: f32, width: f32, height: f32, scale: f32) {
+		let [x, y, width, height] = [x, y, width, height].map(|v| f64::from(v * scale));
+		self
+			.window
+			.set_ime_cursor_area(PhysicalPosition::new(x, y), PhysicalSize::new(width, height));
 	}
 
 	pub fn update_ime_state(&self, text: &str, sel_start: usize, sel_end: usize) {

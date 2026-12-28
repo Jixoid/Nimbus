@@ -44,7 +44,12 @@ pub struct UiTree {
 	pub drag_session: Option<DragSession>,
 	/// Which widget took the start of the back gesture that is going on.
 	back_owner: Option<ObjectID>,
+	/// Set this after a change, and everything is laid out again.
 	pub needs_layout: bool,
+	/// Whether widgets asked for a layout. Those that did not change keep theirs.
+	wants_layout: bool,
+	/// The widgets that asked for a layout as they were drawn.
+	drawn_wishes: RefCell<Vec<ObjectID>>,
 	pub needs_redraw: bool,
 	pub task_queue: TaskQueue,
 	pub shortcuts: ShortcutRegistry,
@@ -100,6 +105,8 @@ impl UiTree {
 			drag_session: None,
 			back_owner: None,
 			needs_layout: true,
+			wants_layout: false,
+			drawn_wishes: RefCell::default(),
 			needs_redraw: true,
 			task_queue: TaskQueue::new(),
 			shortcuts: ShortcutRegistry::new(),
@@ -240,10 +247,19 @@ impl UiTree {
 		overlay_id
 	}
 
+	/// Lays `overlay` over `target`, wherever it was before. The one that `target` had is removed.
 	pub fn set_overlay(&mut self, target: ObjectID, overlay: Option<ObjectID>) {
 		if let Some(ov_id) = overlay {
 			if ov_id == target || !self.nodes.contains_key(ov_id) || !self.nodes.contains_key(target) {
 				return;
+			}
+
+			if let Some(old) = self.overlay(target).filter(|&old| old != ov_id) {
+				self.remove(old);
+				// It may have been a part of the old one.
+				if !self.nodes.contains_key(ov_id) {
+					return;
+				}
 			}
 
 			// Detach overlay from roots or any previous parent
@@ -263,14 +279,15 @@ impl UiTree {
 			if let Some(target_node) = self.nodes.get_mut(target) {
 				target_node.overlay = Some(ov_id);
 			}
-		} else if let Some(target_node) = self.nodes.get_mut(target) {
-			target_node.overlay = None;
+		} else if let Some(old) = self.overlay(target) {
+			self.remove(old);
 		}
 
 		self.needs_layout = true;
 		self.needs_redraw = true;
 	}
 
+	/// Removes the overlay of `target`.
 	pub fn clear_overlay(&mut self, target: ObjectID) {
 		self.set_overlay(target, None);
 	}
@@ -327,6 +344,7 @@ impl UiTree {
 	}
 
 	pub fn node_mut(&mut self, id: ObjectID) -> Option<&mut NodeData> {
+		self.forget_layout(id);
 		self.nodes.get_mut(id)
 	}
 
@@ -355,6 +373,7 @@ impl UiTree {
 	}
 
 	pub fn set_bounds(&mut self, id: ObjectID, bounds: Rect<f32>) {
+		self.forget_layout(id);
 		if let Some(node) = self.nodes.get_mut(id) {
 			node.bounds = bounds;
 		}
@@ -377,6 +396,7 @@ impl UiTree {
 		};
 
 		if changed {
+			self.forget_layout(id);
 			if !visible {
 				self.clear_interaction_in_subtree(id);
 			}
@@ -489,6 +509,7 @@ impl UiTree {
 	}
 
 	pub fn get_widget_mut<W: Widget>(&mut self, id: ObjectID) -> Option<&mut W> {
+		self.forget_layout(id);
 		self
 			.widgets
 			.get_mut(id)
@@ -510,13 +531,59 @@ impl UiTree {
 	/// Lays out inside of what `insets` leave of `window`. With `edge_to_edge` the content gets all of
 	/// `window`, and [`Self::safe_insets`] tells it what to keep clear.
 	pub fn layout_in_window(&mut self, window: Rect<f32>, insets: Insets, edge_to_edge: bool) {
+		for node in self.nodes.values_mut() {
+			node.laid_out = None;
+		}
+		self.lay_out(window, insets, edge_to_edge);
+	}
+
+	/// Whether something asked for a layout since the last one.
+	pub fn wants_layout(&self) -> bool {
+		self.needs_layout || self.wants_layout
+	}
+
+	/// Lays out what changed since the last time, and everything if the window or [`Self::needs_layout`] did.
+	pub fn update_layout(&mut self, window: Rect<f32>, insets: Insets, edge_to_edge: bool) {
+		let before = (self.window_rect, self.content_rect, self.safe_insets);
+		self.place_content(window, insets, edge_to_edge);
+		if self.needs_layout || before != (self.window_rect, self.content_rect, self.safe_insets) {
+			self.layout_in_window(window, insets, edge_to_edge);
+		} else {
+			self.lay_out(window, insets, edge_to_edge);
+		}
+		self.needs_layout = false;
+	}
+
+	/// The widget has to be laid out again, and those that it is in.
+	fn forget_layout(&mut self, id: ObjectID) {
+		let mut next = Some(id);
+		while let Some(node) = next.and_then(|id| self.nodes.get_mut(id)) {
+			node.laid_out = None;
+			next = node.parent;
+		}
+	}
+
+	/// The widgets that asked for a layout as they were drawn get it with the next frame.
+	pub(crate) fn take_drawn_wishes(&mut self) {
+		for id in std::mem::take(self.drawn_wishes.get_mut()) {
+			self.forget_layout(id);
+			self.wants_layout = true;
+		}
+	}
+
+	fn lay_out(&mut self, window: Rect<f32>, insets: Insets, edge_to_edge: bool) {
+		self.place_content(window, insets, edge_to_edge);
+		self.wants_layout = false;
+		self.layout_roots(self.content_rect);
+	}
+
+	fn place_content(&mut self, window: Rect<f32>, insets: Insets, edge_to_edge: bool) {
 		self.window_rect = window;
 		(self.content_rect, self.safe_insets) = if edge_to_edge {
 			(window, insets)
 		} else {
 			(insets.shrink(window), Insets::ZERO)
 		};
-		self.layout_roots(self.content_rect);
 	}
 
 	/// Where the widgets are laid out.
@@ -577,18 +644,21 @@ impl UiTree {
 
 	pub fn layout_node(&mut self, id: ObjectID, constraints: BoxConstraints) -> Vec2<f32> {
 		if !self.is_visible(id) {
-			if let Some(node) = self.nodes.get_mut(id) {
-				node.bounds = Rect::new(node.bounds.x(), node.bounds.y(), 0.0, 0.0);
-			}
+			self.collapse(id);
 			return Vec2::ZERO;
 		}
+		if let Some((before, size)) = self.nodes[id].laid_out
+			&& before == constraints
+		{
+			return size;
+		}
+		// What changes from here on, such as a child that this widget changes, counts for the next time.
+		self.nodes[id].laid_out = Some((constraints, Vec2::ZERO));
 
 		let all_children = self.children(id).to_vec();
 		for child_id in all_children {
-			if !self.is_visible(child_id)
-				&& let Some(child_node) = self.nodes.get_mut(child_id)
-			{
-				child_node.bounds = Rect::new(child_node.bounds.x(), child_node.bounds.y(), 0.0, 0.0);
+			if !self.is_visible(child_id) {
+				self.collapse(child_id);
 			}
 		}
 
@@ -604,6 +674,9 @@ impl UiTree {
 
 		if let Some(node) = self.nodes.get_mut(id) {
 			node.bounds = Rect::new(node.bounds.x(), node.bounds.y(), final_size.x, final_size.y);
+			if let Some((_, size)) = &mut node.laid_out {
+				*size = final_size;
+			}
 		}
 
 		self.widgets.insert(id, Some(widget));
@@ -620,12 +693,19 @@ impl UiTree {
 					self.layout_node(ov_id, ov_constraints);
 					self.set_child_position(id, ov_id, Vec2::ZERO);
 				}
-			} else if let Some(ov_node) = self.nodes.get_mut(ov_id) {
-				ov_node.bounds = Rect::new(ov_node.bounds.x(), ov_node.bounds.y(), 0.0, 0.0);
+			} else {
+				self.collapse(ov_id);
 			}
 		}
 
 		final_size
+	}
+
+	fn collapse(&mut self, id: ObjectID) {
+		if let Some(node) = self.nodes.get_mut(id) {
+			node.bounds = Rect::new(node.bounds.x(), node.bounds.y(), 0.0, 0.0);
+			node.laid_out = None;
+		}
 	}
 
 	pub fn set_child_position(&mut self, parent_id: ObjectID, child_id: ObjectID, local_pos: Vec2<f32>) {
@@ -696,6 +776,7 @@ impl UiTree {
 
 	pub fn draw(&self, canvas: &mut Canvas2D, theme: &Theme) -> (bool, bool) {
 		self.wake_at.set(None);
+		self.drawn_wishes.borrow_mut().clear();
 		let redraw_requested = std::cell::Cell::new(false);
 		let layout_requested = std::cell::Cell::new(false);
 		for &root_id in &self.roots {
@@ -720,6 +801,7 @@ impl UiTree {
 			_ => return,
 		};
 
+		let wish = std::cell::Cell::new(false);
 		let draw_children = if let Some(Some(widget)) = self.widgets.get(id) {
 			let ctx = DrawCtx {
 				node_id: id,
@@ -728,8 +810,9 @@ impl UiTree {
 				hovered: node.hovered,
 				pressed: node.pressed,
 				focused: node.focused,
+				focus_visible: self.focus_visible,
 				redraw_requested,
-				layout_requested,
+				layout_requested: &wish,
 				wake_at: &self.wake_at,
 			};
 			widget.draw(&ctx, canvas);
@@ -781,12 +864,13 @@ impl UiTree {
 				hovered: node.hovered,
 				pressed: node.pressed,
 				focused: node.focused,
+				focus_visible: self.focus_visible,
 				redraw_requested,
-				layout_requested,
+				layout_requested: &wish,
 				wake_at: &self.wake_at,
 			};
 			widget.draw_foreground(&ctx, canvas);
-			if node.focused && self.focus_visible && !widget.accepts_text_input() {
+			if node.focused && self.focus_visible && !widget.draws_focus() {
 				let b = node.bounds;
 				let ring = Rect::new(
 					b.x() - FOCUS_RING_GAP,
@@ -799,6 +883,11 @@ impl UiTree {
 					.radius(theme.radius.large.min(ring.height() * 0.5));
 				canvas.draw(ring);
 			}
+		}
+
+		if wish.get() {
+			layout_requested.set(true);
+			self.drawn_wishes.borrow_mut().push(id);
 		}
 
 		if let Some(overlay_id) = node.overlay {
@@ -834,10 +923,7 @@ impl UiTree {
 
 	/// Moves the focus to the next or the previous widget that Tab stops at.
 	pub fn focus_next(&mut self, forward: bool) -> bool {
-		let mut order = Vec::new();
-		for &root in &self.roots {
-			self.collect_reachable(root, &mut order);
-		}
+		let order = self.reachable();
 		let start = self.focused_node.and_then(|id| order.iter().position(|&n| n == id));
 		let len = order.len();
 		let next = (0..len)
@@ -848,7 +934,7 @@ impl UiTree {
 				(false, None) => len - 1 - i,
 			})
 			.map(|i| order[i])
-			.find(|&id| self.widgets.get(id).and_then(|w| w.as_ref()).is_some_and(|w| w.focusable()));
+			.find(|&id| self.is_focusable(id));
 		let Some(next) = next else {
 			return false;
 		};
@@ -894,25 +980,52 @@ impl UiTree {
 		}
 	}
 
+	pub(crate) fn is_focusable(&self, id: ObjectID) -> bool {
+		self.widgets.get(id).and_then(|w| w.as_ref()).is_some_and(|w| w.focusable())
+	}
+
+	/// The nodes a user can get to, in the order of Tab.
+	pub(crate) fn reachable(&self) -> Vec<ObjectID> {
+		let mut order = Vec::new();
+		for &root in &self.roots {
+			self.collect_reachable(root, true, &mut order);
+		}
+		order
+	}
+
+	/// Like [`reachable`](Self::reachable), with those that are not enabled.
+	#[cfg(all(feature = "accessibility", any(target_os = "linux", target_os = "windows")))]
+	pub(crate) fn shown(&self) -> Vec<ObjectID> {
+		let mut order = Vec::new();
+		for &root in &self.roots {
+			self.collect_reachable(root, false, &mut order);
+		}
+		order
+	}
+
 	/// The nodes a user can get to, parents first. An overlay hides what it covers.
-	fn collect_reachable(&self, id: ObjectID, out: &mut Vec<ObjectID>) {
+	fn collect_reachable(&self, id: ObjectID, only_enabled: bool, out: &mut Vec<ObjectID>) {
 		let Some(node) = self.nodes.get(id) else { return };
-		if !node.visible || !node.enabled {
+		if !node.visible || (only_enabled && !node.enabled) {
 			return;
 		}
 		if let Some(overlay) = node.overlay
 			&& self.nodes.get(overlay).is_some_and(|ov| ov.visible && ov.enabled)
 		{
-			self.collect_reachable(overlay, out);
+			self.collect_reachable(overlay, only_enabled, out);
 			return;
 		}
 		out.push(id);
+		// Such as those of a closed `Collapsible`.
+		if self.widgets.get(id).and_then(|w| w.as_ref()).is_some_and(|w| !w.should_draw_children()) {
+			return;
+		}
 		for &child in &node.children {
-			self.collect_reachable(child, out);
+			self.collect_reachable(child, only_enabled, out);
 		}
 	}
 
-	fn focus_path(&self) -> Vec<ObjectID> {
+	pub(crate) fn focus_path(&self) -> Vec<ObjectID> {
 		std::iter::successors(self.focused_node, |&id| self.parent(id)).collect()
 	}
 
@@ -921,10 +1034,7 @@ impl UiTree {
 			self.task_queue.push_raw(task);
 			return true;
 		}
-		let mut order = Vec::new();
-		for &root in &self.roots {
-			self.collect_reachable(root, &mut order);
-		}
+		let order = self.reachable();
 		order.into_iter().any(|id| {
 			let response = self.with_widget(id, redraw_requested, layout_requested, |widget, ctx| {
 				widget.handle_shortcut(ctx, pressed)
@@ -951,7 +1061,7 @@ impl UiTree {
 			.is_some_and(|id| self.send_event(id, &event, &mut redraw, &mut layout) == EventResponse::Handled);
 		self.modifiers = held;
 		self.needs_redraw |= redraw;
-		self.needs_layout |= layout;
+		self.wants_layout |= layout;
 		handled
 	}
 
@@ -1078,7 +1188,7 @@ impl UiTree {
 					redraw_requested = true;
 				}
 				if layout_requested {
-					self.needs_layout = true;
+					self.wants_layout = true;
 				}
 				if redraw_requested {
 					self.needs_redraw = true;
@@ -1133,7 +1243,7 @@ impl UiTree {
 		}
 
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1237,7 +1347,7 @@ impl UiTree {
 						redraw_requested = true;
 					}
 					if layout_requested {
-						self.needs_layout = true;
+						self.wants_layout = true;
 					}
 					if redraw_requested {
 						self.needs_redraw = true;
@@ -1287,7 +1397,7 @@ impl UiTree {
 		}
 
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1298,6 +1408,11 @@ impl UiTree {
 
 
 	pub fn dispatch_key(&mut self, event: &InputEvent) -> bool {
+		self.send_key(event).1
+	}
+
+	/// Whether something took the key, and whether anything has to be drawn or laid out.
+	pub(crate) fn send_key(&mut self, event: &InputEvent) -> (EventResponse, bool) {
 		let mut redraw_requested = false;
 		let mut layout_requested = false;
 
@@ -1309,12 +1424,12 @@ impl UiTree {
 				redraw_requested = true;
 			}
 			if layout_requested {
-				self.needs_layout = true;
+				self.wants_layout = true;
 			}
 			if redraw_requested {
 				self.needs_redraw = true;
 			}
-			return true;
+			return (EventResponse::Handled, true);
 		}
 
 		let pressed = match event {
@@ -1349,13 +1464,14 @@ impl UiTree {
 		}
 
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
 		}
 
-		redraw_requested || layout_requested
+		let response = if handled { EventResponse::Handled } else { EventResponse::Ignored };
+		(response, redraw_requested || layout_requested)
 	}
 
 
@@ -1387,7 +1503,7 @@ impl UiTree {
 		}
 
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1425,7 +1541,7 @@ impl UiTree {
 		}
 
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1442,7 +1558,7 @@ impl UiTree {
 		self.touch_focus = None;
 		self.move_focus(Some(id), &mut redraw, &mut layout);
 		self.cancel_pressed();
-		self.needs_layout |= layout;
+		self.wants_layout |= layout;
 		self.needs_redraw = true;
 		Some(id)
 	}
@@ -1455,7 +1571,7 @@ impl UiTree {
 			self.touch_focus = None;
 			self.move_focus(Some(id), &mut redraw, &mut layout);
 		}
-		self.needs_layout |= layout;
+		self.wants_layout |= layout;
 		self.needs_redraw |= redraw | handled;
 		handled
 	}
@@ -1517,7 +1633,7 @@ impl UiTree {
 				let _ = self.process_tasks();
 			}
 			if layout {
-				self.needs_layout = true;
+				self.wants_layout = true;
 			}
 			self.needs_redraw = true;
 		}
@@ -1556,7 +1672,7 @@ impl UiTree {
 			redraw_requested = true;
 		}
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1578,7 +1694,7 @@ impl UiTree {
 			redraw_requested = true;
 		}
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1594,7 +1710,7 @@ impl UiTree {
 			redraw_requested = true;
 		}
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1615,7 +1731,7 @@ impl UiTree {
 			redraw_requested = true;
 		}
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1789,7 +1905,7 @@ impl UiTree {
 			redraw_requested = true;
 		}
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1842,7 +1958,7 @@ impl UiTree {
 			redraw_requested = true;
 		}
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1937,7 +2053,7 @@ impl UiTree {
 			redraw_requested = true;
 		}
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1952,7 +2068,7 @@ impl UiTree {
 			self.cancel_drag(&mut redraw_requested, &mut layout_requested);
 		}
 		if layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if redraw_requested {
 			self.needs_redraw = true;
@@ -1988,6 +2104,8 @@ impl UiTree {
 		f: impl FnOnce(&mut Box<dyn Widget>, &mut EventCtx) -> R,
 	) -> Option<R> {
 		let mut widget = self.widgets.get_mut(id).and_then(|w| w.take())?;
+		// Whatever changes in it counts, once a layout is asked for.
+		self.forget_layout(id);
 
 		let mut ctx = EventCtx {
 			node_id: id,
@@ -2001,6 +2119,7 @@ impl UiTree {
 			modifiers: self.modifiers,
 			click_count: self.last_press.as_ref().map_or(1, |p| p.count),
 			focus_visible: self.focus_visible,
+			is_focused: self.focused_node == Some(id),
 			pressure: self.pressure,
 			is_touch: self.is_touch,
 			pen: self.pen,
@@ -2033,7 +2152,7 @@ impl UiTree {
 		}
 
 		if *layout_requested {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 		if *redraw_requested {
 			self.needs_redraw = true;
@@ -2078,6 +2197,7 @@ impl UiTree {
 						modifiers: self.modifiers,
 						click_count: 1,
 						focus_visible: self.focus_visible,
+						is_focused: self.focused_node == Some(target_id),
 						pressure: self.pressure,
 						is_touch: self.is_touch,
 						pen: self.pen,
@@ -2086,6 +2206,7 @@ impl UiTree {
 						clipboard: self.clipboard.clone(),
 					};
 
+					self.forget_layout(target_id);
 					let _ = target_widget.handle_message(&mut target_ctx, &msg.name, &msg.payload);
 					self.widgets.insert(target_id, Some(target_widget));
 
@@ -2100,7 +2221,7 @@ impl UiTree {
 			self.needs_redraw = true;
 		}
 		if layout {
-			self.needs_layout = true;
+			self.wants_layout = true;
 		}
 	}
 }

@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyError,
 	PropertyValue, Widget,
@@ -68,6 +69,10 @@ impl Fab {
 }
 
 impl Widget for Fab {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Button, self.label.as_deref().unwrap_or_default()))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let h = self.size.max(40.0);
 		let w = if let Some(label) = &self.label

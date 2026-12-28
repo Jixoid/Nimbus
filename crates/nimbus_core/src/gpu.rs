@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use nimbus_rhi::{Allocator, CommandManager, Device, PipelineManager, Uploader};
 
+use crate::app::PreRenderRhi;
+
 
 /// What the windows of an application draw with. The device goes last: the others use it.
 pub(crate) struct Gpu {
@@ -22,6 +24,16 @@ pub(crate) struct Gpu {
 }
 
 impl Gpu {
+	pub fn pre_render(&self) -> PreRenderRhi<'_> {
+		PreRenderRhi {
+			device: self.device.as_ref(),
+			allocator: self.allocator.as_ref(),
+			pipeline_manager: self.pipeline_manager.as_ref(),
+			cmd_manager: self.cmd_manager.as_ref(),
+			uploader: self.uploader.as_ref(),
+		}
+	}
+
 	/// Draws with Vulkan: the one behind this function, or else the one of the system.
 	#[cfg(not(target_arch = "wasm32"))]
 	pub fn open(vulkan: Option<ash::vk::PFN_vkGetInstanceProcAddr>) -> Result<Self, String> {

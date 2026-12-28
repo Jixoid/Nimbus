@@ -9,9 +9,10 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::event::{ButtonState, MouseButton};
 use nimbus_core::{
-	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue,
+	BoxConstraints, Cursor, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue,
 	Widget,
 };
 use nimbus_math::{Rect, Vec2};
@@ -29,6 +30,8 @@ pub struct Interval {
 	pub on_changed: Option<MethodCallback>,
 	drag_start_pos1: f32,
 	drag_start_pos2: f32,
+	/// The handle that the keys move.
+	key_handle: u8,
 	last_bounds: Cell<Rect<f32>>,
 }
 
@@ -48,7 +51,22 @@ impl Interval {
 			raw = (raw / s).round() * s;
 		}
 
-		raw.clamp(self.min, self.max)
+		raw.min(self.max).max(self.min)
+	}
+
+	/// Puts the positions in order and between the limits; the minimum wins if those are the wrong way round.
+	fn limit(&mut self) {
+		self.pos1 = self.pos1.min(self.max).max(self.min);
+		self.pos2 = self.pos2.min(self.max).max(self.pos1);
+	}
+
+	fn move_handle(&mut self, handle: u8, value: f32) {
+		let value = value.min(self.max).max(self.min);
+		if handle == 1 {
+			self.pos1 = value.min(self.pos2);
+		} else {
+			self.pos2 = value.max(self.pos1);
+		}
 	}
 }
 
@@ -64,12 +82,17 @@ impl Default for Interval {
 			on_changed: None,
 			drag_start_pos1: 30.0,
 			drag_start_pos2: 70.0,
+			key_handle: 1,
 			last_bounds: Cell::new(Rect::ZERO),
 		}
 	}
 }
 
 impl Widget for Interval {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Slider, "").value(format!("{} – {}", self.pos1, self.pos2)))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let width = if constraints.max_width.is_finite() {
 			constraints.max_width
@@ -130,12 +153,13 @@ impl Widget for Interval {
 
 		// Handles (Pos1 ve Pos2)
 		let handle_h = (h - 2.0).max(0.0);
-		let h1_color = if self.active_handle == Some(1) {
+		let lit = self.active_handle.or((ctx.focused && ctx.focus_visible).then_some(self.key_handle));
+		let h1_color = if lit == Some(1) {
 			monet[MonetRole::PrimaryFixedDim]
 		} else {
 			monet[MonetRole::Primary]
 		};
-		let h2_color = if self.active_handle == Some(2) {
+		let h2_color = if lit == Some(2) {
 			monet[MonetRole::PrimaryFixedDim]
 		} else {
 			monet[MonetRole::Primary]
@@ -152,8 +176,43 @@ impl Widget for Interval {
 		delta.x.abs() >= delta.y.abs()
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		direction.is_horizontal()
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		match event {
+			// Enter goes to the other handle.
+			_ if event.is_activation() && matches!(event, InputEvent::Key { .. }) => {
+				self.key_handle = 3 - self.key_handle;
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+			InputEvent::Key {
+				key_name, pressed: true, ..
+			} => {
+				let step = self.step.filter(|s| *s > 0.0).unwrap_or((self.max - self.min) * 0.01);
+				let value = if self.key_handle == 1 { self.pos1 } else { self.pos2 };
+				let next = match key_name.as_str() {
+					"ArrowLeft" | "ArrowDown" => value - step,
+					"ArrowRight" | "ArrowUp" => value + step,
+					"PageDown" => value - step * 10.0,
+					"PageUp" => value + step * 10.0,
+					"Home" => self.min,
+					"End" => self.max,
+					_ => return EventResponse::Ignored,
+				};
+				self.move_handle(self.key_handle, next);
+				if let Some(cb) = &mut self.on_changed {
+					cb.call2(self.pos1, self.pos2);
+				}
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
 			InputEvent::PointerButton {
 				button: MouseButton::Left,
 				state,
@@ -168,9 +227,11 @@ impl Widget for Interval {
 
 					if dist1 <= dist2 {
 						self.active_handle = Some(1);
+						self.key_handle = 1;
 						self.pos1 = val.min(self.pos2);
 					} else {
 						self.active_handle = Some(2);
+						self.key_handle = 2;
 						self.pos2 = val.max(self.pos1);
 					}
 
@@ -254,14 +315,18 @@ impl Widget for Interval {
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
-			"pos1" => self.pos1 = value.expect_f32()?.clamp(self.min, self.pos2),
-			"pos2" => self.pos2 = value.expect_f32()?.clamp(self.pos1, self.max),
+			"pos1" => self.pos1 = value.expect_f32()?,
+			"pos2" => self.pos2 = value.expect_f32()?,
 			"min" => self.min = value.expect_f32()?,
 			"max" => self.max = value.expect_f32()?,
 			"step" => self.step = Some(value.expect_f32()?),
 			_ => return Err(nimbus_core::PropertyError::NotFound),
 		}
 		Ok(())
+	}
+
+	fn finish_properties(&mut self) {
+		self.limit();
 	}
 
 	fn is_method(&self, name: &str) -> bool {
@@ -334,8 +399,7 @@ impl IntervalBuilder {
 	}
 
 	pub fn build(mut self) -> Interval {
-		self.inner.pos1 = self.inner.pos1.clamp(self.inner.min, self.inner.max);
-		self.inner.pos2 = self.inner.pos2.clamp(self.inner.pos1, self.inner.max);
+		self.inner.limit();
 		self.inner
 	}
 }

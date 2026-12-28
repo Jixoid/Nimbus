@@ -51,6 +51,7 @@ impl Notification {
 		self
 	}
 
+	/// Takes the place of the one with the same [`id`](Self::id). An error on Windows, where there are none yet.
 	pub fn show(&self) -> Result<(), String> {
 		#[cfg(target_os = "android")]
 		return crate::dialog::android::show_notification(self);
@@ -62,7 +63,7 @@ impl Notification {
 		return web::show(self);
 
 		#[cfg(not(any(target_os = "android", target_os = "linux", target_arch = "wasm32")))]
-		Ok(())
+		Err("Notifications are not supported on this system".into())
 	}
 }
 
@@ -136,10 +137,20 @@ mod web {
 #[cfg(target_os = "linux")]
 mod linux {
 	use std::collections::HashMap;
+	use std::sync::{LazyLock, Mutex};
+
 	use zbus::blocking::Connection;
 	use zbus::zvariant::Value;
 
 	use super::Notification;
+
+	/// The ids that the server gave, by those of the application. The ids of the server are shared by all applications.
+	static SHOWN: LazyLock<Mutex<HashMap<u32, u32>>> = LazyLock::new(Mutex::default);
+
+	fn app_name() -> String {
+		let path = std::env::current_exe().ok();
+		path.and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned())).unwrap_or_default()
+	}
 
 	pub fn show(notif: &Notification) -> Result<(), String> {
 		let conn = Connection::session().map_err(|e| format!("D-Bus session unavailable: {e}"))?;
@@ -148,22 +159,27 @@ mod linux {
 		if notif.silent {
 			hints.insert("suppress-sound", Value::from(true));
 		}
-		let _: u32 = conn
+		// Held until the answer, or two at once with the same id would both be new.
+		let mut shown = SHOWN.lock().unwrap();
+		let replaced = shown.get(&notif.id).copied().unwrap_or(0);
+		let id: u32 = conn
 			.call_method(
 				Some("org.freedesktop.Notifications"),
 				"/org/freedesktop/Notifications",
 				Some("org.freedesktop.Notifications"),
 				"Notify",
-				&("Nimbus", notif.id, "", notif.title.as_str(), notif.body.as_str(), actions, hints, -1i32),
+				&(app_name(), replaced, "", notif.title.as_str(), notif.body.as_str(), actions, hints, -1i32),
 			)
 			.map_err(|e| format!("Notify call failed: {e}"))?
 			.body()
 			.deserialize()
 			.map_err(|e| format!("Notify reply decode failed: {e}"))?;
+		shown.insert(notif.id, id);
 		Ok(())
 	}
 
 	pub fn cancel(id: u32) {
+		let Some(id) = SHOWN.lock().unwrap().remove(&id) else { return };
 		let Ok(conn) = Connection::session() else { return };
 		let _ = conn.call_method(
 			Some("org.freedesktop.Notifications"),

@@ -9,8 +9,9 @@
 
 use std::cell::{Cell, RefCell};
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	Animated, BoxConstraints, ButtonState, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
 	PropertyCtx, PropertyValue, Spring, Widget,
 };
 use nimbus_math::{Rect, Vec2};
@@ -85,9 +86,33 @@ impl Choice {
 		}
 		None
 	}
+
+	fn select(&mut self, index: usize) {
+		if index >= self.tabs.len() || self.tab_id == index as i32 {
+			return;
+		}
+		self.tab_id = index as i32;
+		let bounds = self.last_bounds.get();
+		let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
+		if let Some(target_local) = self.local_tab_rect(h, index) {
+			let mut ind = self.indicator.borrow_mut();
+			if *ind.target() == Rect::ZERO {
+				ind.snap_to(target_local);
+			} else {
+				ind.set_target_spring(target_local, Spring::INTERACTIVE);
+			}
+		}
+		if let Some(cb) = &mut self.on_changed {
+			cb.call2(self.tab_id, self.tabs[index].clone());
+		}
+	}
 }
 
 impl Widget for Choice {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Tabs, "").item(self.tabs.iter().map(String::as_str), usize::try_from(self.tab_id).ok()))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let mut total_w = -3.0f32;
 		for tab in &self.tabs {
@@ -164,8 +189,32 @@ impl Widget for Choice {
 		}
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		direction.is_horizontal()
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		match event {
+			InputEvent::Key {
+				key_name, pressed: true, ..
+			} if !ctx.modifiers().blocks_text() => {
+				let current = self.tab_id.max(0) as usize;
+				let next = match key_name.as_str() {
+					"ArrowLeft" => current.saturating_sub(1),
+					"ArrowRight" => current + 1,
+					"Home" => 0,
+					"End" => self.tabs.len().saturating_sub(1),
+					_ => return EventResponse::Ignored,
+				};
+				self.select(next);
+				ctx.request_redraw();
+				EventResponse::Handled
+			}
+
 			InputEvent::PointerButton {
 				button: MouseButton::Left,
 				state: ButtonState::Pressed,
@@ -188,21 +237,8 @@ impl Widget for Choice {
 			} => {
 				if let Some(pressed) = self.pressed_tab.take() {
 					let bounds = self.last_bounds.get();
-					if bounds.contains_point(*position) && self.tab_at_x(bounds, position.x) == Some(pressed) && self.tab_id != pressed as i32 {
-						self.tab_id = pressed as i32;
-						let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
-						if let Some(target_local) = self.local_tab_rect(h, pressed) {
-							let mut ind = self.indicator.borrow_mut();
-							if *ind.target() == Rect::ZERO {
-								ind.snap_to(target_local);
-							} else {
-								ind.set_target_spring(target_local, Spring::INTERACTIVE);
-							}
-						}
-						if let Some(cb) = &mut self.on_changed {
-							let tab_text = self.tabs.get(pressed).cloned().unwrap_or_default();
-							cb.call2(self.tab_id, tab_text);
-						}
+					if bounds.contains_point(*position) && self.tab_at_x(bounds, position.x) == Some(pressed) {
+						self.select(pressed);
 					}
 					ctx.request_redraw();
 					return EventResponse::Handled;

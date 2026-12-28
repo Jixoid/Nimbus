@@ -10,6 +10,7 @@
 use std::{any, str::FromStr};
 use std::time::Duration;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, LayoutCtx, PropertyCtx, PropertyValue, Widget,
 };
@@ -188,6 +189,10 @@ fn draw_pointer_left(canvas: &mut Canvas2D, tip_x: f32, cy: f32, width: f32, hei
 
 
 impl Widget for Tooltip {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Tooltip, &self.text))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let children = ctx.children();
 		self.has_children = !children.is_empty();

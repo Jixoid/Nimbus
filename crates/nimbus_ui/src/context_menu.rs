@@ -6,8 +6,9 @@
 //
 // Copyright Kadir Aydın
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
-	BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, ObjectID, UiTree, Widget,
+	BoxConstraints, ButtonState, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, ObjectID, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, RectShape, TextShape};
@@ -89,6 +90,10 @@ impl ContextMenu {
 }
 
 impl Widget for ContextMenu {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Menu, "").item(self.items.iter().map(|item| item.text.as_str()), self.hovered))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let size = constraints.constrain(constraints.max_size());
 		let mut width = 170.0f32;
@@ -153,6 +158,10 @@ impl Widget for ContextMenu {
 	}
 
 	fn focusable(&self) -> bool {
+		true
+	}
+
+	fn owns_arrow(&self, _direction: Direction) -> bool {
 		true
 	}
 

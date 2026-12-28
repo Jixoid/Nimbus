@@ -21,6 +21,37 @@ Other languages: [Türkçe](README.tr.md)
 
 ---
 
+## Installation
+
+Nimbus is not on crates.io. It uses a fork of winit, and Cargo does not take a `[patch]` from a dependency, so your own `Cargo.toml` needs both:
+
+```toml
+[dependencies]
+nimbus = { git = "https://github.com/Jixoid/Nimbus" }
+
+[patch.crates-io]
+winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }
+```
+
+| Feature | Default | |
+| --- | --- | --- |
+| `log` | on | Log messages |
+| `gamepad` | off | Moving through the user interface with a gamepad, on Linux (needs `libudev`) and Windows |
+| `accessibility` | off | Telling screen readers about the user interface, on Linux and Windows |
+| `external_memory` | off | Showing images of another Vulkan or D3D12 device |
+
+With a gamepad, the D-pad and the left stick move the focus, or change the focused widget where it has a use for that arrow. A activates, B goes back, LB and RB go to the previous and next widget, and the right stick scrolls.
+
+With `accessibility`, a button that only has an icon is called what its tooltip says, or what `accessible_name` in QDL or `UiTree::set_accessible_name` gives it. Android is missing: AccessKit only works with `GameActivity` there. In a text field, only the whole text is told, and not where the caret is.
+
+Characters that a font does not have come from the fonts of the system on Linux, Windows and Android. In a browser, `FontManager::add_fallback` takes a font for them. Text always goes from left to right, so Arabic and Hebrew are not written correctly yet.
+
+When the GPU is reset or taken away, the windows of a desktop or Android application go on with a new device. An application with textures or pipelines of its own makes them again in `Application::set_on_device_restored`.
+
+The markup language is described in [docs/qdl.md](docs/qdl.md), and notifications, media, location and other services in [docs/platform_services.md](docs/platform_services.md).
+
+---
+
 ## Extensions
 
 | Crate | Description |

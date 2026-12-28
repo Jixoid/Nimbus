@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DragPayload, DrawCtx, DropEffect, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx,
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, Widget,
@@ -54,9 +55,9 @@ pub struct FileEdit {
 impl Default for FileEdit {
 	fn default() -> Self {
 		Self {
-			title: String::new(),
-			path: String::new(),
-			placeholder: "Pick a file or drop it here...".to_string(),
+			title: "Files".to_string(),
+			path: "Pick a file or drop it here...".to_string(),
+			placeholder: String::new(),
 			badge: None,
 			accept: vec![
 				"nimbus/tree_item".to_string(),
@@ -65,7 +66,7 @@ impl Default for FileEdit {
 				"file".to_string(),
 			],
 			extensions: Vec::new(),
-			filter_name: "Files".to_string(),
+			filter_name: String::new(),
 			base_dir: None,
 			save_mode: false,
 			folder_mode: false,
@@ -227,6 +228,10 @@ impl FileEdit {
 }
 
 impl Widget for FileEdit {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Button, &self.title).value(&self.path))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let w = if constraints.max_width.is_finite() {
 			constraints.max_width

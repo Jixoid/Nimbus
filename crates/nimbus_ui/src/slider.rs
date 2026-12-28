@@ -9,9 +9,10 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::event::{ButtonState, MouseButton};
 use nimbus_core::{
-	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue,
+	BoxConstraints, Cursor, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue,
 	Widget,
 };
 use nimbus_math::{Rect, Vec2};
@@ -46,7 +47,12 @@ impl Slider {
 			raw = (raw / s).round() * s;
 		}
 
-		raw.clamp(self.min, self.max)
+		self.limit(raw)
+	}
+
+	/// `value` between the limits; the minimum wins if they are the wrong way round.
+	fn limit(&self, value: f32) -> f32 {
+		value.min(self.max).max(self.min)
 	}
 }
 
@@ -67,6 +73,10 @@ impl Default for Slider {
 
 
 impl Widget for Slider {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Slider, "").number(self.value.into(), self.min.into(), self.max.into(), self.step.map(f64::from)))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let width = if constraints.max_width.is_finite() {
 			constraints.max_width
@@ -139,6 +149,10 @@ impl Widget for Slider {
 		true
 	}
 
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		direction.is_horizontal()
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		self.last_bounds.set(ctx.bounds());
 		match event {
@@ -207,7 +221,7 @@ impl Widget for Slider {
 					"End" => self.max,
 					_ => return EventResponse::Ignored,
 				};
-				self.value = next.clamp(self.min, self.max);
+				self.value = self.limit(next);
 				if let Some(cb) = &mut self.on_changed {
 					cb.call1(self.value);
 				}
@@ -232,13 +246,17 @@ impl Widget for Slider {
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
 		match key {
-			"value" => self.value = value.expect_f32()?.clamp(self.min, self.max),
+			"value" => self.value = value.expect_f32()?,
 			"min" => self.min = value.expect_f32()?,
 			"max" => self.max = value.expect_f32()?,
 			"step" => self.step = Some(value.expect_f32()?),
 			_ => return Err(nimbus_core::PropertyError::NotFound),
 		}
 		Ok(())
+	}
+
+	fn finish_properties(&mut self) {
+		self.value = self.limit(self.value);
 	}
 
 	fn is_method(&self, name: &str) -> bool {

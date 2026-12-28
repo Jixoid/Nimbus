@@ -10,8 +10,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use nimbus_core::Semantics;
 use nimbus_core::{
-	BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, ObjectID,
+	BoxConstraints, ButtonState, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton, ObjectID,
 	PropertyCtx, PropertyError, PropertyValue, Shortcut, UiTree, Widget,
 };
 use nimbus_math::{Rect, Vec2};
@@ -558,6 +559,10 @@ impl MenuPopupOverlay {
 }
 
 impl Widget for MenuPopupOverlay {
+	fn semantics(&self) -> Option<Semantics> {
+		self.popup.semantics()
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		// Below or above the bar, wherever there is more room.
 		let below = constraints.max_height - 4.0 - self.bar_bounds.max.y - POPUP_GAP_Y;
@@ -583,6 +588,10 @@ impl Widget for MenuPopupOverlay {
 		let rect = self.popup_rect(ctx.bounds);
 		let popup_ctx = ctx.with_bounds(rect);
 		self.popup.draw(&popup_ctx, canvas);
+	}
+
+	fn owns_arrow(&self, _direction: Direction) -> bool {
+		true
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {

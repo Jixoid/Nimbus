@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyError,
 	PropertyValue, Widget,
@@ -90,6 +91,10 @@ impl Chip {
 }
 
 impl Widget for Chip {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Button, &self.label).on(self.selected))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let (tw, th) = if self.label.is_empty() {
 			(0.0, 0.0)

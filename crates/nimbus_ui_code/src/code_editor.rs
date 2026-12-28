@@ -10,6 +10,7 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::time::Duration;
+use nimbus_core::{Role, Semantics};
 use nimbus_core::Instant;
 
 use nimbus_core::{
@@ -1142,6 +1143,10 @@ impl CodeEditor {
 }
 
 impl Widget for CodeEditor {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::TextArea, "").value(self.text()))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let or = |max: f32, size: f32| if max.is_finite() { max } else { size };
 		let size = constraints.constrain(Vec2::new(or(constraints.max_width, 480.0), or(constraints.max_height, 320.0)));

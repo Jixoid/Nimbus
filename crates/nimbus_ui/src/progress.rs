@@ -10,6 +10,7 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{Animated, BoxConstraints, DrawCtx, Easing, LayoutCtx, PropertyCtx, PropertyValue, Widget};
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
@@ -83,6 +84,15 @@ impl ProgressBar {
 }
 
 impl Widget for ProgressBar {
+	fn semantics(&self) -> Option<Semantics> {
+		let name = self.text.as_deref().unwrap_or_default();
+		let progress = Semantics::new(Role::Progress, name);
+		Some(match self.max {
+			Some(max) => progress.number(self.value.into(), self.min.into(), max.into(), None),
+			None => progress,
+		})
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let width = if constraints.max_width.is_finite() {
 			constraints.max_width

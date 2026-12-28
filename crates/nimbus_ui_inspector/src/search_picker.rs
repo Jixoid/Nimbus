@@ -1,3 +1,4 @@
+const ALL: &str = "All";
 // SPDX-License-Identifier: MPL-2.0
 //
 // This Source Code Form is subject to the terms of the Mozilla Public
@@ -9,6 +10,7 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{BoxConstraints, ButtonState, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, LayoutCtx, MouseButton, ObjectID, TextSelection, UiTree, Widget};
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, RectShape, TextShape};
@@ -22,7 +24,6 @@ const FOOT: f32 = 62.0;
 const SIDE: f32 = 160.0;
 const ROW: f32 = 28.0;
 const MARGIN: f32 = 5.0;
-const ALL: &str = "All";
 /// More results are not listed.
 const MOST: usize = 200;
 
@@ -307,6 +308,10 @@ fn wrap(text: &str, font: Font, width: f32, most: usize) -> Vec<String> {
 }
 
 impl Widget for SearchPicker {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::TextField, &self.hint).value(self.editor.text()))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let size = constraints.constrain(constraints.max_size());
 		let mut card = Vec2::new(self.size.x.min(size.x - 24.0), self.size.y.min(size.y - 24.0));

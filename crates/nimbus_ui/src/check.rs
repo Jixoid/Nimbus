@@ -10,6 +10,7 @@
 use std::any;
 use std::time::Duration;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, Interpolate, IntoMethod, LayoutCtx, MethodCallback,
 	PropertyCtx, PropertyValue, Widget,
@@ -44,6 +45,10 @@ impl Default for Check {
 }
 
 impl Widget for Check {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::CheckBox, &self.label).on(self.checked))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		if self.label.is_empty() {
 			constraints.constrain(Vec2::new(22.0, 22.0))

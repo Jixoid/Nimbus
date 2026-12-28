@@ -9,6 +9,7 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyError,
 	PropertyValue, Widget,
@@ -73,6 +74,10 @@ impl EmptyState {
 }
 
 impl Widget for EmptyState {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Text, format!("{}\n{}", self.title, self.message)))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let w = if constraints.max_width.is_finite() {
 			constraints.max_width

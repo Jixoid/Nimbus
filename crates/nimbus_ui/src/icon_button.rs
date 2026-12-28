@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyError,
 	PropertyValue, Widget,
@@ -84,6 +85,11 @@ impl IconButton {
 }
 
 impl Widget for IconButton {
+	fn semantics(&self) -> Option<Semantics> {
+		let button = Semantics::new(Role::Button, "");
+		Some(if self.selected { button.on(true) } else { button })
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let s = self.size.max(24.0);
 		constraints.constrain(Vec2::new(s, s))

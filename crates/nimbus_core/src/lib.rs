@@ -7,21 +7,28 @@
 // Copyright Kadir Aydın
 
 
+#[cfg(all(feature = "accessibility", any(target_os = "linux", target_os = "windows")))]
+mod accessibility;
 pub mod anim;
 pub mod app;
 pub mod back;
 pub mod dnd;
 pub mod draw;
 pub mod event;
+#[cfg(all(feature = "gamepad", any(target_os = "linux", target_os = "windows")))]
+mod gamepad;
 mod gpu;
 pub mod id;
 pub mod layout;
 pub mod method;
+pub mod nav;
 pub mod node;
 mod pipeline_cache;
+mod preedit;
 pub mod pen;
 pub mod property;
 pub mod registry;
+pub mod semantics;
 pub mod shortcut;
 pub mod task;
 mod text_touch;
@@ -38,10 +45,12 @@ pub use event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, InputK
 pub use id::{ObjectID, WindowHandle};
 pub use layout::{BoxConstraints, LayoutCtx};
 pub use method::{ActionCallback, FromMethodArg, IntoMethod, MethodCallback, MethodTable};
+pub use nav::{Direction, GamepadInput};
 pub use node::{Anchor, NodeData};
 pub use pen::{Pen, PenGesture, PenButtons, PenSample, PenTool};
 pub use property::{parse_color, PropertyCtx, PropertyError, PropertyValue};
 pub use registry::{create_widget, register_global_widget, WidgetFactory, WidgetRegistry};
+pub use semantics::{Role, SemanticNumber, Semantics};
 pub use shortcut::{Modifiers, Shortcut, ShortcutRegistry};
 pub use nimbus_platform::ime::{PenGestureKind, ImeInputType, ImeState, utf16_to_utf8_offset, utf8_to_utf16_offset};
 pub use nimbus_render2d::Canvas2D;

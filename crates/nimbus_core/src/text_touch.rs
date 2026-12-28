@@ -254,7 +254,7 @@ impl Window {
 
 	/// Things that happen while a finger rests.
 	pub(crate) fn tick(&mut self, now: Instant) {
-		if !self.tree.needs_layout && !self.tree.needs_redraw {
+		if !self.tree.wants_layout() && !self.tree.needs_redraw {
 			self.sync_text_panel();
 		}
 		if self.next_tick().is_none_or(|at| at > now) {

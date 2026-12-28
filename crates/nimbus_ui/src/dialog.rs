@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, ObjectID,
 	PropertyCtx, PropertyError, PropertyValue, Shortcut, UiTree, Widget,
@@ -192,6 +193,10 @@ fn is_near(a: Vec2<f32>, b: Vec2<f32>) -> bool {
 }
 
 impl Widget for Dialog {
+	fn semantics(&self) -> Option<Semantics> {
+		self.open.then(|| Semantics::new(Role::Dialog, self.title.as_deref().unwrap_or_default()))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		ctx.set_clip_children(true);
 

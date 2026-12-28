@@ -201,7 +201,7 @@ impl TitleBar {
 				ctx.task_queue().push_window(|win| win.toggle_maximize());
 			}
 			WindowButton::Close => {
-				ctx.task_queue().push_window(|win| win.close());
+				ctx.task_queue().push_window(|win| win.request_close());
 			}
 		}
 	}

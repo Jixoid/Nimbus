@@ -9,8 +9,9 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
-	BoxConstraints, ButtonState, Cursor, DragPayload, DragPreview, DrawCtx, DropEffect, EventCtx, EventResponse, InputEvent, IntoMethod,
+	BoxConstraints, ButtonState, Cursor, DragPayload, DragPreview, Direction, DrawCtx, DropEffect, EventCtx, EventResponse, InputEvent, IntoMethod,
 	LayoutCtx, MethodCallback, Modifiers, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
@@ -467,6 +468,11 @@ fn draw_chevron(canvas: &mut Canvas2D, center: Vec2<f32>, expanded: bool, color:
 }
 
 impl Widget for TreeView {
+	fn semantics(&self) -> Option<Semantics> {
+		let selected = self.visible_rows.iter().position(|row| Some(&row.path) == self.selected.as_ref());
+		Some(Semantics::new(Role::Tree, "").item(self.visible_rows.iter().map(|row| row.label.as_str()), selected))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		self.rebuild_visible_rows();
 		let content_h = self.visible_rows.len() as f32 * self.row_height + self.padding * 2.0;
@@ -632,6 +638,10 @@ impl Widget for TreeView {
 	}
 
 	fn focusable(&self) -> bool {
+		true
+	}
+
+	fn owns_arrow(&self, _direction: Direction) -> bool {
 		true
 	}
 

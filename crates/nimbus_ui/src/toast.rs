@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::time::Duration;
 use nimbus_except::Instant;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, LayoutCtx, ObjectID, UiTree, Widget};
 use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
@@ -417,6 +418,12 @@ impl ToastHost {
 }
 
 impl Widget for ToastHost {
+	fn semantics(&self) -> Option<Semantics> {
+		let toast = &self.entries.last()?.toast;
+		let title = toast.title.as_deref().unwrap_or_default();
+		Some(Semantics::new(Role::Status, title).value(&toast.message))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		for entry in &mut self.entries {
 			if entry.dismissing.get() && *entry.progress.target() > 0.01 {

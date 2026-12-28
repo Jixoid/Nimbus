@@ -10,8 +10,9 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
-	Animated, BoxConstraints, ButtonState, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback,
+	Animated, BoxConstraints, ButtonState, Direction, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback,
 	MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, UiTree, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
@@ -186,6 +187,11 @@ impl ComboBox {
 }
 
 impl Widget for ComboBox {
+	fn semantics(&self) -> Option<Semantics> {
+		let name = if self.title.is_empty() { &self.placeholder } else { &self.title };
+		Some(Semantics::new(Role::ComboBox, name).item(self.items.iter().map(String::as_str), self.selected).open(self.open))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		constraints.constrain(Vec2::new(160.0, 40.0))
 	}
@@ -348,24 +354,8 @@ impl Widget for ComboBox {
 			"items" => {
 				let arr = value.expect_array()?;
 				self.items = arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
-				if let Some(sel) = self.selected {
-					if sel >= self.items.len() {
-						self.selected = if self.items.is_empty() { None } else { Some(0) };
-					}
-				} else if !self.items.is_empty() {
-					self.selected = Some(0);
-				}
 			}
-			"selected" => {
-				let idx = value.expect_f64()?.max(0.0).round() as usize;
-				self.selected = if idx < self.items.len() {
-					Some(idx)
-				} else if self.items.is_empty() {
-					None
-				} else {
-					Some(self.items.len() - 1)
-				};
-			}
+			"selected" => self.selected = Some(value.expect_f64()?.max(0.0).round() as usize),
 			"title" => self.title = value.expect_str()?.to_string(),
 			"placeholder" => self.placeholder = value.expect_str()?.to_string(),
 			"font_size" => self.font_size = value.expect_f32()?,
@@ -376,6 +366,11 @@ impl Widget for ComboBox {
 			_ => return Err(PropertyError::NotFound),
 		}
 		Ok(())
+	}
+
+	fn finish_properties(&mut self) {
+		let last = self.items.len().checked_sub(1);
+		self.selected = last.map(|last| self.selected.unwrap_or(0).min(last));
 	}
 
 	fn is_method(&self, name: &str) -> bool {
@@ -604,6 +599,10 @@ impl ComboDropdown {
 }
 
 impl Widget for ComboDropdown {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::List, "").item(self.items.iter().map(String::as_str), self.hovered_index.or(self.selected)))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		constraints.constrain(Vec2::new(
 			if constraints.max_width.is_finite() {
@@ -706,6 +705,10 @@ impl Widget for ComboDropdown {
 		}
 
 		canvas.pop_clip();
+	}
+
+	fn owns_arrow(&self, _direction: Direction) -> bool {
+		true
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {

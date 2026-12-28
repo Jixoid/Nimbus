@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	Anchor, Animated, BoxConstraints, DrawCtx, Easing, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback,
 	PropertyCtx, PropertyError, PropertyValue, Widget,
@@ -95,6 +96,15 @@ impl Collapsible {
 		}
 	}
 
+	fn toggle(&mut self, ctx: &mut EventCtx) {
+		self.set_open(!self.open, true);
+		if let Some(cb) = &mut self.on_changed {
+			cb.call1(self.open);
+		}
+		ctx.request_layout();
+		ctx.request_redraw();
+	}
+
 	fn header_rect(&self, bounds: Rect<f32>) -> Rect<f32> {
 		Rect::new(
 			bounds.x(),
@@ -131,6 +141,10 @@ fn draw_rotating_chevron(canvas: &mut Canvas2D, cx: f32, cy: f32, size: f32, thi
 }
 
 impl Widget for Collapsible {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Button, &self.title).open(self.open))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		ctx.set_clip_children(true);
 
@@ -292,6 +306,10 @@ impl Widget for Collapsible {
 		self.open || self.progress.value() > 0.001
 	}
 
+	fn focusable(&self) -> bool {
+		true
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		let bounds = self.active_bounds();
 		let header_rect = self.header_rect(bounds);
@@ -312,14 +330,14 @@ impl Widget for Collapsible {
 				}
 				EventResponse::Ignored
 			}
+			// A key that a child left comes here too.
+			InputEvent::Key { .. } if ctx.is_focused() && event.is_activation() => {
+				self.toggle(ctx);
+				EventResponse::Handled
+			}
 			InputEvent::Click { position } => {
 				if header_rect.contains_point(*position) {
-					self.set_open(!self.open, true);
-					if let Some(cb) = &mut self.on_changed {
-						cb.call1(self.open);
-					}
-					ctx.request_layout();
-					ctx.request_redraw();
+					self.toggle(ctx);
 					return EventResponse::Handled;
 				}
 				EventResponse::Ignored

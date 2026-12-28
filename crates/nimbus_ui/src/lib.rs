@@ -102,7 +102,7 @@ pub use spinbox::{FloatSpinBox, FloatSpinBoxBuilder, SpinBox, SpinBoxBuilder};
 pub use spinner::{Spinner, SpinnerBuilder};
 pub use split_view::SplitView;
 pub use stack::{Stack, StackBuilder};
-pub use text::{Text, TextBuilder};
+pub use text::{Text, TextAlign, TextBuilder};
 pub use text_area::{TextArea, TextAreaBuilder};
 pub use text_editor::{LineStyle, TextEdit, TextEditor, TextSplice};
 pub use switch::{Switch, SwitchBuilder};

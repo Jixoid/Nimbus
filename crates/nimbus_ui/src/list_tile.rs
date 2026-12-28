@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
 	PropertyCtx, PropertyError, PropertyValue, Widget,
@@ -78,6 +79,11 @@ impl ListTile {
 }
 
 impl Widget for ListTile {
+	fn semantics(&self) -> Option<Semantics> {
+		let tile = Semantics::new(Role::Button, &self.title);
+		Some(if self.subtitle.is_empty() { tile } else { tile.value(&self.subtitle) })
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let w = if constraints.max_width.is_finite() {
 			constraints.max_width

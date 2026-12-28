@@ -7,12 +7,11 @@
 // Copyright Kadir Aydın
 
 
-use std::collections::HashMap;
+use std::fmt;
 use std::iter::Peekable;
 use std::str::Chars;
 
-
-use crate::ast::{QdlDocument, QdlNode, QdlValue};
+use crate::ast::{QdlDocument, QdlNode, QdlProps, QdlValue};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Token {
@@ -33,21 +32,93 @@ pub enum Token {
 	Eof,
 }
 
-pub struct Lexer<'a> {
+impl Token {
+	/// Reserved words are names too where no node can start.
+	fn into_name(self) -> Result<String, Self> {
+		match self {
+			Token::Ident(s) | Token::StringLit(s) => Ok(s),
+			Token::Styles => Ok("styles".into()),
+			Token::Root => Ok("root".into()),
+			Token::Node => Ok("node".into()),
+			other => Err(other),
+		}
+	}
+}
+
+impl fmt::Display for Token {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Token::Styles => f.write_str("'styles'"),
+			Token::Root => f.write_str("'root'"),
+			Token::Node => f.write_str("'node'"),
+			Token::BraceOpen => f.write_str("'{'"),
+			Token::BraceClose => f.write_str("'}'"),
+			Token::BracketOpen => f.write_str("'['"),
+			Token::BracketClose => f.write_str("']'"),
+			Token::Colon => f.write_str("':'"),
+			Token::Comma => f.write_str("','"),
+			Token::At => f.write_str("'@'"),
+			Token::Caret => f.write_str("'^'"),
+			Token::StringLit(s) => write!(f, "{s:?}"),
+			Token::Number(n) => write!(f, "{n}"),
+			Token::Ident(s) => write!(f, "'{s}'"),
+			Token::Eof => f.write_str("the end of the file"),
+		}
+	}
+}
+
+/// A place in the source, counted from 1.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Position {
+	pub line: u32,
+	pub column: u32,
+}
+
+impl Position {
+	fn error(self, what: impl fmt::Display) -> String {
+		format!("line {}, column {}: {what}", self.line, self.column)
+	}
+}
+
+/// The characters of the source, with the place of the next one.
+#[derive(Clone)]
+struct Source<'a> {
 	chars: Peekable<Chars<'a>>,
+	at: Position,
+}
+
+impl Source<'_> {
+	fn peek(&mut self) -> Option<&char> {
+		self.chars.peek()
+	}
+
+	fn next(&mut self) -> Option<char> {
+		let ch = self.chars.next()?;
+		if ch == '\n' {
+			self.at = Position { line: self.at.line + 1, column: 1 };
+		} else {
+			self.at.column += 1;
+		}
+		Some(ch)
+	}
+}
+
+pub struct Lexer<'a> {
+	chars: Source<'a>,
 }
 
 impl<'a> Lexer<'a> {
 	pub fn new(input: &'a str) -> Self {
 		Self {
-			chars: input.chars().peekable(),
+			chars: Source { chars: input.chars().peekable(), at: Position { line: 1, column: 1 } },
 		}
 	}
 
-	pub fn tokenize(mut self) -> Result<Vec<Token>, String> {
+	pub fn tokenize(mut self) -> Result<Vec<(Token, Position)>, String> {
 		let mut tokens = Vec::new();
 
 		while let Some(&ch) = self.chars.peek() {
+			let at = self.chars.at;
 			if ch.is_whitespace() {
 				self.chars.next();
 				continue;
@@ -68,56 +139,62 @@ impl<'a> Lexer<'a> {
 						continue;
 					} else if next_ch == '*' {
 						self.chars.next();
-						while let Some(c) = self.chars.next() {
-							if c == '*' && self.chars.peek() == Some(&'/') {
-								self.chars.next();
-								break;
+						loop {
+							match self.chars.next() {
+								Some('*') if self.chars.peek() == Some(&'/') => {
+									self.chars.next();
+									break;
+								}
+								Some(_) => {}
+								None => return Err(at.error("This comment has no end")),
 							}
 						}
 						continue;
-					} else {
-						return Err("Unexpected token '/'".to_string());
 					}
 				}
+				return Err(at.error("Unexpected character '/'"));
 			}
 
 			match ch {
 				'{' => {
 					self.chars.next();
-					tokens.push(Token::BraceOpen);
+					tokens.push((Token::BraceOpen, at));
 				}
 				'}' => {
 					self.chars.next();
-					tokens.push(Token::BraceClose);
+					tokens.push((Token::BraceClose, at));
 				}
 				'[' => {
 					self.chars.next();
-					tokens.push(Token::BracketOpen);
+					tokens.push((Token::BracketOpen, at));
 				}
 				']' => {
 					self.chars.next();
-					tokens.push(Token::BracketClose);
+					tokens.push((Token::BracketClose, at));
 				}
 				':' => {
 					self.chars.next();
-					tokens.push(Token::Colon);
+					tokens.push((Token::Colon, at));
 				}
 				',' => {
 					self.chars.next();
-					tokens.push(Token::Comma);
+					tokens.push((Token::Comma, at));
 				}
 				'@' => {
 					self.chars.next();
-					tokens.push(Token::At);
+					tokens.push((Token::At, at));
 				}
 				'^' => {
 					self.chars.next();
-					tokens.push(Token::Caret);
+					tokens.push((Token::Caret, at));
 				}
 				'"' => {
 					self.chars.next();
 					let mut s = String::new();
-					while let Some(c) = self.chars.next() {
+					loop {
+						let Some(c) = self.chars.next() else {
+							return Err(at.error("This text has no closing quote"));
+						};
 						if c == '"' {
 							break;
 						} else if c == '\\' {
@@ -135,7 +212,7 @@ impl<'a> Lexer<'a> {
 							s.push(c);
 						}
 					}
-					tokens.push(Token::StringLit(s));
+					tokens.push((Token::StringLit(s), at));
 				}
 				_ if ch.is_ascii_digit() || (ch == '-' && self.peek_is_digit()) => {
 					let mut s = String::new();
@@ -147,8 +224,8 @@ impl<'a> Lexer<'a> {
 							break;
 						}
 					}
-					let val: f64 = s.parse().map_err(|e| format!("Invalid number '{s}': {e}"))?;
-					tokens.push(Token::Number(val));
+					let val: f64 = s.parse().map_err(|e| at.error(format_args!("Invalid number '{s}': {e}")))?;
+					tokens.push((Token::Number(val), at));
 				}
 				_ if ch.is_alphabetic() || ch == '_' => {
 					let mut s = String::new();
@@ -175,15 +252,15 @@ impl<'a> Lexer<'a> {
 						"node" => Token::Node,
 						_ => Token::Ident(s),
 					};
-					tokens.push(tok);
+					tokens.push((tok, at));
 				}
 				other => {
-					return Err(format!("Unexpected character: '{other}'"));
+					return Err(at.error(format_args!("Unexpected character '{other}'")));
 				}
 			}
 		}
 
-		tokens.push(Token::Eof);
+		tokens.push((Token::Eof, self.chars.at));
 		Ok(tokens)
 	}
 
@@ -195,21 +272,27 @@ impl<'a> Lexer<'a> {
 }
 
 pub struct Parser {
-	tokens: Vec<Token>,
+	tokens: Vec<(Token, Position)>,
 	pos: usize,
 }
 
 impl Parser {
-	pub fn new(tokens: Vec<Token>) -> Self {
+	pub fn new(tokens: Vec<(Token, Position)>) -> Self {
 		Self { tokens, pos: 0 }
 	}
 
 	fn peek(&self) -> &Token {
-		self.tokens.get(self.pos).unwrap_or(&Token::Eof)
+		self.tokens.get(self.pos).map_or(&Token::Eof, |(token, _)| token)
+	}
+
+	/// Where the next token is, or the last one if there is none.
+	fn at(&self) -> Position {
+		let token = self.tokens.get(self.pos).or(self.tokens.last());
+		token.map_or(Position { line: 1, column: 1 }, |&(_, at)| at)
 	}
 
 	fn next(&mut self) -> Token {
-		let tok = self.tokens.get(self.pos).cloned().unwrap_or(Token::Eof);
+		let tok = self.peek().clone();
 		if self.pos < self.tokens.len() {
 			self.pos += 1;
 		}
@@ -217,105 +300,80 @@ impl Parser {
 	}
 
 	fn expect(&mut self, expected: Token) -> Result<(), String> {
+		let at = self.at();
 		let tok = self.next();
 		if tok == expected {
 			Ok(())
 		} else {
-			Err(format!("Expected token {expected:?}, found {tok:?}"))
+			Err(at.error(format_args!("Expected {expected}, found {tok}")))
 		}
+	}
+
+	fn expect_name(&mut self, what: &str) -> Result<String, String> {
+		let at = self.at();
+		self
+			.next()
+			.into_name()
+			.map_err(|other| at.error(format_args!("Expected {what}, found {other}")))
 	}
 
 	pub fn parse_document(&mut self) -> Result<QdlDocument, String> {
 		let mut doc = QdlDocument::default();
 
-		while *self.peek() != Token::Eof {
-			match self.peek() {
+		loop {
+			let at = self.at();
+			match self.next() {
+				Token::Eof => return Ok(doc),
 				Token::Styles => {
-					self.next();
 					self.expect(Token::BraceOpen)?;
-					while *self.peek() != Token::BraceClose && *self.peek() != Token::Eof {
-						let style_name = match self.next() {
-							Token::Ident(s) | Token::StringLit(s) => s,
-							other => return Err(format!("Expected style name, found {other:?}")),
-						};
+					while !matches!(self.peek(), Token::BraceClose | Token::Eof) {
+						let style_name = self.expect_name("the name of a style")?;
 						self.expect(Token::BraceOpen)?;
 						let props = self.parse_properties_until_brace()?;
 						doc.styles.insert(style_name, props);
 					}
 					self.expect(Token::BraceClose)?;
 				}
-				Token::Root => {
-					self.next();
-					let node = self.parse_node_body(true)?;
-					doc.root = Some(node);
-				}
-				other => return Err(format!("Unexpected top-level token: {other:?}")),
+				Token::Root if doc.root.is_some() => return Err(at.error("There can be only one root")),
+				Token::Root => doc.root = Some(self.parse_node_body()?),
+				other => return Err(at.error(format_args!("Expected 'styles' or 'root', found {other}"))),
 			}
 		}
-
-		Ok(doc)
 	}
 
-	fn parse_node_body(&mut self, _is_root: bool) -> Result<QdlNode, String> {
+	fn parse_node_body(&mut self) -> Result<QdlNode, String> {
+		let at = self.at();
 		let kind = match self.next() {
 			Token::Ident(s) => s,
-			other => return Err(format!("Expected node kind, found {other:?}")),
+			other => return Err(at.error(format_args!("Expected the kind of a node, found {other}"))),
 		};
 
-		let name = if let Token::StringLit(_) = self.peek() {
-			if let Token::StringLit(s) = self.next() { Some(s) } else { None }
-		} else {
-			None
+		let name = match self.peek() {
+			Token::StringLit(s) => Some(s.clone()),
+			_ => None,
 		};
+		if name.is_some() {
+			self.next();
+		}
 
 		self.expect(Token::BraceOpen)?;
 
 		let mut styles = Vec::new();
-		let mut props = HashMap::new();
+		let mut props = QdlProps::default();
 		let mut children = Vec::new();
 
-		while *self.peek() != Token::BraceClose && *self.peek() != Token::Eof {
+		while !matches!(self.peek(), Token::BraceClose | Token::Eof) {
 			if *self.peek() == Token::Node {
 				self.next();
-				let child = self.parse_node_body(false)?;
-				children.push(child);
+				children.push(self.parse_node_body()?);
 				continue;
 			}
 
-			// Key-value property or style declaration
-			let key = match self.next() {
-				Token::Ident(k) => k,
-				Token::StringLit(k) => k,
-				other => return Err(format!("Expected property key or 'node', found {other:?}")),
-			};
-
-			if *self.peek() == Token::Colon {
-				self.next();
-				let val = self.parse_value()?;
-				if key == "style" {
-					if let Some(s) = val.as_str() {
-						styles.push(s.to_string());
-					}
-				} else if key == "styles" {
-					if let Some(arr) = val.as_array() {
-						for item in arr {
-							if let Some(s) = item.as_str() {
-								styles.push(s.to_string());
-							}
-						}
-					}
-				} else {
-					props.insert(key, val);
-				}
-			} else if *self.peek() == Token::BraceOpen {
-				// inline block e.g. noise {}
-				self.next();
-				let sub_props = self.parse_properties_until_brace()?;
-				props.insert(key, QdlValue::Object(sub_props));
-			}
-
-			if *self.peek() == Token::Comma {
-				self.next();
+			let (key, val) = self.parse_property()?;
+			match key.as_str() {
+				"style" => styles.extend(val.as_str().map(str::to_string)),
+				"styles" => styles.extend(val.as_array().unwrap_or_default().iter().filter_map(|v| v.as_str()).map(str::to_string)),
+				_ => props.insert(key, val),
 			}
 		}
 
@@ -330,29 +388,33 @@ impl Parser {
 		})
 	}
 
-	fn parse_properties_until_brace(&mut self) -> Result<HashMap<String, QdlValue>, String> {
-		let mut props = HashMap::new();
-		while *self.peek() != Token::BraceClose && *self.peek() != Token::Eof {
-			let key = match self.next() {
-				Token::Ident(s) | Token::StringLit(s) => s,
-				other => return Err(format!("Expected property key, found {other:?}")),
-			};
+	/// `key: value`, or `key { ... }` for an object, and the comma that may follow.
+	fn parse_property(&mut self) -> Result<(String, QdlValue), String> {
+		let key = self.expect_name("a property")?;
+		let at = self.at();
+		let val = match self.next() {
+			Token::Colon => self.parse_value()?,
+			Token::BraceOpen => QdlValue::Object(self.parse_properties_until_brace()?.into_iter().collect()),
+			other => return Err(at.error(format_args!("Expected ':' after '{key}', found {other}"))),
+		};
+		if *self.peek() == Token::Comma {
+			self.next();
+		}
+		Ok((key, val))
+	}
 
-			if *self.peek() == Token::Colon {
-				self.next();
-				let val = self.parse_value()?;
-				props.insert(key, val);
-			}
-
-			if *self.peek() == Token::Comma {
-				self.next();
-			}
+	fn parse_properties_until_brace(&mut self) -> Result<QdlProps, String> {
+		let mut props = QdlProps::default();
+		while !matches!(self.peek(), Token::BraceClose | Token::Eof) {
+			let (key, val) = self.parse_property()?;
+			props.insert(key, val);
 		}
 		self.expect(Token::BraceClose)?;
 		Ok(props)
 	}
 
 	fn parse_value(&mut self) -> Result<QdlValue, String> {
+		let at = self.at();
 		match self.next() {
 			Token::StringLit(s) => Ok(QdlValue::String(s)),
 			Token::Number(n) => Ok(QdlValue::Number(n)),
@@ -363,9 +425,8 @@ impl Parser {
 			},
 			Token::BracketOpen => {
 				let mut arr = Vec::new();
-				while *self.peek() != Token::BracketClose && *self.peek() != Token::Eof {
-					let val = self.parse_value()?;
-					arr.push(val);
+				while !matches!(self.peek(), Token::BracketClose | Token::Eof) {
+					arr.push(self.parse_value()?);
 					if *self.peek() == Token::Comma {
 						self.next();
 					}
@@ -373,10 +434,7 @@ impl Parser {
 				self.expect(Token::BracketClose)?;
 				Ok(QdlValue::Array(arr))
 			}
-			Token::BraceOpen => {
-				let obj = self.parse_properties_until_brace()?;
-				Ok(QdlValue::Object(obj))
-			}
+			Token::BraceOpen => Ok(QdlValue::Object(self.parse_properties_until_brace()?.into_iter().collect())),
 			Token::At => {
 				let mut anchor_str = "@".to_string();
 				if *self.peek() == Token::Caret {
@@ -393,7 +451,7 @@ impl Parser {
 				}
 				Ok(QdlValue::Ident(anchor_str))
 			}
-			other => Err(format!("Unexpected value token: {other:?}")),
+			other => Err(at.error(format_args!("Expected a value, found {other}"))),
 		}
 	}
 }
@@ -403,4 +461,37 @@ pub fn parse(input: &str) -> Result<QdlDocument, String> {
 	let tokens = lexer.tokenize()?;
 	let mut parser = Parser::new(tokens);
 	parser.parse_document()
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn root(source: &str) -> QdlNode {
+		parse(source).unwrap().root.unwrap()
+	}
+
+	#[test]
+	fn properties_keep_the_order_of_the_source() {
+		let node = root("root a::b { z: 1 a: 2, m: 3 z: 4 }");
+		let props: Vec<_> = node.props.iter().map(|(key, value)| (key, value.as_f32().unwrap())).collect();
+		assert_eq!(props, [("z", 4.0), ("a", 2.0), ("m", 3.0)]);
+	}
+
+	#[test]
+	fn a_node_takes_several_styles() {
+		assert_eq!(root(r#"root a::b { styles: ["x", "y"] style: "z" }"#).styles, ["x", "y", "z"]);
+	}
+
+	#[test]
+	fn errors_tell_the_place() {
+		let error = |source: &str| parse(source).unwrap_err();
+		assert_eq!(error("root a::b {\n\ttext \"abc\"\n}"), "line 2, column 7: Expected ':' after 'text', found \"abc\"");
+		assert_eq!(error("root a::b {\n  x: }"), "line 2, column 6: Expected a value, found '}'");
+		assert_eq!(error("root a::b { x: 1"), "line 1, column 17: Expected '}', found the end of the file");
+		assert_eq!(error("root a::b { x: \"1 }"), "line 1, column 16: This text has no closing quote");
+		assert_eq!(error("root a::b { }\n/* x"), "line 2, column 1: This comment has no end");
+		assert_eq!(error("root a::b { } root a::b { }"), "line 1, column 15: There can be only one root");
+	}
 }

@@ -9,7 +9,7 @@
 
 use std::cell::Cell;
 
-use nimbus_core::{BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, LayoutCtx, MouseButton, Widget};
+use nimbus_core::{BoxConstraints, ButtonState, Cursor, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, LayoutCtx, MouseButton, Widget};
 use nimbus_math::{Rect, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_theme::MonetRole;
@@ -26,12 +26,14 @@ pub struct SplitView {
 	drag: Option<f32>,
 	hovered: bool,
 	bar: Cell<Rect<f32>>,
+	/// The most that `second` can be in the room there is.
+	most: f32,
 }
 
 impl SplitView {
 	/// Side by side; the second child is `second` points wide.
 	pub fn horizontal(second: f32) -> Self {
-		Self { vertical: false, second, gap: 8.0, min: 80.0, drag: None, hovered: false, bar: Cell::new(Rect::ZERO) }
+		Self { vertical: false, second, gap: 8.0, min: 80.0, drag: None, hovered: false, bar: Cell::new(Rect::ZERO), most: f32::INFINITY }
 	}
 
 	/// One above the other; the lower child is `second` points high.
@@ -49,6 +51,7 @@ impl Widget for SplitView {
 		let size = constraints.constrain(constraints.max_size());
 		let room = (self.along(size) - self.gap).max(0.0);
 		let second = self.second.clamp(self.min.min(room * 0.5), (room - self.min).max(room * 0.5));
+		self.most = (room - self.min).max(room * 0.5);
 		let first = room - second;
 		let (v, all) = (self.vertical, size);
 		let part = |length: f32| if v { Vec2::new(all.x, length) } else { Vec2::new(length, all.y) };
@@ -63,7 +66,7 @@ impl Widget for SplitView {
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
-		if !self.hovered && self.drag.is_none() {
+		if !self.hovered && self.drag.is_none() && !(ctx.focused && ctx.focus_visible) {
 			return;
 		}
 		let bar = self.bar.get();
@@ -84,8 +87,32 @@ impl Widget for SplitView {
 		}
 	}
 
+	/// The arrows move the bar.
+	fn focusable(&self) -> bool {
+		true
+	}
+
+	/// The bar shows it.
+	fn draws_focus(&self) -> bool {
+		true
+	}
+
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		direction.is_horizontal() != self.vertical
+	}
+
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
 		match event {
+			// Those that a child left are not for the bar.
+			InputEvent::Key { key_name, pressed: true, .. } if ctx.is_focused() && !ctx.modifiers().blocks_text() => {
+				let step = match (key_name.as_str(), self.vertical) {
+					("ArrowLeft", false) | ("ArrowUp", true) => 16.0,
+					("ArrowRight", false) | ("ArrowDown", true) => -16.0,
+					_ => return EventResponse::Ignored,
+				};
+				self.second = (self.second.min(self.most) + step).min(self.most).max(self.min);
+				ctx.request_layout();
+			}
 			InputEvent::PointerButton { button: MouseButton::Left, state: ButtonState::Pressed, position }
 				if self.bar.get().contains_point(*position - ctx.bounds().min) =>
 			{

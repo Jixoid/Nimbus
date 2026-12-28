@@ -9,6 +9,7 @@
 
 use std::any;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
 };
@@ -50,6 +51,10 @@ impl Default for Button {
 
 
 impl Widget for Button {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Button, &self.label))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let (text_w, text_h) = ctx.measure_text_with_font(&self.label, self.font, self.font_size);
 		let width = text_w + self.padding.x * 2.0;

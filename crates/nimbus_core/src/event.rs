@@ -209,6 +209,7 @@ pub struct EventCtx<'a> {
 	pub(crate) modifiers: Modifiers,
 	pub(crate) click_count: u32,
 	pub(crate) focus_visible: bool,
+	pub(crate) is_focused: bool,
 	pub(crate) pressure: Option<f32>,
 	pub(crate) is_touch: bool,
 	pub(crate) pen: Option<Pen>,
@@ -231,6 +232,7 @@ impl<'a> EventCtx<'a> {
 			modifiers: Modifiers::default(),
 			click_count: 1,
 			focus_visible: false,
+			is_focused: false,
 			pressure: None,
 			is_touch: false,
 			pen: None,
@@ -243,6 +245,11 @@ impl<'a> EventCtx<'a> {
 	/// Where the last layout put the widget.
 	pub fn bounds(&self) -> Rect<f32> {
 		self.bounds
+	}
+
+	/// Whether the widget itself has the focus, and not one inside it.
+	pub fn is_focused(&self) -> bool {
+		self.is_focused
 	}
 
 	pub fn modifiers(&self) -> Modifiers {

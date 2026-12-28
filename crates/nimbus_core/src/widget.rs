@@ -17,6 +17,8 @@ use crate::draw::DrawCtx;
 use crate::event::{Cursor, EventCtx, EventResponse, InputEvent};
 use crate::layout::{BoxConstraints, LayoutCtx};
 use crate::method::MethodCallback;
+use crate::nav::Direction;
+use crate::semantics::Semantics;
 use crate::shortcut::Shortcut;
 use crate::text_touch::TextSelection;
 use crate::property::{PropertyCtx, PropertyError, PropertyValue};
@@ -116,8 +118,24 @@ pub trait Widget: AsAny + 'static {
 		None
 	}
 
+	/// What it is and says, for a screen reader. `None` for what is only there for its looks or for its children.
+	fn semantics(&self) -> Option<Semantics> {
+		None
+	}
+
 	/// Tab stops here.
 	fn focusable(&self) -> bool {
+		self.accepts_text_input()
+	}
+
+	/// Whether the widget has a use for this arrow of a gamepad, which else moves the focus.
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		let _ = direction;
+		false
+	}
+
+	/// Whether the widget itself shows that it has the focus, so that it gets no ring.
+	fn draws_focus(&self) -> bool {
 		self.accepts_text_input()
 	}
 
@@ -147,6 +165,10 @@ pub trait Widget: AsAny + 'static {
 		let _ = (key, value, ctx);
 		Err(PropertyError::NotFound)
 	}
+
+	/// Called after one or more [`set_property`](Self::set_property), which come in any order. Limits that depend on several
+	/// properties belong here, such as a value that has to be between a minimum and a maximum.
+	fn finish_properties(&mut self) {}
 
 	fn is_method(&self, name: &str) -> bool {
 		let _ = name;
@@ -237,8 +259,20 @@ impl Widget for Box<dyn Widget> {
 		(**self).text_selection()
 	}
 
+	fn semantics(&self) -> Option<Semantics> {
+		(**self).semantics()
+	}
+
 	fn focusable(&self) -> bool {
 		(**self).focusable()
+	}
+
+	fn owns_arrow(&self, direction: Direction) -> bool {
+		(**self).owns_arrow(direction)
+	}
+
+	fn draws_focus(&self) -> bool {
+		(**self).draws_focus()
 	}
 
 	fn takes_focus_on_press(&self) -> bool {
@@ -259,6 +293,10 @@ impl Widget for Box<dyn Widget> {
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, ctx: &PropertyCtx) -> Result<(), PropertyError> {
 		(**self).set_property(key, value, ctx)
+	}
+
+	fn finish_properties(&mut self) {
+		(**self).finish_properties();
 	}
 
 	fn is_method(&self, name: &str) -> bool {

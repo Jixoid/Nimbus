@@ -16,6 +16,8 @@ pub enum ImeInputType {
 	Text = 0,
 	Integer = 1,
 	Decimal = 2,
+	/// The keyboard neither learns nor suggests what is typed.
+	Password = 3,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

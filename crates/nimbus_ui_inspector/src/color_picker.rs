@@ -9,6 +9,7 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
 	MethodCallback, MouseButton, ObjectID, PropertyCtx, PropertyError, PropertyValue, TextSelection, UiTree, Widget,
@@ -567,6 +568,10 @@ impl ColorEdit {
 }
 
 impl Widget for ColorEdit {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::Button, ""))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		constraints.constrain(Vec2::new(48.0, 26.0))
 	}

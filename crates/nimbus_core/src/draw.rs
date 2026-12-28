@@ -22,6 +22,8 @@ pub struct DrawCtx<'a> {
 	pub hovered: bool,
 	pub pressed: bool,
 	pub focused: bool,
+	/// Whether the focus came from the keyboard or a gamepad, and shows.
+	pub focus_visible: bool,
 	pub(crate) redraw_requested: &'a Cell<bool>,
 	pub(crate) layout_requested: &'a Cell<bool>,
 	pub(crate) wake_at: &'a Cell<Option<Instant>>,
@@ -55,6 +57,7 @@ impl<'a> DrawCtx<'a> {
 			hovered: self.hovered,
 			pressed: self.pressed,
 			focused: self.focused,
+			focus_visible: self.focus_visible,
 			redraw_requested: self.redraw_requested,
 			layout_requested: self.layout_requested,
 			wake_at: self.wake_at,

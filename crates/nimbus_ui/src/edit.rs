@@ -9,6 +9,7 @@
 
 use std::cell::Cell;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
 	MethodCallback, MouseButton, PenGesture, PropertyCtx, PropertyValue, TextSelection, Widget,
@@ -115,6 +116,15 @@ impl Edit {
 }
 
 impl Widget for Edit {
+	fn semantics(&self) -> Option<Semantics> {
+		let name = if self.title.is_empty() { &self.placeholder } else { &self.title };
+		Some(if self.password {
+			Semantics::new(Role::PasswordField, name)
+		} else {
+			Semantics::new(Role::TextField, name).value(self.editor.text())
+		})
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		constraints.constrain(Vec2::new(160.0, 40.0))
 	}
@@ -299,7 +309,7 @@ impl Widget for Edit {
 	}
 
 	fn ime_state(&self) -> Option<ImeState> {
-		Some(self.editor.ime_state(ImeInputType::Text))
+		Some(self.editor.ime_state(if self.password { ImeInputType::Password } else { ImeInputType::Text }))
 	}
 
 	fn set_property(&mut self, name: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {

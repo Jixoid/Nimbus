@@ -21,6 +21,37 @@ Diğer diller: [English](README.md)
 
 ---
 
+## Kurulum
+
+Nimbus crates.io üzerinde değildir. winit'in bir çatalını kullanır; Cargo bir bağımlılığın `[patch]` bölümünü dikkate almadığından kendi `Cargo.toml` dosyanızda ikisi de bulunmalıdır:
+
+```toml
+[dependencies]
+nimbus = { git = "https://github.com/Jixoid/Nimbus" }
+
+[patch.crates-io]
+winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }
+```
+
+| Özellik | Varsayılan | |
+| --- | --- | --- |
+| `log` | açık | Günlük iletileri |
+| `gamepad` | kapalı | Arayüzde oyun kumandasıyla gezinme; Linux (`libudev` gerekir) ve Windows |
+| `accessibility` | kapalı | Arayüzü ekran okuyuculara anlatma; Linux ve Windows |
+| `external_memory` | kapalı | Başka bir Vulkan veya D3D12 cihazının görüntülerini gösterme |
+
+Kumandada yön tuşları ve sol çubuk odağı taşır; odaktaki bileşen o oku kullanıyorsa onu değiştirir. A etkinleştirir, B geri gider, LB ve RB önceki ve sonraki bileşene geçer, sağ çubuk kaydırır.
+
+`accessibility` açıkken, yalnızca simgesi olan bir düğme ipucundaki yazıyla ya da QDL'de `accessible_name`, kodda `UiTree::set_accessible_name` ile verilen adla okunur. Android eksik: AccessKit orada yalnızca `GameActivity` ile çalışır. Metin alanlarında yalnızca metnin tamamı bildirilir, imlecin yeri bildirilmez.
+
+Bir yazı tipinde olmayan karakterler Linux, Windows ve Android'de sistemin yazı tiplerinden gelir. Tarayıcıda bunun için `FontManager::add_fallback` ile bir yazı tipi verilir. Yazı her zaman soldan sağa dizilir; bu yüzden Arapça ve İbranice henüz doğru yazılmaz.
+
+Masaüstünde ve Android'de GPU sıfırlanır ya da ayrılırsa pencereler yeni bir aygıtla devam eder. Kendi dokuları veya pipeline'ları olan uygulama, bunları `Application::set_on_device_restored` içinde yeniden oluşturur.
+
+Arayüz dili [docs/qdl.md](docs/qdl.md) belgesinde; bildirim, medya, konum ve diğer hizmetler [docs/platform_services.md](docs/platform_services.md) belgesinde anlatılır (İngilizce).
+
+---
+
 ## Eklentiler
 
 | Paket | Açıklama |

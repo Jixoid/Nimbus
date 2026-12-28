@@ -101,6 +101,11 @@ fn pending_map() -> &'static Mutex<HashMap<i64, PendingCallback>> {
 	PENDING.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Not in place: a callback that runs while the map is locked could not start another request.
+fn take_pending(request_id: i64) -> Option<PendingCallback> {
+	pending_map().lock().unwrap().remove(&request_id)
+}
+
 pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 	if ANDROID_CTX.get().is_some() || vm_ptr.is_null() || activity_ptr.is_null() {
 		return;
@@ -230,7 +235,7 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 }
 
 extern "system" fn native_on_message_result(_env: JNIEnv<'_>, _class: JClass<'_>, request_id: jlong, result_code: jint) {
-	let cb = pending_map().lock().unwrap().remove(&(request_id as i64));
+	let cb = take_pending(request_id);
 	if let Some(PendingCallback::Message(f)) = cb {
 		let res = match result_code {
 			1 => MessageResult::Ok,
@@ -249,7 +254,7 @@ extern "system" fn native_on_file_result(
 	uris_arr: JObjectArray<'_>,
 	names_arr: JObjectArray<'_>,
 ) {
-	let cb = pending_map().lock().unwrap().remove(&(request_id as i64));
+	let cb = take_pending(request_id);
 	let Some(cb) = cb else {
 		return;
 	};
@@ -365,7 +370,7 @@ fn open_document_picker(dlg: FileDialog, multiple: bool, cb: PendingCallback) {
 
 	if let Err(e) = call_res {
 		nimbus_warn!("Failed to launch Android file picker: {e}");
-		if let Some(cb) = pending_map().lock().unwrap().remove(&req_id) {
+		if let Some(cb) = take_pending(req_id) {
 			match cb {
 				PendingCallback::SingleFile(f) => f(None),
 				PendingCallback::MultiFile(f) => f(None),
@@ -395,7 +400,7 @@ pub fn pick_folder_async(_dlg: FileDialog, cb: impl FnOnce(Option<PickedFile>) +
 
 	if let Err(e) = call_res {
 		nimbus_warn!("Failed to launch Android folder picker: {e}");
-		if let Some(PendingCallback::SingleFile(f)) = pending_map().lock().unwrap().remove(&req_id) {
+		if let Some(PendingCallback::SingleFile(f)) = take_pending(req_id) {
 			f(None);
 		}
 	}
@@ -429,7 +434,7 @@ pub fn save_file_async(dlg: FileDialog, cb: impl FnOnce(Option<PickedFile>) + Se
 
 	if let Err(e) = call_res {
 		nimbus_warn!("Failed to launch Android save picker: {e}");
-		if let Some(PendingCallback::SingleFile(f)) = pending_map().lock().unwrap().remove(&req_id) {
+		if let Some(PendingCallback::SingleFile(f)) = take_pending(req_id) {
 			f(None);
 		}
 	}
@@ -466,7 +471,7 @@ pub fn show_message_async(dlg: MessageDialog, cb: impl FnOnce(MessageResult) + S
 
 	if let Err(e) = call_res {
 		nimbus_warn!("Failed to launch Android AlertDialog: {e}");
-		if let Some(PendingCallback::Message(f)) = pending_map().lock().unwrap().remove(&req_id) {
+		if let Some(PendingCallback::Message(f)) = take_pending(req_id) {
 			f(MessageResult::Cancel);
 		}
 	}
@@ -801,7 +806,7 @@ extern "system" fn native_on_permission_result(
 	perms_arr: JObjectArray<'_>,
 	granted_arr: jni::objects::JBooleanArray<'_>,
 ) {
-	let cb = pending_map().lock().unwrap().remove(&(request_id as i64));
+	let cb = take_pending(request_id);
 	let Some(PendingCallback::Permission(f)) = cb else {
 		return;
 	};
@@ -871,7 +876,7 @@ pub fn request_permissions_async(permissions: &[&str], cb: impl FnOnce(Vec<(Stri
 
 	if let Err(e) = call_res {
 		nimbus_warn!("Failed to request permissions: {e}");
-		if let Some(PendingCallback::Permission(f)) = pending_map().lock().unwrap().remove(&req_id) {
+		if let Some(PendingCallback::Permission(f)) = take_pending(req_id) {
 			f(permissions.iter().map(|p| ((*p).to_string(), false)).collect());
 		}
 	}
@@ -902,7 +907,7 @@ pub(crate) fn request_location(cb: impl FnOnce(Option<Location>) + Send + 'stati
 	})();
 	if let Err(e) = call_res {
 		nimbus_warn!("Failed to ask for the location: {e}");
-		if let Some(PendingCallback::Location(f)) = pending_map().lock().unwrap().remove(&req_id) {
+		if let Some(PendingCallback::Location(f)) = take_pending(req_id) {
 			f(None);
 		}
 	}
@@ -917,7 +922,7 @@ extern "system" fn native_on_location(
 	longitude: jni::sys::jdouble,
 	accuracy_m: jni::sys::jfloat,
 ) {
-	let cb = pending_map().lock().unwrap().remove(&(request_id as i64));
+	let cb = take_pending(request_id);
 	if let Some(PendingCallback::Location(f)) = cb {
 		f((is_known != 0).then_some(Location {
 			latitude,

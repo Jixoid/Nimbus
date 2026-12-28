@@ -17,6 +17,10 @@ default = ["log"]
 log = ["nimbus_except/log"]
 # Showing the images of another Vulkan or D3D12 device, e.g. of a game engine.
 external_memory = ["nimbus_core/external_memory"]
+# Moving through the user interface with a gamepad, on Linux (needs libudev) and Windows.
+gamepad = ["nimbus_core/gamepad"]
+# Telling screen readers about the user interface, on Linux and Windows.
+accessibility = ["nimbus_core/accessibility"]
 
 [dependencies]
 nimbus_core = { path = "crates/nimbus_core" }

@@ -10,12 +10,13 @@
 use std::cell::{Cell, Ref, RefCell};
 use std::ops::Range;
 
+use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, ImeInputType, ImeState, InputEvent, IntoMethod, LayoutCtx,
 	MethodCallback, MouseButton, PropertyCtx, PropertyError, PropertyValue, TextSelection, Widget,
 };
 use nimbus_math::{Color, Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 use crate::scroll::ScrollState;
@@ -120,7 +121,10 @@ impl TextArea {
 		let width = Self::text_rect(self.last_bounds.get()).width();
 		let of = Some((self.editor.revision(), width, self.font, self.font_size));
 		if self.lines.borrow().of != of {
-			let ranges = wrap(self.text(), self.style().font(), width);
+			let ranges = {
+				let font = self.style().font();
+				font.wrap_by(self.text(), width, |part| text_width(part, font))
+			};
 			*self.lines.borrow_mut() = Lines { of, ranges };
 		}
 		Ref::map(self.lines.borrow(), |lines| lines.ranges.as_slice())
@@ -209,35 +213,11 @@ impl TextArea {
 	}
 }
 
-/// Breaks after the last space that fits, or inside a word that is longer than the line.
-fn wrap(text: &str, font: Font, width: f32) -> Vec<Range<usize>> {
-	let mut lines = Vec::new();
-	let (mut start, mut x, mut word) = (0, 0.0, None);
-	let mut buffer = [0; 4];
-	for (i, c) in text.char_indices() {
-		let end = i + c.len_utf8();
-		if c == '\n' {
-			lines.push(start..end);
-			(start, x, word) = (end, 0.0, None);
-			continue;
-		}
-		let advance = text_width(c.encode_utf8(&mut buffer), font);
-		if x + advance > width && i > start && !c.is_whitespace() {
-			let at = word.unwrap_or(i);
-			lines.push(start..at);
-			x = text_width(&text[at..i], font);
-			(start, word) = (at, None);
-		}
-		x += advance;
-		if c.is_whitespace() {
-			word = Some(end);
-		}
-	}
-	lines.push(start..text.len());
-	lines
-}
-
 impl Widget for TextArea {
+	fn semantics(&self) -> Option<Semantics> {
+		Some(Semantics::new(Role::TextArea, &self.placeholder).value(self.editor.text()))
+	}
+
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let or = |max: f32, size: f32| if max.is_finite() { max } else { size };
 		let size = constraints.constrain(Vec2::new(or(constraints.max_width, 320.0), or(constraints.max_height, 140.0)));
@@ -494,27 +474,5 @@ impl TextAreaBuilder {
 impl From<TextAreaBuilder> for TextArea {
 	fn from(builder: TextAreaBuilder) -> Self {
 		builder.build()
-	}
-}
-
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn wraps_after_spaces_and_inside_long_words() {
-		let width = text_width("aaaa ", Font::of(None, 15.0));
-		let lines = |text: &str| {
-			wrap(text, Font::of(None, 15.0), width)
-				.into_iter()
-				.map(|r| text[r].to_string())
-				.collect::<Vec<_>>()
-		};
-		assert_eq!(lines("aa aa aa"), ["aa aa ", "aa"]);
-		assert_eq!(lines("aaaaaaa").concat(), "aaaaaaa");
-		assert_eq!(lines("aaaaaaa").len(), 2);
-		assert_eq!(lines("a\n"), ["a\n", ""]);
-		assert_eq!(lines(""), [""]);
 	}
 }

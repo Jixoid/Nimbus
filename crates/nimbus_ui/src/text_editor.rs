@@ -18,7 +18,7 @@ use nimbus_core::{
 	 utf16_to_utf8_offset, utf8_to_utf16_offset,
 };
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape, next_boundary, previous_boundary};
 use nimbus_theme::MonetRole;
 
 
@@ -616,11 +616,11 @@ impl TextEditor {
 	}
 
 	fn previous(&self, position: usize) -> usize {
-		self.text[..position].char_indices().next_back().map_or(0, |(i, _)| i)
+		previous_boundary(&self.text, position)
 	}
 
 	fn next(&self, position: usize) -> usize {
-		self.text[position..].chars().next().map_or(position, |c| position + c.len_utf8())
+		next_boundary(&self.text, position)
 	}
 
 	fn word_left(&self, position: usize) -> usize {
@@ -807,6 +807,17 @@ pub(crate) fn text_width(text: &str, font: Font) -> f32 {
 
 /// The byte whose left edge is nearest to `x`.
 pub(crate) fn index_at_x(text: &str, font: Font, x: f32) -> usize {
+	if !font.is_plain(text) {
+		// Letters change with those beside them, so only the widths of whole parts count.
+		let mut ends = vec![0];
+		while ends[ends.len() - 1] < text.len() {
+			ends.push(next_boundary(text, ends[ends.len() - 1]));
+		}
+		let width = |i: usize| text_width(&text[..ends[i]], font);
+		let steps: Vec<_> = (1..ends.len()).collect();
+		let before = steps.partition_point(|&i| (width(i - 1) + width(i)) * 0.5 <= x);
+		return ends[before];
+	}
 	let mut left = 0.0;
 	let mut buffer = [0; 4];
 	for (i, c) in text.char_indices() {
