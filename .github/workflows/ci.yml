@@ -21,13 +21,31 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
-      # lavapipe runs the GPU tests, which pass without checking anything where there is no Vulkan device.
+      # lavapipe runs the GPU tests.
       - name: Install a software Vulkan driver and the validation layer
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 vulkan-validationlayers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 vulkan-validationlayers libudev-dev
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - uses: Swatinem/rust-cache@v2
+      - name: Install the Vulkan loader
+        if: runner.os == 'Windows'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          install_runtime_only: true
+      - name: Install a software Vulkan driver
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESA: 26.3.3
+        run: |
+          gh release download "$MESA" -R mmozeiko/build-mesa -p "mesa-lavapipe-x64-$MESA.7z" -D "$RUNNER_TEMP"
+          7z x "$RUNNER_TEMP/mesa-lavapipe-x64-$MESA.7z" -o"$RUNNER_TEMP/lavapipe"
+          echo "VK_DRIVER_FILES=$(cygpath -w "$RUNNER_TEMP/lavapipe/lvp_icd.x86_64.json")" >> "$GITHUB_ENV"
+      # Without a device, the GPU tests would pass and check nothing.
       - run: cargo self-test
+        env:
+          NIMBUS_TEST_NEEDS_GPU: 1
 
   check-android:
     runs-on: ubuntu-latest
@@ -43,6 +61,13 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           export ANDROID_JAR="$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)"
           cargo ndk -t arm64-v8a -P 29 check -p nimbus --locked
+      - name: Compile the Kotlin sources
+        run: |
+          ANDROID_JAR="$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)"
+          kotlinc -jvm-target 1.8 -Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions \
+            -classpath "$ANDROID_JAR" -d "$RUNNER_TEMP/classes" crates/nimbus_platform/android/org/qaos/nimbus/*.kt
+          # The APK has no Kotlin library.
+          ! javap -p -c "$RUNNER_TEMP"/classes/org/qaos/nimbus/*.class | grep -i "kotlin/"
 
   check-web:
     runs-on: ubuntu-latest
