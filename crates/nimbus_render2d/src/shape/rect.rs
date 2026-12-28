@@ -82,6 +82,12 @@ impl RectShape {
 		self
 	}
 
+	/// How far it may draw around its rectangle.
+	pub(crate) fn reach(&self) -> f32 {
+		let [x, y] = self.inst.shadow_offset;
+		2.0 + x.abs().max(y.abs()) + self.inst.shadow_blur * 3.0
+	}
+
 	pub fn noise(mut self, intensity: f32) -> Self {
 		self.inst.noise = intensity.clamp(0.0, 1.0);
 		self

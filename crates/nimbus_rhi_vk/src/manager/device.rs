@@ -8,6 +8,7 @@
 
 
 use std::ffi::CString;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use ash::vk::{self, PhysicalDeviceType};
 use gpu_allocator::AllocationSizes;
@@ -82,6 +83,32 @@ pub struct DeviceCompat {
 	pub render_pass_cache: RenderPassCache,
 	pub textures: TextureHeap,
 	pub pipeline_cache: PipelineCache,
+	pub is_lost: AtomicBool,
+	/// The frames until the device counts as lost, to try it.
+	frames_to_loss: AtomicU32,
+}
+
+impl DeviceCompat {
+	/// Remembers that the device is lost if `result` tells so.
+	pub fn note<T>(&self, result: ash::prelude::VkResult<T>) -> ash::prelude::VkResult<T> {
+		if matches!(result, Err(vk::Result::ERROR_DEVICE_LOST)) && !self.is_lost.swap(true, Ordering::Relaxed) {
+			nimbus_error!("The GPU was reset or taken away");
+		}
+		result
+	}
+
+	/// Debug builds lose the device every `NIMBUS_TEST_VK_LOST` frames.
+	pub fn count_frame(&self) -> ash::prelude::VkResult<()> {
+		if self.frames_to_loss.load(Ordering::Relaxed) > 0 && self.frames_to_loss.fetch_sub(1, Ordering::Relaxed) == 1 {
+			return self.note(Err(vk::Result::ERROR_DEVICE_LOST));
+		}
+		Ok(())
+	}
+}
+
+fn frames_to_loss() -> u32 {
+	let wanted = if cfg!(debug_assertions) { std::env::var("NIMBUS_TEST_VK_LOST").ok() } else { None };
+	wanted.and_then(|frames| frames.parse().ok()).unwrap_or(0)
 }
 
 pub struct DeviceInner {
@@ -547,6 +574,8 @@ impl VkDevice {
 			render_pass_cache: RenderPassCache::new(),
 			textures,
 			pipeline_cache,
+			is_lost: AtomicBool::new(false),
+			frames_to_loss: AtomicU32::new(frames_to_loss()),
 		});
 
 		const MB: u64 = 1024 * 1024;
@@ -737,9 +766,11 @@ impl VkDevice {
 
 impl Device for VkDevice {
 	fn wait_idle(&self) {
-		unsafe {
-			let _ = self.inner.device().device_wait_idle();
-		}
+		let _ = self.inner.compat.note(unsafe { self.inner.device().device_wait_idle() });
+	}
+
+	fn is_lost(&self) -> bool {
+		self.inner.compat.is_lost.load(Ordering::Relaxed)
 	}
 
 	fn pipeline_cache_key(&self) -> Option<String> {

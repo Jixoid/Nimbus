@@ -85,6 +85,11 @@ pub trait TextureSlot: Send + Sync {
 pub trait Device: AsAny + Send + Sync {
 	fn wait_idle(&self);
 
+	/// Whether the GPU was reset or taken away. Nothing works with this device any more, and another one has to be opened.
+	fn is_lost(&self) -> bool {
+		false
+	}
+
 	fn main_q(&self) -> &Queue;
 	fn graphic_q(&self) -> &QueueGroup;
 	fn compute_q(&self) -> &QueueGroup;

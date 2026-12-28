@@ -62,13 +62,17 @@ fn copy_pixels(gpu: &Gpu, cmd: &dyn Command, image: &dyn Image2, buffer: &dyn Bu
 }
 
 /// Draws on black and gives the pixels back.
-fn draw(gpu: &Gpu, scene: impl FnOnce(&mut Canvas2D)) -> Pixels {
+fn draw(gpu: &Gpu, scene: impl Fn(&mut Canvas2D)) -> Pixels {
+	draw_frames(gpu, &[&scene])
+}
+
+/// Draws each scene in a frame of its own, all with one canvas, and gives back the pixels of the last.
+fn draw_frames(gpu: &Gpu, scenes: &[&dyn Fn(&mut Canvas2D)]) -> Pixels {
 	let allocator = gpu.allocator.as_ref();
 	let format = Format::V4Norm8U;
 	let pipelines = gpu.device.create_pipeline_manager();
 	let commands = gpu.device.create_command_manager().unwrap();
 	let mut canvas = Canvas2D::new(&gpu.device, allocator, &pipelines, format);
-	scene(&mut canvas);
 
 	let image = Image2Builder::new(SIZE, SIZE, format)
 		.usage(ImageUsage::ColorAttachment | ImageUsage::Sampled | ImageUsage::TransferSrc)
@@ -85,13 +89,19 @@ fn draw(gpu: &Gpu, scene: impl FnOnce(&mut Canvas2D)) -> Pixels {
 
 	use nimbus_rhi::CommandManager;
 	let mut cmd = commands.allocate_graphics_command().unwrap();
-	cmd.record(|c| {
-		c.record_graphics(target.as_ref(), Some(Vec4::new(0.0, 0.0, 0.0, 1.0)), |r| {
-			canvas.render(r, SIZE, SIZE, allocator, gpu.uploader.as_ref());
+	for (i, scene) in scenes.iter().enumerate() {
+		canvas.clear_batches();
+		scene(&mut canvas);
+		cmd.record(|c| {
+			c.record_graphics(target.as_ref(), Some(Vec4::new(0.0, 0.0, 0.0, 1.0)), |r| {
+				canvas.render(r, SIZE, SIZE, allocator, gpu.uploader.as_ref());
+			});
+			if i + 1 == scenes.len() {
+				copy_pixels(gpu, c, image.as_ref(), buffer.as_ref());
+			}
 		});
-		copy_pixels(gpu, c, image.as_ref(), buffer.as_ref());
-	});
-	commands.submit_sync(cmd.as_ref());
+		commands.submit_sync(cmd.as_ref());
+	}
 	Pixels(buffer.mapped().unwrap().to_vec())
 }
 
@@ -163,4 +173,31 @@ fn every_rect_gets_its_own_texture() {
 	for i in 0..16 {
 		assert_eq!(pixels.at(i * 16 + 8, 8), [RED, GREEN, BLUE, WHITE][i as usize % 4], "rect {i}");
 	}
+}
+
+#[test]
+fn glyphs_of_earlier_frames_stay_and_a_full_atlas_starts_over() {
+	let Some(gpu) = Gpu::open() else { return };
+	let write = |canvas: &mut Canvas2D, text: &str, size: f32, y: f32| {
+		canvas.draw(TextShape::new(text, Font::of(None, size), size, Vec2::new(4.0, y), Color::new(1.0, 1.0, 1.0, 1.0)));
+	};
+	let both = |canvas: &mut Canvas2D| {
+		write(canvas, "old", 40.0, 0.0);
+		write(canvas, "NEW", 40.0, 60.0);
+	};
+	let expected = draw_frames(&gpu, &[&both]);
+	let old = |canvas: &mut Canvas2D| write(canvas, "old", 40.0, 0.0);
+	assert!(draw_frames(&gpu, &[&old, &both]).0 == expected.0);
+
+	let fill = |canvas: &mut Canvas2D| {
+		for size in 150..330 {
+			write(canvas, "M", size as f32, 0.0);
+		}
+		assert!(canvas.wants_frame());
+	};
+	let last = |canvas: &mut Canvas2D| {
+		both(canvas);
+		assert!(!canvas.wants_frame());
+	};
+	assert!(draw_frames(&gpu, &[&old, &fill, &last]).0 == expected.0);
 }

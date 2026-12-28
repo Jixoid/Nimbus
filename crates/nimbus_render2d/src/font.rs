@@ -7,7 +7,12 @@
 // Copyright Kadir Aydın
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::glyphs::{self, OutlineFace};
 
 pub static DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../res/DejaVuSans.ttf");
 static MONO_FONT_BYTES: &[u8] = include_bytes!("../res/JetBrainsMono-Regular.ttf");
@@ -27,35 +32,33 @@ impl FontId {
 #[derive(Clone)]
 pub struct FontFace {
 	pub(crate) inner: Arc<fontdue::Font>,
+	/// For scripts that have to be shaped.
+	pub(crate) outlines: Option<OutlineFace>,
 }
 
 impl FontFace {
 	pub fn new(font: fontdue::Font) -> Self {
-		Self { inner: Arc::new(font) }
+		Self { inner: Arc::new(font), outlines: None }
 	}
 
+	/// The bytes stay in memory for as long as the program.
 	pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
+		Self::from_static(Box::leak(bytes.into()))
+	}
+
+	fn from_static(bytes: &'static [u8]) -> Result<Self, &'static str> {
 		let font = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())?;
-		Ok(Self { inner: Arc::new(font) })
+		Ok(Self { inner: Arc::new(font), outlines: OutlineFace::new(bytes, 0) })
 	}
 
 	pub fn measure_text(&self, text: &str, size_px: f32) -> (f32, f32) {
-		let mut width = 0.0f32;
 		let line_height = self
 			.inner
 			.horizontal_line_metrics(size_px)
 			.map(|m| m.new_line_size)
 			.unwrap_or(size_px * 1.2);
 
-		for ch in text.chars() {
-			if ch == '\n' {
-				continue;
-			}
-
-			let metrics = self.inner.metrics(ch, size_px);
-			width += metrics.advance_width;
-		}
-
+		let width = text.split('\n').map(|line| glyphs::glyphs(self, line, size_px, |_| {})).sum();
 		(width, line_height)
 	}
 
@@ -70,12 +73,15 @@ pub struct FontManager;
 
 impl FontManager {
 	pub fn default_font() -> &'static FontFace {
-		DEFAULT_FONT.get_or_init(|| FontFace::from_bytes(DEFAULT_FONT_BYTES).expect("Failed to parse embedded default font"))
+		DEFAULT_FONT.get_or_init(|| FontFace::from_static(DEFAULT_FONT_BYTES).expect("Failed to parse embedded default font"))
 	}
 
 	/// The embedded font for code, where every character is as wide as the others (JetBrains Mono).
 	pub fn mono() -> FontId {
-		*MONO_FONT.get_or_init(|| Self::load_from_bytes("mono", MONO_FONT_BYTES).expect("Failed to parse embedded mono font"))
+		*MONO_FONT.get_or_init(|| {
+			let face = FontFace::from_static(MONO_FONT_BYTES).expect("Failed to parse embedded mono font");
+			Self::register("mono", face)
+		})
 	}
 
 	/// Registered fonts live as long as the program.
@@ -87,6 +93,14 @@ impl FontManager {
 
 	pub fn load_from_bytes(name: impl Into<String>, bytes: &[u8]) -> Result<FontId, &'static str> {
 		Ok(Self::register(name, FontFace::from_bytes(bytes)?))
+	}
+
+	/// A font for the characters that the others do not have. Those of the system are found on Linux, Windows and Android
+	/// without it, but a page in a browser cannot read them.
+	pub fn add_fallback(bytes: Vec<u8>) -> Result<(), &'static str> {
+		let face = OutlineFace::new(Box::leak(bytes.into_boxed_slice()), 0).ok_or("This is not a font")?;
+		glyphs::add_fallback(face);
+		Ok(())
 	}
 
 	/// The font registered last under `name`.
@@ -150,6 +164,11 @@ impl<'a> Font<'a> {
 		self.fface.measure_text(text, self.size)
 	}
 
+	/// Whether every character is only beside the last one, so that their widths can be added up.
+	pub fn is_plain(&self, text: &str) -> bool {
+		glyphs::is_plain(self.fface, text)
+	}
+
 	/// `text`, or as much of its start as fits into `width` with an ellipsis after it.
 	pub fn fit<'t>(&self, text: &'t str, width: f32) -> Cow<'t, str> {
 		// A width that went through a layout may have lost a little.
@@ -162,13 +181,66 @@ impl<'a> Font<'a> {
 			"…"
 		};
 		let mut left = width - self.measure_text(ellipsis).0;
-		let end = text.char_indices().find(|&(_, ch)| {
-			left -= self.fface.inner.metrics(ch, self.size).advance_width;
-			left < 0.0
-		});
-		let kept = &text[..end.map_or(text.len(), |(at, _)| at)];
+		let kept = if glyphs::is_plain(self.fface, text) {
+			let end = text.char_indices().find(|&(_, ch)| {
+				left -= self.fface.inner.metrics(ch, self.size).advance_width;
+				left < 0.0
+			});
+			&text[..end.map_or(text.len(), |(at, _)| at)]
+		} else {
+			let ends: Vec<_> = text.grapheme_indices(true).map(|(at, _)| at).collect();
+			let fitting = ends.partition_point(|&end| self.measure_text(&text[..end]).0 <= left);
+			&text[..fitting.checked_sub(1).map_or(0, |i| ends[i])]
+		};
 		Cow::Owned(format!("{}{ellipsis}", kept.trim_end()))
 	}
+
+	/// The lines of `text`: it breaks after the last space that fits into `width`, or inside a word that is longer than
+	/// the line. A line break stays at the end of its line.
+	pub fn wrap(&self, text: &str, width: f32) -> Vec<Range<usize>> {
+		self.wrap_by(text, width, |part| self.measure_text(part).0)
+	}
+
+	/// As [`wrap`](Self::wrap), where `measure` tells how wide a part of the text is.
+	pub fn wrap_by(&self, text: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<Range<usize>> {
+		let mut lines = Vec::new();
+		let (mut start, mut x, mut word) = (0, 0.0, None);
+		let mut previous = ' ';
+		for (i, unit) in text.grapheme_indices(true) {
+			let (end, c) = (i + unit.len(), unit.chars().next().unwrap_or(' '));
+			if breaks_between(previous, c) {
+				word = Some(i);
+			}
+			previous = c;
+			if unit.ends_with('\n') {
+				lines.push(start..end);
+				(start, x, word) = (end, 0.0, None);
+				continue;
+			}
+			let advance = measure(unit);
+			if x + advance > width && i > start && !c.is_whitespace() {
+				let at = word.unwrap_or(i);
+				lines.push(start..at);
+				x = measure(&text[at..i]);
+				(start, word) = (at, None);
+			}
+			x += advance;
+			if c.is_whitespace() {
+				word = Some(end);
+			}
+		}
+		lines.push(start..text.len());
+		lines
+	}
+}
+
+
+/// Whether a line may break between two characters without a space, as in Chinese and Japanese.
+fn breaks_between(before: char, after: char) -> bool {
+	let is_ideograph = |c: char| matches!(c, '\u{2E80}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF00}'..='\u{FFEF}' | '\u{20000}'..='\u{3FFFF}');
+	let ends = "、。，．・：；？！）］｝〕〉》」』】ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ,.:;?!)]}";
+	let opens = "（［｛〔〈《「『【([{";
+	(is_ideograph(before) || is_ideograph(after)) && !before.is_whitespace() && !ends.contains(after) && !opens.contains(before)
 }
 
 
@@ -204,4 +276,25 @@ mod tests {
 		assert!(font.measure_text(&half).0 <= full * 0.5);
 		assert_eq!(font.fit(text, 0.0), "…");
 	}
-}
+
+	#[test]
+	fn wraps_after_spaces_and_inside_long_words() {
+		let width = Font::of(None, 15.0).measure_text("aaaa ").0;
+		let lines = |text: &str| {
+			Font::of(None, 15.0)
+				.wrap(text, width)
+				.into_iter()
+				.map(|r| text[r].to_string())
+				.collect::<Vec<_>>()
+		};
+		assert_eq!(lines("aa aa aa"), ["aa aa ", "aa"]);
+		assert_eq!(lines("aaaaaaa").concat(), "aaaaaaa");
+		assert_eq!(lines("aaaaaaa").len(), 2);
+		assert_eq!(lines("a\n"), ["a\n", ""]);
+		assert_eq!(lines(""), [""]);
+		// Chinese breaks between any two characters, but not before a full stop.
+		let font = Font::of(None, 15.0);
+		let of = |text: &str, width: f32| font.wrap_by(text, width, |part| part.chars().count() as f32).into_iter().map(|r| text[r].to_string()).collect::<Vec<_>>();
+		assert_eq!(of("a 漢字漢字", 4.0), ["a 漢字", "漢字"]);
+		assert_eq!(of("漢字漢字。", 4.0), ["漢字漢", "字。"]);
+	}}

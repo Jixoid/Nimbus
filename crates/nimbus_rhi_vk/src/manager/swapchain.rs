@@ -505,17 +505,13 @@ impl Swapchain for VkSwapchain {
 		let inner = self.inner.lock().unwrap();
 
 		unsafe {
-			inner
-				.device
-				.wait_for_fences(&[fence], true, u64::MAX)
-				.map_err(|e| RhiError::BackendError(format!("wait_for_fences failed: {e}")))?;
+			let result = inner.device.wait_for_fences(&[fence], true, u64::MAX);
+			inner.compat.note(result).map_err(|e| surface_error("wait_for_fences failed", e))?;
 		}
 
 		let (index, _is_suboptimal) = unsafe {
-			inner
-				.swapchain_loader
-				.acquire_next_image(inner.swapchain, u64::MAX, sem, vk::Fence::null())
-				.map_err(|e| surface_error("Failed to acquire an image", e))?
+			let result = inner.swapchain_loader.acquire_next_image(inner.swapchain, u64::MAX, sem, vk::Fence::null());
+			inner.compat.note(result).map_err(|e| surface_error("Failed to acquire an image", e))?
 		};
 
 		unsafe {
@@ -553,10 +549,9 @@ impl Swapchain for VkSwapchain {
 
 		let inner = self.inner.lock().unwrap();
 		unsafe {
-			inner
-				.device
-				.queue_submit(inner.queue, &[submit_info], fence)
-				.map_err(|e| RhiError::BackendError(format!("queue_submit failed: {e}")))?;
+			let result = inner.device.queue_submit(inner.queue, &[submit_info], fence);
+			let result = inner.compat.note(result).and_then(|()| inner.compat.count_frame());
+			result.map_err(|e| surface_error("queue_submit failed", e))?;
 		}
 
 		let swapchains = [inner.swapchain];
@@ -567,10 +562,8 @@ impl Swapchain for VkSwapchain {
 			.image_indices(&image_indices);
 
 		let res = unsafe {
-			inner
-				.swapchain_loader
-				.queue_present(inner.queue, &present_info)
-				.map_err(|e| surface_error("Failed to present", e))
+			let result = inner.swapchain_loader.queue_present(inner.queue, &present_info);
+			inner.compat.note(result).map_err(|e| surface_error("Failed to present", e))
 		};
 
 		self.current_frame = (self.current_frame + 1) % MAX_FRAMES_IN_FLIGHT;

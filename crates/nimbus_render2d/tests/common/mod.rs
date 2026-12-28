@@ -42,6 +42,7 @@ impl Gpu {
 		let device = match VkDevice::new_with_options("dynamic_texture", 0, 1, 0, 0, true) {
 			Ok(device) => device,
 			Err(e) => {
+				assert!(std::env::var_os("NIMBUS_TEST_NEEDS_GPU").is_none(), "no Vulkan device: {e}");
 				eprintln!("skipped, no Vulkan device: {e}");
 				return None;
 			}

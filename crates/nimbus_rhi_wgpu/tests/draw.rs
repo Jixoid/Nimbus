@@ -27,6 +27,7 @@ fn open() -> Option<WgpuDevice> {
 	match pollster::block_on(WgpuDevice::new()) {
 		Ok(device) => Some(device),
 		Err(e) => {
+			assert!(std::env::var_os("NIMBUS_TEST_NEEDS_GPU").is_none(), "no GPU: {e}");
 			eprintln!("skipped: {e}");
 			None
 		}
@@ -210,4 +211,31 @@ fn a_buffer_takes_data_at_any_offset() {
 	buffer.write_bytes(3, &[2; 7]).unwrap();
 	assert!(buffer.write_bytes(4, &[3; 7]).is_err());
 	buffer.mapped().unwrap()[9] = 4;
+}
+
+#[test]
+fn glyphs_of_earlier_frames_stay_and_a_full_atlas_starts_over() {
+	let Some(device) = open() else { return };
+	let write = |canvas: &mut Canvas2D, text: &str, size: f32, y: f32| {
+		canvas.draw(TextShape::new(text, Font::of(None, size), size, Vec2::new(4.0, y), color(WHITE)));
+	};
+	let both = |canvas: &mut Canvas2D| {
+		write(canvas, "old", 40.0, 0.0);
+		write(canvas, "NEW", 40.0, 60.0);
+	};
+	let expected = draw(&device, &[&both]);
+	let old = |canvas: &mut Canvas2D| write(canvas, "old", 40.0, 0.0);
+	assert!(draw(&device, &[&old, &both]).0 == expected.0);
+
+	let fill = |canvas: &mut Canvas2D| {
+		for size in 150..330 {
+			write(canvas, "M", size as f32, 0.0);
+		}
+		assert!(canvas.wants_frame());
+	};
+	let last = |canvas: &mut Canvas2D| {
+		both(canvas);
+		assert!(!canvas.wants_frame());
+	};
+	assert!(draw(&device, &[&old, &fill, &last]).0 == expected.0);
 }

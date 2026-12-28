@@ -14,6 +14,7 @@ use nimbus_rhi::{
 
 use crate::{CurveShape, RectShape, TextShape, TriangleShape};
 use crate::atlas::GlyphAtlas;
+use crate::glyphs;
 use crate::{CurveInstance, CurvePipeline};
 use crate::{RectInstance, RectPipeline};
 use crate::{GlyphInstance, TextPipeline};
@@ -142,6 +143,7 @@ impl Canvas2D {
 	}
 
 	pub fn clear_batches(&mut self) {
+		self.atlas.begin_frame();
 		self.rect_instances.clear();
 		self.glyph_instances.clear();
 		self.curve_instances.clear();
@@ -150,6 +152,11 @@ impl Canvas2D {
 		self.clip_stack.clear();
 		self.round_clip_stack.clear();
 		self.transform_stack.clear();
+	}
+
+	/// Whether the frame lacks glyphs that another one will have, as the atlas for them was full.
+	pub fn wants_frame(&self) -> bool {
+		self.atlas.wants_frame()
 	}
 
 	pub fn push_transform(&mut self, origin: [f32; 2], scale: [f32; 2], offset: [f32; 2]) {
@@ -222,6 +229,13 @@ impl Canvas2D {
 
 	pub fn current_clip(&self) -> Option<Rect<f32>> {
 		self.clip_stack.last().copied()
+	}
+
+	/// Whether nothing between these corners is inside the clip.
+	fn is_clipped_out(&self, min: [f32; 2], max: [f32; 2]) -> bool {
+		self
+			.current_clip()
+			.is_some_and(|clip| max[0] < clip.min.x || max[1] < clip.min.y || min[0] > clip.max.x || min[1] > clip.max.y)
 	}
 
 	fn batch_clip(&self) -> Clip {
@@ -499,6 +513,10 @@ impl DrawShape for RectShape {
 			let min = t.apply([x, y]);
 			shape.inst.rect = [min[0], min[1], w * t.scale[0], h * t.scale[1]];
 		}
+		let ([x, y, w, h], around) = (shape.inst.rect, shape.reach());
+		if canvas.is_clipped_out([x - around, y - around], [x + w + around, y + h + around]) {
+			return;
+		}
 		let clip = canvas.batch_clip();
 		let idx = canvas.rect_instances.len() as u32;
 		canvas.rect_instances.push(shape.inst);
@@ -596,40 +614,39 @@ impl<'a, 'fface> DrawShape for TextShape<'a, 'fface> {
 
 		let scale = canvas.scale_factor.max(0.5);
 		let phys_px = (shape.size * scale).round().max(1.0) as u32;
-		let mut pen_x = shape.pos[0];
-		let mut pen_y = shape.pos[1] + line_height * 0.8;
 		let clip = canvas.batch_clip();
 		let start_glyph_idx = canvas.glyph_instances.len() as u32;
 
-		for ch in shape.text.chars() {
-			if ch == '\n' {
-				pen_x = shape.pos[0];
-				pen_y += line_height;
+		let transform = canvas.current_transform();
+		let (atlas, instances) = (&mut canvas.atlas, &mut canvas.glyph_instances);
+		for (i, line) in shape.text.split('\n').enumerate() {
+			let base_y = shape.pos[1] + line_height * (0.8 + i as f32);
+			// Marks may be above and below the line.
+			let (top, bottom) = ([shape.pos[0] - line_height, base_y - line_height * 2.0], [f32::INFINITY, base_y + line_height * 2.0]);
+			let (top, bottom) = transform.map_or((top, bottom), |t| (t.apply(top), t.apply(bottom)));
+			if clip.rect.is_some_and(|clip| bottom[1] < clip.min.y || top[1] > clip.max.y || top[0] > clip.max.x) {
 				continue;
 			}
-
-			if let Some(glyph) = canvas.atlas.get_or_cache(shape.font.id(), ch, phys_px, &shape.font.face().inner) {
-				if glyph.size[0] > 0.0 && glyph.size[1] > 0.0 {
-					let mut gw = glyph.size[0] / scale;
-					let mut gh = glyph.size[1] / scale;
-					let mut gx = pen_x + glyph.offset[0] / scale;
-					let mut gy = pen_y - glyph.offset[1] / scale - gh;
-					if let Some(t) = canvas.current_transform() {
-						let min = t.apply([gx, gy]);
-						gx = min[0];
-						gy = min[1];
-						gw *= t.scale[0];
-						gh *= t.scale[1];
-					}
-
-					canvas.glyph_instances.push(GlyphInstance {
-						rect: [gx, gy, gw, gh],
-						uv_rect: glyph.uv_rect,
-						color: shape.color.to_array(),
-					});
+			glyphs::glyphs(shape.font.face(), line, phys_px as f32, |placed| {
+				let glyph = atlas.get_or_cache(shape.font, placed.origin, phys_px);
+				if glyph.size[0] <= 0.0 || glyph.size[1] <= 0.0 {
+					return;
 				}
-				pen_x += glyph.advance / scale;
-			}
+				let mut gw = glyph.size[0] / scale;
+				let mut gh = glyph.size[1] / scale;
+				let mut gx = shape.pos[0] + (placed.x + glyph.offset[0]) / scale;
+				let mut gy = base_y - (placed.y + glyph.offset[1]) / scale - gh;
+				if let Some(t) = transform {
+					[gx, gy] = t.apply([gx, gy]);
+					gw *= t.scale[0];
+					gh *= t.scale[1];
+				}
+				instances.push(GlyphInstance {
+					rect: [gx, gy, gw, gh],
+					uv_rect: glyph.uv_rect,
+					color: shape.color.to_array(),
+				});
+			});
 		}
 
 		let glyph_count = (canvas.glyph_instances.len() as u32) - start_glyph_idx;

@@ -8,6 +8,7 @@
 
 
 use std::debug_assert_matches;
+use std::ops::Range;
 
 use crate::{Buffer, Image2, RhiResult, TransferTime};
 
@@ -53,15 +54,22 @@ pub struct UploadImage2Builder<'a> {
 	pub dest: &'a mut dyn Image2,
 	pub time: Option<TransferTime>,
 	pub src: &'a [u8],
+	pub rows: Option<Range<u32>>,
 }
 
 impl<'a> UploadImage2Builder<'a> {
 	pub fn new(dest: &'a mut dyn Image2, src: &'a [u8]) -> Self {
-		Self { dest, time: None, src }
+		Self { dest, time: None, src, rows: None }
 	}
 
 	pub fn upload(self, uploader: &dyn Uploader) {
 		uploader.upload_image2(self);
+	}
+
+	/// `src` is only these rows, and the others stay. The whole image has to have been uploaded before.
+	pub fn rows(mut self, rows: Range<u32>) -> Self {
+		self.rows = Some(rows);
+		self
 	}
 
 	pub fn try_upload(self, uploader: &dyn Uploader) -> RhiResult<()> {

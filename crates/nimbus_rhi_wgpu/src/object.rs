@@ -243,22 +243,31 @@ impl Uploader for WgpuUploader {
 			return Ok(());
 		}
 		let (width, height) = image.extent();
+		let rows = desc.rows.unwrap_or(0..height);
 		let texel = image.texture.format().block_copy_size(None).unwrap_or(0);
-		if desc.src.len() as u64 != u64::from(texel) * u64::from(width) * u64::from(height) {
+		let pixels = u64::from(width) * u64::from(rows.end.saturating_sub(rows.start));
+		if rows.end > height || desc.src.len() as u64 != u64::from(texel) * pixels {
 			return Err(RhiError::BackendError(format!(
-				"{} bytes are not the pixels of a {width}x{height} image",
+				"{} bytes are not the pixels of the rows {rows:?} of a {width}x{height} image",
 				desc.src.len()
 			)));
 		}
 		self.device.inner().queue.write_texture(
-			image.texture.as_image_copy(),
+			wgpu::TexelCopyTextureInfo {
+				origin: wgpu::Origin3d { x: 0, y: rows.start, z: 0 },
+				..image.texture.as_image_copy()
+			},
 			desc.src,
 			wgpu::TexelCopyBufferLayout {
 				offset: 0,
 				bytes_per_row: Some(texel * width),
 				rows_per_image: None,
 			},
-			image.texture.size(),
+			wgpu::Extent3d {
+				width,
+				height: rows.end - rows.start,
+				depth_or_array_layers: 1,
+			},
 		);
 		Ok(())
 	}

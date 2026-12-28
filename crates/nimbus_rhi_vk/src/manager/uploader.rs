@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use ash::vk;
 
 use nimbus_rhi::{
-	AllocationCreate, AllocationLocation, Allocator, BufferBuilder, BufferUsage, Command, CommandManager, RhiResult, UploadBufferBuilder,
+	AllocationCreate, AllocationLocation, Allocator, BufferBuilder, BufferUsage, Command, CommandManager, RhiError, RhiResult, UploadBufferBuilder,
 	UploadImage2Builder, Uploader,
 };
 
@@ -116,6 +116,14 @@ impl Uploader for VkUploader {
 		}
 
 		let (width, height) = desc.dest.extent();
+		// What is in the image only stays if the old layout is told.
+		let (rows, old_layout) = match desc.rows {
+			Some(rows) => (rows, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL),
+			None => (0..height, vk::ImageLayout::UNDEFINED),
+		};
+		if rows.is_empty() || rows.end > height {
+			return Err(RhiError::BackendError(format!("The rows {rows:?} are not in a {width}x{height} image")));
+		}
 		let dst_img = (*desc.dest)
 			.as_any()
 			.downcast_ref::<VkImage2>()
@@ -141,7 +149,7 @@ impl Uploader for VkUploader {
 				.src_access_mask(vk::AccessFlags2::NONE)
 				.dst_stage_mask(vk::PipelineStageFlags2::TRANSFER)
 				.dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-				.old_layout(vk::ImageLayout::UNDEFINED)
+				.old_layout(old_layout)
 				.new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
 				.image(dst_img.handle())
 				.subresource_range(vk::ImageSubresourceRange {
@@ -171,8 +179,8 @@ impl Uploader for VkUploader {
 					base_array_layer: 0,
 					layer_count: 1,
 				})
-				.image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-				.image_extent(vk::Extent3D { width, height, depth: 1 });
+				.image_offset(vk::Offset3D { x: 0, y: rows.start as i32, z: 0 })
+				.image_extent(vk::Extent3D { width, height: rows.end - rows.start, depth: 1 });
 
 			unsafe {
 				self.device.cmd_copy_buffer_to_image(

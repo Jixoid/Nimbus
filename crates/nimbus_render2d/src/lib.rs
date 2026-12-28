@@ -13,7 +13,9 @@ pub mod font;
 pub mod shape;
 pub mod texture;
 
+mod glyphs;
 pub use atlas::*;
+pub use glyphs::{next_boundary, previous_boundary};
 pub use canvas::*;
 pub use font::*;
 pub use shape::*;

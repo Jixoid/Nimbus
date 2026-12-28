@@ -9,6 +9,11 @@ nimbus_math = { path = "../nimbus_math" }
 nimbus_rhi = { path = "../nimbus_rhi" }
 nimbus_except = { path = "../nimbus_except", default-features = false }
 fontdue = "0.9"
+swash = "0.2"
+unicode-segmentation = "1.13"
+
+[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]
+memmap2 = "0.9"
 
 [dev-dependencies]
 nimbus_rhi_vk = { path = "../nimbus_rhi_vk" }

@@ -27,6 +27,17 @@ pub struct CommandManagerInner {
 unsafe impl Send for CommandManagerInner {}
 unsafe impl Sync for CommandManagerInner {}
 
+impl CommandManagerInner {
+	/// Whether it went well. The application opens another device after a loss, so that is no reason to panic.
+	fn check(&self, what: &str, result: ash::prelude::VkResult<()>) -> bool {
+		match self.compat.note(result) {
+			Ok(()) => true,
+			Err(vk::Result::ERROR_DEVICE_LOST) => false,
+			Err(e) => panic!("{what} failed: {e}"),
+		}
+	}
+}
+
 impl Drop for CommandManagerInner {
 	fn drop(&mut self) {
 		if self.command_pool != vk::CommandPool::null() {
@@ -96,13 +107,8 @@ impl CommandManager for VkCommandManager {
 		let submits = [submit_info];
 
 		let _guard = self.inner.submit_lock.lock().unwrap();
-		unsafe {
-			self
-				.inner
-				.device
-				.queue_submit(self.inner.queue, &submits, vk::Fence::null())
-				.expect("queue_submit failed");
-		}
+		let result = unsafe { self.inner.device.queue_submit(self.inner.queue, &submits, vk::Fence::null()) };
+		self.inner.check("queue_submit", result);
 	}
 
 	fn submit_sync(&self, cmd: &dyn Command) {
@@ -122,22 +128,15 @@ impl CommandManager for VkCommandManager {
 
 		{
 			let _guard = self.inner.submit_lock.lock().unwrap();
-			unsafe {
-				self
-					.inner
-					.device
-					.queue_submit(self.inner.queue, &submits, fence)
-					.expect("queue_submit failed");
+			let result = unsafe { self.inner.device.queue_submit(self.inner.queue, &submits, fence) };
+			if !self.inner.check("queue_submit", result) {
+				unsafe { self.inner.device.destroy_fence(fence, None) };
+				return;
 			}
 		}
 
-		unsafe {
-			self
-				.inner
-				.device
-				.wait_for_fences(&[fence], true, u64::MAX)
-				.expect("wait_for_fences failed");
-			self.inner.device.destroy_fence(fence, None);
-		}
+		let result = unsafe { self.inner.device.wait_for_fences(&[fence], true, u64::MAX) };
+		self.inner.check("wait_for_fences", result);
+		unsafe { self.inner.device.destroy_fence(fence, None) };
 	}
 }
