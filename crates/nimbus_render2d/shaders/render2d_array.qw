@@ -26,7 +26,7 @@ pub fun rect_fs(
 	![loc = 4] border: vec4,
 	![loc = 5] shadow: vec4,
 	![loc = 6] shadow_offset: vec2,
-	![loc = 7] effects: vec3,
+	![loc = 7] effects: vec4,
 	![loc = 8, flat] texture_id: u32,
 	![push_constant] pc: Push,
 	![group = 0, binding = 0] textures: &[Texture2D],

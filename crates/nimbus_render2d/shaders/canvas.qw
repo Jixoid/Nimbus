@@ -37,8 +37,8 @@ pub struct RectVaryings {
 	![loc = 4] pub border: vec4;
 	![loc = 5] pub shadow: vec4;
 	![loc = 6] pub shadow_offset: vec2;
-	/// Border width, shadow blur and noise.
-	![loc = 7] pub effects: vec3;
+	/// Border width, shadow blur, noise, and 1 where the fill is a gradient.
+	![loc = 7] pub effects: vec4;
 	![loc = 8, flat] pub texture_id: u32;
 }
 
@@ -51,7 +51,7 @@ pub struct Rect {
 	pub border: vec4;
 	pub shadow: vec4;
 	pub shadow_offset: vec2;
-	pub effects: vec3;
+	pub effects: vec4;
 }
 
 /// The `texture_id` of a rectangle without a texture.
@@ -102,6 +102,14 @@ pub fun cover(color: vec4, coverage: f32) -> vec4 {
 }
 
 
+/// The color at `local`, on the way from `from` to `to` in the direction of `angle`. The corners of the rectangle have the ends. It
+/// changes evenly, so the corners of the triangles are enough to know it everywhere.
+pub fun gradient(from: vec4, to: vec4, angle: f32, local: vec2, half_size: vec2) -> vec4 {
+	let way = vec2::new(angle.cos(), angle.sin());
+	let length = (half_size.x * way.x.abs() + half_size.y * way.y.abs()) * 2.0;
+	from + (to - from) * (local.dot(way) / length.max(0.001) + 0.5)
+}
+
 /// Where a rectangle shows its texture.
 pub fun rect_uv(local: vec2, half_size: vec2) -> vec2 {
 	let size = (half_size * 2.0).max(vec2::splat(1.0));
@@ -138,6 +146,12 @@ pub fun rect_color(rect: Rect, texel: vec4) -> vec4 {
 	if noise > 0.0 {
 		let n = 0.5 + (hash(rect.local.floor()) - 0.5) * noise;
 		shape = vec4::new(overlay(shape.x, n), overlay(shape.y, n), overlay(shape.z, n), shape.w);
+	}
+
+	if rect.effects.w > 0.0 {
+		// Less than one step of the target, so that no bands show. A faint color needs more of it for the same effect.
+		let n = (hash(rect.local.floor()) - 0.5) / (255.0 * shape.w.max(0.1));
+		shape = vec4::new(shape.x + n, shape.y + n, shape.z + n, shape.w);
 	}
 
 	let alpha = shape.w * coverage;

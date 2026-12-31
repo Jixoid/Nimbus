@@ -29,6 +29,9 @@ pub fun rect_vs(
 	![loc = 5] shadow: vec4,
 	![loc = 6] noise: f32,
 	![loc = 7] texture_id: u32,
+	![loc = 8] gradient_to: vec4,
+	// 0 without a gradient.
+	![loc = 9] gradient_angle: f32,
 	![push_constant] pc: Push,
 ) -> RectVaryings {
 	let zero = vec2::splat(0.0);
@@ -37,16 +40,18 @@ pub fun rect_vs(
 	let max = bounds.:xy + bounds.:zw + pad + shadow.:xy.max(zero);
 	let pixel = min + (max - min) * corner(vertex);
 	let half_size = bounds.:zw * 0.5;
+	let local = pixel - bounds.:xy - half_size;
+	let is_gradient = gradient_angle > 0.0;
 	RectVaryings {
 		position: to_clip(pixel, pc.screen_size),
-		local: pixel - bounds.:xy - half_size,
+		local,
 		half_size,
 		radii,
-		fill,
+		fill: if is_gradient { gradient(fill, gradient_to, gradient_angle, local, half_size) } else { fill },
 		border,
 		shadow: shadow_color,
 		shadow_offset: shadow.:xy,
-		effects: vec3::new(shadow.z, shadow.w, noise),
+		effects: vec4::new(shadow.z, shadow.w, noise, if is_gradient { 1.0 } else { 0.0 }),
 		texture_id,
 	}
 }
@@ -61,7 +66,7 @@ pub fun rect_fs(
 	![loc = 4] border: vec4,
 	![loc = 5] shadow: vec4,
 	![loc = 6] shadow_offset: vec2,
-	![loc = 7] effects: vec3,
+	![loc = 7] effects: vec4,
 	![loc = 8, flat] texture_id: u32,
 	![push_constant] pc: Push,
 	![group = 0, binding = 0] texture: Texture2D,

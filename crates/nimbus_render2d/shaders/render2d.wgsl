@@ -19,7 +19,7 @@ struct qw_s1 {
 	f5: vec4<f32>,
 	f6: vec4<f32>,
 	f7: vec2<f32>,
-	f8: vec3<f32>,
+	f8: vec4<f32>,
 	f9: u32,
 }
 
@@ -43,7 +43,7 @@ struct qw_s3 {
 @group(0) @binding(0) var qw_r0_0: texture_2d<f32>;
 @group(0) @binding(1) var qw_r0_1: sampler;
 
-fn qw_f36(a0: f32) -> f32 {
+fn qw_f37(a0: f32) -> f32 {
 	var v44: f32;
 	var v45: f32;
 	let v4 = abs(a0);
@@ -80,7 +80,7 @@ fn qw_f36(a0: f32) -> f32 {
 	return v45;
 }
 
-fn qw_f14(a0: u32, a1: vec4<f32>, a2: vec2<f32>, a3: f32, a4: vec4<f32>, a5: qw_s0) -> qw_s3 {
+fn qw_f15(a0: u32, a1: vec4<f32>, a2: vec2<f32>, a3: f32, a4: vec4<f32>, a5: qw_s0) -> qw_s3 {
 	var v24: array<vec2<f32>, 6>;
 	let v46 = a1.xy;
 	let v43 = a1.zw;
@@ -140,6 +140,31 @@ fn qw_f4(a0: qw_s0, a1: vec4<f32>) -> f32 {
 	return v29;
 }
 
+fn qw_f8(a0: vec2<f32>) -> f32 {
+	let v0 = a0.x;
+	let v1 = (v0 * 0.1031f);
+	let v24 = floor(v1);
+	let v25 = (v1 - v24);
+	let v3 = a0.y;
+	let v4 = (v3 * 0.1031f);
+	let v22 = floor(v4);
+	let v23 = (v4 - v22);
+	let v21 = vec3<f32>(v25, v23, v25);
+	let v20 = vec3<f32>(v23, v25, v25);
+	let v8 = (v20 + vec3<f32>(33.33f, 33.33f, 33.33f));
+	let v9 = dot(v21, v8);
+	let v10 = vec3<f32>(v9, v9, v9);
+	let v11 = (v21 + v10);
+	let v12 = v11.x;
+	let v13 = v11.y;
+	let v14 = (v12 + v13);
+	let v15 = v11.z;
+	let v16 = (v14 * v15);
+	let v18 = floor(v16);
+	let v19 = (v16 - v18);
+	return v19;
+}
+
 fn qw_f3(a0: vec2<f32>, a1: vec2<f32>, a2: vec4<f32>) -> f32 {
 	let v3 = a0.y;
 	let v4 = (v3 > 0.0f);
@@ -180,53 +205,87 @@ struct qw_out_rect_vs {
 	@location(4) o5: vec4<f32>,
 	@location(5) o6: vec4<f32>,
 	@location(6) o7: vec2<f32>,
-	@location(7) o8: vec3<f32>,
+	@location(7) o8: vec4<f32>,
 	@location(8) @interpolate(flat) o9: u32,
 }
 
 @vertex
-fn rect_vs(@builtin(vertex_index) in_vertex_index: u32, @location(0) a1: vec4<f32>, @location(1) a2: vec4<f32>, @location(2) a3: vec4<f32>, @location(3) a4: vec4<f32>, @location(4) a5: vec4<f32>, @location(5) a6: vec4<f32>, @location(6) a7: f32, @location(7) a8: u32) -> qw_out_rect_vs {
-	var v66: array<vec2<f32>, 6>;
-	let a9 = qw_s0(bitcast<vec2<f32>>(qw_push[0].xy), qw_push[0].z, qw_push[0].w, bitcast<vec4<f32>>(qw_push[1]), bitcast<vec4<f32>>(qw_push[2]));
-	let v0 = a6.w;
-	let v1 = (v0 * 2.0f);
-	let v2 = vec2<f32>(v1, v1);
-	let v97 = a1.xy;
-	let v4 = (v97 - v2);
-	let v94 = a6.xy;
-	let v6 = -(v94);
-	let v7 = max(v6, vec2<f32>(0.0f, 0.0f));
-	let v8 = (v4 - v7);
-	let v88 = a1.zw;
-	let v11 = (v97 + v88);
-	let v12 = (v11 + v2);
-	let v14 = max(v94, vec2<f32>(0.0f, 0.0f));
-	let v15 = (v12 + v14);
-	let v16 = (v15 - v8);
-	v66 = array<vec2<f32>, 6>(vec2<f32>(0.0f, 0.0f), vec2<f32>(1.0f, 0.0f), vec2<f32>(0.0f, 1.0f), vec2<f32>(1.0f, 0.0f), vec2<f32>(1.0f, 1.0f), vec2<f32>(0.0f, 1.0f));
-	let v76 = v66[in_vertex_index];
-	let v18 = (v16 * v76);
-	let v19 = (v8 + v18);
-	let v21 = (v88 * vec2<f32>(0.5f, 0.5f));
-	let v22 = a9.f0;
-	let v56 = (v19 / v22);
-	let v57 = (v56 * vec2<f32>(2.0f, 2.0f));
-	let v58 = (v57 - vec2<f32>(1.0f, 1.0f));
-	let v59 = v58.x;
-	let v60 = v58.y;
-	let v25 = (v19 - v97);
-	let v26 = (v25 - v21);
-	let v28 = a6.z;
-	let v49 = vec3<f32>(v28, v0, a7);
-	let v46 = -(v60);
-	let v47 = vec4<f32>(v59, v46, 0.0f, 1.0f);
-	let v48 = qw_s1(v47, v26, v21, a2, a3, a4, a5, v94, v49, a8);
-	return qw_out_rect_vs(v48.f0, v48.f1, v48.f2, v48.f3, v48.f4, v48.f5, v48.f6, v48.f7, v48.f8, v48.f9);
+fn rect_vs(@builtin(vertex_index) in_vertex_index: u32, @location(0) a1: vec4<f32>, @location(1) a2: vec4<f32>, @location(2) a3: vec4<f32>, @location(3) a4: vec4<f32>, @location(4) a5: vec4<f32>, @location(5) a6: vec4<f32>, @location(6) a7: f32, @location(7) a8: u32, @location(8) a9: vec4<f32>, @location(9) a10: f32) -> qw_out_rect_vs {
+	var v94: array<vec2<f32>, 6>;
+	var v2: f32;
+	var v122: vec2<f32>;
+	var v23: vec2<f32>;
+	var v26: vec2<f32>;
+	var v27: bool;
+	var v84: f32;
+	var v85: f32;
+	var v126: vec4<f32>;
+	let a11 = qw_s0(bitcast<vec2<f32>>(qw_push[0].xy), qw_push[0].z, qw_push[0].w, bitcast<vec4<f32>>(qw_push[1]), bitcast<vec4<f32>>(qw_push[2]));
+	v2 = a6.w;
+	let v3 = (v2 * 2.0f);
+	let v4 = vec2<f32>(v3, v3);
+	let v125 = a1.xy;
+	let v6 = (v125 - v4);
+	v122 = a6.xy;
+	let v8 = -(v122);
+	let v9 = max(v8, vec2<f32>(0.0f, 0.0f));
+	let v10 = (v6 - v9);
+	let v116 = a1.zw;
+	let v13 = (v125 + v116);
+	let v14 = (v13 + v4);
+	let v16 = max(v122, vec2<f32>(0.0f, 0.0f));
+	let v17 = (v14 + v16);
+	let v18 = (v17 - v10);
+	v94 = array<vec2<f32>, 6>(vec2<f32>(0.0f, 0.0f), vec2<f32>(1.0f, 0.0f), vec2<f32>(0.0f, 1.0f), vec2<f32>(1.0f, 0.0f), vec2<f32>(1.0f, 1.0f), vec2<f32>(0.0f, 1.0f));
+	let v104 = v94[in_vertex_index];
+	let v20 = (v18 * v104);
+	let v21 = (v10 + v20);
+	v23 = (v116 * vec2<f32>(0.5f, 0.5f));
+	let v25 = (v21 - v125);
+	v26 = (v25 - v23);
+	v27 = (a10 > 0.0f);
+	let v28 = a11.f0;
+	let v81 = (v21 / v28);
+	let v82 = (v81 * vec2<f32>(2.0f, 2.0f));
+	let v83 = (v82 - vec2<f32>(1.0f, 1.0f));
+	v84 = v83.x;
+	v85 = v83.y;
+	if (v27) {
+		let v59 = cos(a10);
+		let v60 = sin(a10);
+		let v80 = vec2<f32>(v59, v60);
+		let v63 = abs(v59);
+		let v64 = v23.x;
+		let v65 = (v64 * v63);
+		let v67 = abs(v60);
+		let v68 = v23.y;
+		let v69 = (v68 * v67);
+		let v70 = (v65 + v69);
+		let v71 = (v70 * 2.0f);
+		let v72 = (a9 - a3);
+		let v73 = dot(v26, v80);
+		let v74 = max(v71, 0.001f);
+		let v75 = (v73 / v74);
+		let v76 = (v75 + 0.5f);
+		let v77 = vec4<f32>(v76, v76, v76, v76);
+		let v78 = (v72 * v77);
+		let v79 = (a3 + v78);
+		v126 = v79;
+	} else {
+		v126 = a3;
+	}
+	let v127 = select(0.0f, 1.0f, v27);
+	let v32 = a6.z;
+	let v55 = vec4<f32>(v32, v2, a7, v127);
+	let v52 = -(v85);
+	let v53 = vec4<f32>(v84, v52, 0.0f, 1.0f);
+	let v54 = qw_s1(v53, v26, v23, a2, v126, a4, a5, v122, v55, a8);
+	return qw_out_rect_vs(v54.f0, v54.f1, v54.f2, v54.f3, v54.f4, v54.f5, v54.f6, v54.f7, v54.f8, v54.f9);
 }
 
 @fragment
-fn rect_fs(@builtin(position) in_position: vec4<f32>, @location(0) a1: vec2<f32>, @location(1) a2: vec2<f32>, @location(2) a3: vec4<f32>, @location(3) a4: vec4<f32>, @location(4) a5: vec4<f32>, @location(5) a6: vec4<f32>, @location(6) a7: vec2<f32>, @location(7) a8: vec3<f32>, @location(8) @interpolate(flat) a9: u32) -> @location(0) vec4<f32> {
-	var v215: vec4<f32>;
+fn rect_fs(@builtin(position) in_position: vec4<f32>, @location(0) a1: vec2<f32>, @location(1) a2: vec2<f32>, @location(2) a3: vec4<f32>, @location(3) a4: vec4<f32>, @location(4) a5: vec4<f32>, @location(5) a6: vec4<f32>, @location(6) a7: vec2<f32>, @location(7) a8: vec4<f32>, @location(8) @interpolate(flat) a9: u32) -> @location(0) vec4<f32> {
+	var v220: vec4<f32>;
 	var v24: f32;
 	var v26: f32;
 	var v30: f32;
@@ -234,35 +293,36 @@ fn rect_fs(@builtin(position) in_position: vec4<f32>, @location(0) a1: vec2<f32>
 	var v34: f32;
 	var v36: f32;
 	var v38: vec4<f32>;
-	var v205: vec4<f32>;
+	var v210: vec4<f32>;
 	var v61: f32;
 	var v63: f32;
-	var v169: f32;
+	var v194: f32;
 	var v66: f32;
-	var v158: f32;
+	var v183: f32;
 	var v69: f32;
-	var v147: f32;
-	var v204: vec4<f32>;
-	var v76: f32;
-	var v79: f32;
-	var v101: f32;
-	var v102: f32;
-	var v208: vec4<f32>;
+	var v172: f32;
 	var v209: vec4<f32>;
+	var v208: vec4<f32>;
+	var v100: f32;
+	var v103: f32;
+	var v125: f32;
+	var v126: f32;
+	var v213: vec4<f32>;
+	var v214: vec4<f32>;
 	var v11: f32;
 	let a10 = qw_s0(bitcast<vec2<f32>>(qw_push[0].xy), qw_push[0].z, qw_push[0].w, bitcast<vec4<f32>>(qw_push[1]), bitcast<vec4<f32>>(qw_push[2]));
 	let v2 = (a9 != 4294967295u);
 	if (v2) {
-		let v210 = (a2 * vec2<f32>(2.0f, 2.0f));
-		let v211 = max(v210, vec2<f32>(1.0f, 1.0f));
-		let v212 = (a1 / v211);
-		let v213 = (v212 + vec2<f32>(0.5f, 0.5f));
+		let v215 = (a2 * vec2<f32>(2.0f, 2.0f));
+		let v216 = max(v215, vec2<f32>(1.0f, 1.0f));
+		let v217 = (a1 / v216);
+		let v218 = (v217 + vec2<f32>(0.5f, 0.5f));
 		let t0 = vec2<f32>(0.0f, 0.0f);
-		let v214 = clamp(v213, t0, vec2<f32>(1.0f, 1.0f));
-		let v4 = textureSample(qw_r0_0, qw_r0_1, v214);
-		v215 = v4;
+		let v219 = clamp(v218, t0, vec2<f32>(1.0f, 1.0f));
+		let v4 = textureSample(qw_r0_0, qw_r0_1, v219);
+		v220 = v4;
 	} else {
-		v215 = vec4<f32>(1.0f, 1.0f, 1.0f, 1.0f);
+		v220 = vec4<f32>(1.0f, 1.0f, 1.0f, 1.0f);
 	}
 	v24 = qw_f3(a1, a2, a3);
 	let v25 = fwidth(v24);
@@ -274,12 +334,12 @@ fn rect_fs(@builtin(position) in_position: vec4<f32>, @location(0) a1: vec2<f32>
 	v32 = a8.x;
 	v34 = a8.y;
 	v36 = a8.z;
-	v38 = (a4 * v215);
+	v38 = (a4 * v220);
 	let v39 = (v32 > 0.0f);
 	let v41 = a5.w;
 	let v42 = (v41 > 0.0f);
-	let v206 = (v39 & v42);
-	if (v206) {
+	let v211 = (v39 & v42);
+	if (v211) {
 		let v44 = (v24 + v32);
 		let v45 = (v44 / v26);
 		let v46 = (0.5f - v45);
@@ -289,144 +349,145 @@ fn rect_fs(@builtin(position) in_position: vec4<f32>, @location(0) a1: vec2<f32>
 		let v51 = vec4<f32>(v48, v48, v48, v48);
 		let v52 = (v50 * v51);
 		let v54 = (a5 + v52);
-		v205 = v54;
+		v210 = v54;
 	} else {
-		v205 = v38;
+		v210 = v38;
 	}
 	let v55 = (v36 > 0.0f);
 	if (v55) {
 		let v57 = floor(a1);
-		let v170 = v57.x;
-		let v171 = (v170 * 0.1031f);
-		let v194 = floor(v171);
-		let v195 = (v171 - v194);
-		let v173 = v57.y;
-		let v174 = (v173 * 0.1031f);
-		let v192 = floor(v174);
-		let v193 = (v174 - v192);
-		let v191 = vec3<f32>(v195, v193, v195);
-		let v190 = vec3<f32>(v193, v195, v195);
-		let v178 = (v190 + vec3<f32>(33.33f, 33.33f, 33.33f));
-		let v179 = dot(v191, v178);
-		let v180 = vec3<f32>(v179, v179, v179);
-		let v181 = (v191 + v180);
-		let v182 = v181.x;
-		let v183 = v181.y;
-		let v184 = (v182 + v183);
-		let v185 = v181.z;
-		let v186 = (v184 * v185);
-		let v188 = floor(v186);
-		let v189 = (v186 - v188);
-		let v59 = (v189 - 0.5f);
+		let v58 = qw_f8(v57);
+		let v59 = (v58 - 0.5f);
 		let v60 = (v59 * v36);
 		v61 = (0.5f + v60);
-		v63 = v205.x;
-		let v160 = (v63 < 0.5f);
-		if (v160) {
-			let v166 = (2.0f * v63);
-			let v167 = (v166 * v61);
-			v169 = v167;
+		v63 = v210.x;
+		let v185 = (v63 < 0.5f);
+		if (v185) {
+			let v191 = (2.0f * v63);
+			let v192 = (v191 * v61);
+			v194 = v192;
 		} else {
-			let v161 = (1.0f - v63);
-			let v162 = (2.0f * v161);
-			let v163 = (1.0f - v61);
-			let v164 = (v162 * v163);
-			let v165 = (1.0f - v164);
-			v169 = v165;
+			let v186 = (1.0f - v63);
+			let v187 = (2.0f * v186);
+			let v188 = (1.0f - v61);
+			let v189 = (v187 * v188);
+			let v190 = (1.0f - v189);
+			v194 = v190;
 		}
-		v66 = v205.y;
-		let v149 = (v66 < 0.5f);
-		if (v149) {
-			let v155 = (2.0f * v66);
-			let v156 = (v155 * v61);
-			v158 = v156;
+		v66 = v210.y;
+		let v174 = (v66 < 0.5f);
+		if (v174) {
+			let v180 = (2.0f * v66);
+			let v181 = (v180 * v61);
+			v183 = v181;
 		} else {
-			let v150 = (1.0f - v66);
-			let v151 = (2.0f * v150);
-			let v152 = (1.0f - v61);
-			let v153 = (v151 * v152);
-			let v154 = (1.0f - v153);
-			v158 = v154;
+			let v175 = (1.0f - v66);
+			let v176 = (2.0f * v175);
+			let v177 = (1.0f - v61);
+			let v178 = (v176 * v177);
+			let v179 = (1.0f - v178);
+			v183 = v179;
 		}
-		v69 = v205.z;
-		let v138 = (v69 < 0.5f);
-		if (v138) {
-			let v144 = (2.0f * v69);
-			let v145 = (v144 * v61);
-			v147 = v145;
+		v69 = v210.z;
+		let v163 = (v69 < 0.5f);
+		if (v163) {
+			let v169 = (2.0f * v69);
+			let v170 = (v169 * v61);
+			v172 = v170;
 		} else {
-			let v139 = (1.0f - v69);
-			let v140 = (2.0f * v139);
-			let v141 = (1.0f - v61);
-			let v142 = (v140 * v141);
-			let v143 = (1.0f - v142);
-			v147 = v143;
+			let v164 = (1.0f - v69);
+			let v165 = (2.0f * v164);
+			let v166 = (1.0f - v61);
+			let v167 = (v165 * v166);
+			let v168 = (1.0f - v167);
+			v172 = v168;
 		}
-		let v72 = v205.w;
-		let v136 = vec4<f32>(v169, v158, v147, v72);
-		v204 = v136;
+		let v72 = v210.w;
+		let v161 = vec4<f32>(v194, v183, v172, v72);
+		v209 = v161;
 	} else {
-		v204 = v205;
+		v209 = v210;
 	}
-	let v75 = v204.w;
-	v76 = (v75 * v30);
-	let v77 = (v34 <= 0.0f);
-	v79 = a6.w;
-	let v80 = (v79 <= 0.0f);
-	let v207 = (v77 | v80);
-	if (v207) {
-		let v120 = v204.x;
-		let v122 = v204.y;
-		let v124 = v204.z;
-		let v135 = vec4<f32>(v120, v122, v124, v76);
-		v209 = v135;
+	let v75 = a8.w;
+	let v76 = (v75 > 0.0f);
+	if (v76) {
+		let v78 = floor(a1);
+		let v79 = qw_f8(v78);
+		let v80 = (v79 - 0.5f);
+		let v82 = v209.w;
+		let v83 = max(v82, 0.1f);
+		let v84 = (255.0f * v83);
+		let v85 = (v80 / v84);
+		let v87 = v209.x;
+		let v88 = (v87 + v85);
+		let v90 = v209.y;
+		let v91 = (v90 + v85);
+		let v93 = v209.z;
+		let v94 = (v93 + v85);
+		let v160 = vec4<f32>(v88, v91, v94, v82);
+		v208 = v160;
 	} else {
-		let v84 = (a1 - a7);
-		let v87 = qw_f3(v84, a2, a3);
-		let v88 = (v34 * 2.0f);
-		let v89 = (v87 / v88);
-		let v90 = (0.5f - v89);
-		let v91 = max(v90, 0.0f);
-		let v92 = min(v91, 1.0f);
-		let v93 = (v92 * v92);
-		let v94 = (2.0f * v92);
-		let v95 = (3.0f - v94);
-		let v96 = (v93 * v95);
-		let v99 = (v96 * v79);
-		let v100 = (1.0f - v76);
-		v101 = (v99 * v100);
-		v102 = (v76 + v101);
-		let v103 = (v102 <= 0.0001f);
-		if (v103) {
-			v208 = vec4<f32>(0.0f, 0.0f, 0.0f, 0.0f);
+		v208 = v209;
+	}
+	let v99 = v208.w;
+	v100 = (v99 * v30);
+	let v101 = (v34 <= 0.0f);
+	v103 = a6.w;
+	let v104 = (v103 <= 0.0f);
+	let v212 = (v101 | v104);
+	if (v212) {
+		let v144 = v208.x;
+		let v146 = v208.y;
+		let v148 = v208.z;
+		let v159 = vec4<f32>(v144, v146, v148, v100);
+		v214 = v159;
+	} else {
+		let v108 = (a1 - a7);
+		let v111 = qw_f3(v108, a2, a3);
+		let v112 = (v34 * 2.0f);
+		let v113 = (v111 / v112);
+		let v114 = (0.5f - v113);
+		let v115 = max(v114, 0.0f);
+		let v116 = min(v115, 1.0f);
+		let v117 = (v116 * v116);
+		let v118 = (2.0f * v116);
+		let v119 = (3.0f - v118);
+		let v120 = (v117 * v119);
+		let v123 = (v120 * v103);
+		let v124 = (1.0f - v100);
+		v125 = (v123 * v124);
+		v126 = (v100 + v125);
+		let v127 = (v126 <= 0.0001f);
+		if (v127) {
+			v213 = vec4<f32>(0.0f, 0.0f, 0.0f, 0.0f);
 		} else {
-			let v134 = v204.xyz;
-			let v106 = vec3<f32>(v76, v76, v76);
-			let v107 = (v134 * v106);
-			let v130 = a6.xyz;
-			let v110 = vec3<f32>(v101, v101, v101);
-			let v111 = (v130 * v110);
-			let v112 = (v107 + v111);
-			let v113 = vec3<f32>(v102, v102, v102);
-			let v114 = (v112 / v113);
-			let v115 = v114.x;
-			let v116 = v114.y;
-			let v117 = v114.z;
-			let v126 = vec4<f32>(v115, v116, v117, v102);
-			v208 = v126;
+			let v158 = v208.xyz;
+			let v130 = vec3<f32>(v100, v100, v100);
+			let v131 = (v158 * v130);
+			let v154 = a6.xyz;
+			let v134 = vec3<f32>(v125, v125, v125);
+			let v135 = (v154 * v134);
+			let v136 = (v131 + v135);
+			let v137 = vec3<f32>(v126, v126, v126);
+			let v138 = (v136 / v137);
+			let v139 = v138.x;
+			let v140 = v138.y;
+			let v141 = v138.z;
+			let v150 = vec4<f32>(v139, v140, v141, v126);
+			v213 = v150;
 		}
-		v209 = v208;
+		v214 = v213;
 	}
 	let v8 = qw_f4(a10, in_position);
-	let v10 = v209.w;
+	let v10 = v214.w;
 	v11 = (v10 * v8);
 	let v12 = (v11 <= 0.001f);
 	if (v12) {
 		discard;
 	}
-	let v13 = v209.x;
-	let v14 = v209.y;
-	let v15 = v209.z;
+	let v13 = v214.x;
+	let v14 = v214.y;
+	let v15 = v214.z;
 	let v17 = vec4<f32>(v13, v14, v15, v11);
 	return v17;
 }
@@ -501,7 +562,7 @@ fn curve_vs(@builtin(vertex_index) in_vertex_index: u32, @location(0) a1: vec4<f
 	let v20 = a2.xy;
 	let v1 = a2.z;
 	let v2 = (v1 * 0.5f);
-	let v3 = qw_f14(in_vertex_index, a1, v20, v2, a3, a4);
+	let v3 = qw_f15(in_vertex_index, a1, v20, v2, a3, a4);
 	let v4 = v3.f0;
 	let v5 = v3.f1;
 	let v6 = v3.f2;
@@ -646,13 +707,13 @@ fn curve_fs(@builtin(position) in_position: vec4<f32>, @location(0) a1: vec2<f32
 			let v125 = (v117 > 0.0f);
 			if (v125) {
 				let v140 = (v115 / v117);
-				let v141 = qw_f36(v140);
+				let v141 = qw_f37(v140);
 				v146 = v141;
 			} else {
 				let v126 = (v117 < 0.0f);
 				if (v126) {
 					let v132 = (v115 / v117);
-					let v133 = qw_f36(v132);
+					let v133 = qw_f37(v132);
 					let v134 = (v115 < 0.0f);
 					let v138 = (v133 - 3.1415927f);
 					let v136 = (v133 + 3.1415927f);
@@ -739,7 +800,7 @@ fn tri_vs(@builtin(vertex_index) in_vertex_index: u32, @location(0) a1: vec4<f32
 	let v20 = a2.xy;
 	let v1 = a2.z;
 	let v2 = max(v1, 0.0f);
-	let v3 = qw_f14(in_vertex_index, a1, v20, v2, a3, a4);
+	let v3 = qw_f15(in_vertex_index, a1, v20, v2, a3, a4);
 	let v4 = v3.f0;
 	let v5 = v3.f1;
 	let v6 = v3.f2;

@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use nimbus_math::{Color, Rect, Vec2};
@@ -26,7 +27,10 @@ pub struct RectInstance {
 	shadow_blur: f32,
 	noise: f32,
 	pub(crate) texture_id: u32,
-	_pad: [f32; 2],
+	/// RGBA
+	gradient_to: [u8; 4],
+	/// In radians, more than 0. It is 0 without a gradient.
+	gradient_angle: f32,
 }
 
 const _: () = {
@@ -53,11 +57,21 @@ impl RectShape {
 				shadow_blur: 0.0,
 				noise: 0.0,
 				texture_id: u32::MAX,
-				_pad: [0.0; 2],
+				gradient_to: [0; 4],
+				gradient_angle: 0.0,
 			},
 		}
 	}
 
+
+	/// The fill turns into `to` on the way through the rectangle. `angle` is in radians: 0 goes to the right, a quarter turn down.
+	/// To fade out, `to` is the same color with an alpha of 0.
+	pub fn gradient(mut self, to: Color<f32>, angle: f32) -> Self {
+		let angle = angle.rem_euclid(TAU);
+		self.inst.gradient_to = to.to_array().map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
+		self.inst.gradient_angle = if angle > 0.0 { angle } else { TAU };
+		self
+	}
 
 	pub fn border(mut self, color: Color<f32>, width: f32) -> Self {
 		self.inst.border_color = color.to_array();
@@ -115,6 +129,8 @@ impl RectPipeline {
 			(5, Format::V4Float32, 80),
 			(6, Format::Float32, 96),
 			(7, Format::Int32U, 100),
+			(8, Format::V4Norm8U, 104),
+			(9, Format::Float32, 108),
 		];
 		Self {
 			pipeline: super::pipeline::<RectInstance>(pipeline_manager, color_format, texture_array, "rect", &attributes),

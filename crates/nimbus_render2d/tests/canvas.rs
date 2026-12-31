@@ -155,6 +155,47 @@ fn every_shape_lands_where_it_was_asked_for() {
 }
 
 #[test]
+fn a_gradient_goes_evenly_from_one_color_to_the_other() {
+	use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+	let Some(gpu) = Gpu::open() else { return };
+	let (red, blue) = (Color::new(1.0, 0.0, 0.0, 1.0), Color::new(0.0, 0.0, 1.0, 1.0));
+	let square = |x: f32, y: f32| RectShape::new(Rect::new(x, y, 100.0, 100.0), red);
+	let pixels = draw(&gpu, |canvas| {
+		canvas.draw(square(0.0, 0.0).gradient(blue, 0.0));
+		// What lies around it does not shift the colors.
+		canvas.draw(square(110.0, 10.0).gradient(blue, FRAC_PI_2).shadow(Color::new(0.0, 0.0, 0.0, 1.0), Vec2::new(0.0, 9.0), 12.0));
+		canvas.draw(square(0.0, 130.0).gradient(blue, PI + FRAC_PI_4));
+		canvas.draw(square(120.0, 140.0).gradient(Color::new(1.0, 0.0, 0.0, 0.0), 0.0));
+	});
+	let is_near = |x: u32, y: u32, red: i32, blue: i32| {
+		let [r, _, b, _] = pixels.at(x, y).map(i32::from);
+		assert!((r - red).abs() <= 3 && (b - blue).abs() <= 3, "{x} {y}: {r} {b}");
+	};
+	for (part, red) in [(0, 254), (25, 190), (50, 126), (99, 1)] {
+		is_near(part, 50, red, 255 - red);
+		is_near(160, 10 + part, red, 255 - red);
+		is_near(120 + part, 190, red, 0);
+	}
+	// Beside the corners, whose own pixels are soft.
+	is_near(98, 228, 251, 4);
+	is_near(1, 131, 4, 251);
+	is_near(98, 131, 127, 127);
+}
+
+#[test]
+fn a_faint_gradient_has_no_bands() {
+	let Some(gpu) = Gpu::open() else { return };
+	let gray = |light: f32| Color::new(light, light, light, 1.0);
+	let pixels = draw(&gpu, |canvas| {
+		canvas.draw(RectShape::new(Rect::new(0.0, 0.0, 256.0, 256.0), gray(0.10)).gradient(gray(0.11), std::f32::consts::FRAC_PI_2));
+	});
+	// Between two steps some pixels of a row have one and some the other, more and more of them.
+	let row = |y: u32| (0..SIZE).map(|x| f32::from(pixels.at(x, y)[0])).sum::<f32>() / SIZE as f32;
+	let light: Vec<f32> = (0..8).map(|i| (0..16).map(|y| row(i * 32 + y)).sum::<f32>() / 16.0).collect();
+	assert!(light.windows(2).all(|two| two[1] - two[0] > 0.15 && two[1] - two[0] < 0.5), "{light:?}");
+}
+
+#[test]
 fn every_rect_gets_its_own_texture() {
 	let Some(gpu) = Gpu::open() else { return };
 	let textures = [RED, GREEN, BLUE].map(|rgba| one_color(&gpu, rgba));
