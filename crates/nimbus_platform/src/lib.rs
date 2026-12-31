@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+pub mod animation;
 pub mod back;
 pub mod clipboard;
 pub mod dialog;
@@ -21,6 +22,7 @@ pub mod text_panel;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
+pub use animation::*;
 pub use back::*;
 pub use clipboard::*;
 pub use dialog::*;

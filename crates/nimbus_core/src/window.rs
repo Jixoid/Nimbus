@@ -22,6 +22,7 @@ use nimbus_platform::{Display, DisplayOptions, WindowIcon, WindowStyle};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_rhi::{Allocator, Command, CommandManager, Device, PipelineManager, Uploader};
 
+use crate::fling::{Fling, VelocityTracker};
 use crate::preedit::{self, Preedit};
 use crate::pen::{Pen, PenGesture, PenButtons, PenSample, PenTool};
 use crate::anim::{Animated, Easing, Interpolate};
@@ -49,6 +50,7 @@ pub struct WindowBuilder {
 	icon: Option<WindowIcon>,
 	app_id: Option<String>,
 	edge_to_edge: bool,
+	transparent: bool,
 }
 
 impl WindowBuilder {
@@ -65,6 +67,7 @@ impl WindowBuilder {
 			icon: None,
 			app_id: None,
 			edge_to_edge: false,
+			transparent: false,
 		}
 	}
 
@@ -127,6 +130,13 @@ impl WindowBuilder {
 		self
 	}
 
+	/// Shows what is behind the window, such as the wallpaper behind a launcher, unless the page has a background color.
+	/// On Android the theme of the activity and the format of its window have to allow it too.
+	pub fn transparent(mut self, transparent: bool) -> Self {
+		self.transparent = transparent;
+		self
+	}
+
 	pub fn build(self) -> Window {
 		let mut tree = UiTree::new();
 		tree.set_clipboard(nimbus_platform::Clipboard::system());
@@ -144,6 +154,7 @@ impl WindowBuilder {
 			icon: self.icon,
 			app_id: self.app_id,
 			edge_to_edge: self.edge_to_edge,
+			transparent: self.transparent,
 			insets: SystemInsets::default(),
 			dark_bar_icons: None,
 			tree,
@@ -196,6 +207,7 @@ pub struct Window {
 	pub icon: Option<WindowIcon>,
 	pub app_id: Option<String>,
 	pub(crate) edge_to_edge: bool,
+	pub(crate) transparent: bool,
 	pub(crate) insets: SystemInsets,
 	pub(crate) dark_bar_icons: Option<bool>,
 	pub tree: UiTree,
@@ -285,9 +297,10 @@ pub(crate) struct TouchGestureState {
 	pub gesture: TouchGesture,
 	/// Whether the finger already rested for long enough.
 	pub was_held: bool,
-	pub velocity: Vec2<f32>,
+	pub velocity: VelocityTracker,
+	/// What moves on by itself, with `fling`.
 	pub fling_target: Option<crate::ObjectID>,
-	pub last_fling_time: nimbus_except::Instant,
+	pub fling: Option<Fling>,
 }
 
 /// How long after the pen was seen last a finger is still taken for the palm of the hand.
@@ -323,9 +336,9 @@ impl Default for TouchGestureState {
 			last_time: now,
 			gesture: TouchGesture::Undecided,
 			was_held: false,
-			velocity: Vec2::ZERO,
+			velocity: VelocityTracker::default(),
 			fling_target: None,
-			last_fling_time: now,
+			fling: None,
 		}
 	}
 }
@@ -1321,7 +1334,9 @@ impl Window {
 				if self.back_gesture.active {
 					return (false, false);
 				}
-				self.touch.fling_target = None;
+				if self.touch.fling_target.take().is_none() {
+					self.touch.fling = None;
+				}
 				if self.touch.finger_id.is_none() {
 					self.touch.start_time = now;
 					self.touch.finger_id = Some(touch.id);
@@ -1329,7 +1344,8 @@ impl Window {
 					self.touch.last_pos = pos;
 					self.touch.last_time = now;
 					self.touch.gesture = TouchGesture::Undecided;
-					self.touch.velocity = Vec2::ZERO;
+					self.touch.velocity.clear();
+					self.touch.velocity.add(now, pos);
 					self.touch.was_held = false;
 					if self.grab_handle(pos) {
 						self.touch.gesture = TouchGesture::Handle;
@@ -1408,14 +1424,7 @@ impl Window {
 				}
 				if self.touch.finger_id == Some(touch.id) {
 					let delta = pos - self.touch.last_pos;
-					let dt = now.duration_since(self.touch.last_time).as_secs_f32().max(0.001);
-					if dt < 0.15 {
-						let inst_vel = Vec2::new(delta.x / dt, delta.y / dt);
-						self.touch.velocity = Vec2::new(
-							self.touch.velocity.x * 0.6 + inst_vel.x * 0.4,
-							self.touch.velocity.y * 0.6 + inst_vel.y * 0.4,
-						);
-					}
+					self.touch.velocity.add(now, pos);
 					self.touch.last_pos = pos;
 					self.touch.last_time = now;
 
@@ -1470,12 +1479,14 @@ impl Window {
 						self.touch.second_finger_id = None;
 						self.touch.gesture = TouchGesture::Undecided;
 						self.touch.start_pos = self.touch.last_pos;
+						self.touch.velocity.clear();
 						return (true, false);
 					}
 					if self.touch.finger_id == Some(touch.id) {
 						self.touch.finger_id = self.touch.second_finger_id.take();
 						self.touch.last_pos = self.touch.second_last_pos;
 						self.touch.start_pos = self.touch.second_last_pos;
+						self.touch.velocity.clear();
 						self.touch.gesture = TouchGesture::Undecided;
 						return (true, false);
 					}
@@ -1487,10 +1498,12 @@ impl Window {
 						if self.tree.dispatch_touch_scroll_end(target) {
 							redraw_needed = true;
 						}
-						let speed = (self.touch.velocity.x * self.touch.velocity.x + self.touch.velocity.y * self.touch.velocity.y).sqrt();
-						if touch.phase == TouchPhase::Ended && speed > 80.0 {
+						let velocity = self.touch.velocity.velocity(now);
+						// From the last movement on, or the content would rest for a frame.
+						let fling = Fling::new(self.touch.last_time, velocity, self.touch.fling.take(), self.touch.start_time);
+						if touch.phase == TouchPhase::Ended && !fling.is_over(now) {
 							self.touch.fling_target = Some(target);
-							self.touch.last_fling_time = now;
+							self.touch.fling = Some(fling);
 							redraw_needed = true;
 						}
 					} else if prev == TouchGesture::Handle {
@@ -1525,28 +1538,35 @@ impl Window {
 		self.tree.dispatch_pointer_move(Vec2::new(-1.0, -1.0))
 	}
 
+	fn advance_fling(&mut self, now: nimbus_except::Instant) {
+		let (Some(target), Some(fling)) = (self.touch.fling_target, &mut self.touch.fling) else { return };
+		let is_over = fling.is_over(now);
+		let velocity = fling.velocity(now);
+		let delta = fling.step(now);
+		// The first frame may come at once, when there is no way to go yet.
+		let handled = if delta == Vec2::ZERO {
+			true
+		} else {
+			// A pen that is lifted hovers, which is no touch.
+			let was_touch = std::mem::replace(&mut self.tree.is_touch, true);
+			self.tree.fling_velocity = Some(velocity);
+			let handled = self.tree.dispatch_pointer_scroll_to(target, delta);
+			self.tree.fling_velocity = None;
+			self.tree.is_touch = was_touch;
+			handled
+		};
+		if is_over || !handled {
+			self.touch.fling_target = None;
+			self.touch.fling = None;
+		} else {
+			self.tree.needs_redraw = true;
+		}
+	}
+
 	pub(crate) fn render_frame(&mut self, device: &dyn Device, allocator: &dyn Allocator, uploader: &dyn Uploader, theme: &Theme) {
 		self.process_tasks();
 
-		if let Some(target) = self.touch.fling_target {
-			let now = nimbus_except::Instant::now();
-			let dt = now.duration_since(self.touch.last_fling_time).as_secs_f32().clamp(0.001, 0.05);
-			self.touch.last_fling_time = now;
-			let delta = Vec2::new(self.touch.velocity.x * dt, self.touch.velocity.y * dt);
-			// A pen that is lifted hovers, which is no touch.
-			let was_touch = std::mem::replace(&mut self.tree.is_touch, true);
-			let handled = self.tree.dispatch_pointer_scroll_to(target, delta);
-			self.tree.is_touch = was_touch;
-			let decay = (-5.5 * dt).exp();
-			self.touch.velocity.x *= decay;
-			self.touch.velocity.y *= decay;
-			let speed = (self.touch.velocity.x * self.touch.velocity.x + self.touch.velocity.y * self.touch.velocity.y).sqrt();
-			if !handled || speed < 20.0 {
-				self.touch.fling_target = None;
-			} else {
-				self.tree.needs_redraw = true;
-			}
-		}
+		self.advance_fling(nimbus_except::Instant::now());
 
 		let (display, canvas) = match (&mut self.display, &mut self.canvas) {
 			(Some(d), Some(c)) => (d, c),
@@ -1617,7 +1637,9 @@ impl Window {
 			self.tree.update_layout(window_rect, insets, self.edge_to_edge);
 		}
 
-		let page_color = self.tree.page_color(theme).unwrap_or(theme.monet.surface.container_lowest);
+		let own_color = self.tree.page_color(theme);
+		let is_see_through = csd_margin > 0.0 || (self.transparent && own_color.is_none());
+		let page_color = own_color.unwrap_or(theme.monet.surface.container_lowest);
 		let dark_bar_icons = page_color.to_oklch().0 > 0.6;
 		if self.dark_bar_icons != Some(dark_bar_icons) {
 			self.dark_bar_icons = Some(dark_bar_icons);
@@ -1677,7 +1699,7 @@ impl Window {
 		// Record graphics pass
 		let frame = self.frame_index;
 		let cmd = &mut self.cmd_buffers[frame];
-		let clear_color = if csd_margin > 0.0 {
+		let clear_color = if is_see_through {
 			Vec4::new(0.0, 0.0, 0.0, 0.0)
 		} else {
 			Vec4::new(page_color.r, page_color.g, page_color.b, 1.0)
@@ -1933,6 +1955,21 @@ mod tests {
 		assert_eq!(window.tree.focused_node, None);
 		let events: Vec<_> = window.tree.get_widget::<Field>(field).unwrap().events.iter().map(|e| e.0).collect();
 		assert_eq!(events, ["press", "scroll", "cancel"]);
+	}
+
+	#[test]
+	fn only_a_finger_that_still_moves_sets_content_in_motion() {
+		for (pause, moves_on) in [(0, true), (80, false)] {
+			let (mut window, field) = phone_with_field();
+			touch(&mut window, TouchPhase::Started, 1000.0, None);
+			for step in 1..=5 {
+				std::thread::sleep(Duration::from_millis(8));
+				touch(&mut window, TouchPhase::Moved, 1000.0 - 60.0 * step as f64, None);
+			}
+			std::thread::sleep(Duration::from_millis(pause));
+			touch(&mut window, TouchPhase::Ended, 700.0, None);
+			assert_eq!(window.touch.fling_target, moves_on.then_some(field), "after {pause} ms");
+		}
 	}
 
 	#[test]

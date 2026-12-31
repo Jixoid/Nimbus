@@ -337,12 +337,14 @@ impl Application {
 		#[cfg(feature = "i18n")]
 		nimbus_i18n::set_waker(waker.clone());
 
+		nimbus_platform::watch_animation_scale();
 		let reduced_motion = Arc::new(AtomicBool::new(false));
 		let theme_sub = if self.follow_system_theme {
 			let queue = self.task_queue.clone();
 			let rm = reduced_motion.clone();
 			Some(Monet::subscribe(move |monet, is_reduced_motion| {
 				rm.store(is_reduced_motion, Ordering::Relaxed);
+				crate::anim::set_reduced_motion(is_reduced_motion);
 				queue.push_theme(move |theme| {
 					theme.monet = monet;
 				});

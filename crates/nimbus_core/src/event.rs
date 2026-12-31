@@ -212,6 +212,7 @@ pub struct EventCtx<'a> {
 	pub(crate) is_focused: bool,
 	pub(crate) pressure: Option<f32>,
 	pub(crate) is_touch: bool,
+	pub(crate) fling_velocity: Option<Vec2<f32>>,
 	pub(crate) pen: Option<Pen>,
 	pub(crate) samples: Rc<[PenSample]>,
 	pub(crate) has_pen: bool,
@@ -235,6 +236,7 @@ impl<'a> EventCtx<'a> {
 			is_focused: false,
 			pressure: None,
 			is_touch: false,
+			fling_velocity: None,
 			pen: None,
 			samples: Rc::default(),
 			has_pen: false,
@@ -269,6 +271,12 @@ impl<'a> EventCtx<'a> {
 	/// Whether the event comes from a finger or pen on the screen, also the scrolling that goes on after it is lifted.
 	pub fn is_touch(&self) -> bool {
 		self.is_touch
+	}
+
+	/// How fast scrolling goes on after the finger was lifted, in points per second. `None` for all other events. Such
+	/// scrolling is smooth already.
+	pub fn fling_velocity(&self) -> Option<Vec2<f32>> {
+		self.fling_velocity
 	}
 
 	/// The pen the event comes from, also when it only hovers. `None` for a mouse and fingers.

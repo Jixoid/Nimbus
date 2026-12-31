@@ -182,6 +182,11 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 					fn_ptr: native_on_insets as *mut c_void,
 				},
 				NativeMethod {
+					name: "nativeOnAnimationScale".into(),
+					sig: "(F)V".into(),
+					fn_ptr: native_on_animation_scale as *mut c_void,
+				},
+				NativeMethod {
 					name: "nativeOnPermissionResult".into(),
 					sig: "(J[Ljava/lang/String;[Z)V".into(),
 					fn_ptr: native_on_permission_result as *mut c_void,
@@ -220,8 +225,13 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 			if let Err(e) = env.register_native_methods(&cls, &natives) {
 				nimbus_warn!("Failed to register NimbusActivity native methods (using plain NativeActivity?): {e}");
 				let _ = env.exception_clear();
-			} else if let Err(e) = env.call_method(&activity_global, "startInsets", "()V", &[]) {
-				nimbus_warn!("Failed to ask for the window insets: {e}");
+			} else {
+				for start in ["startInsets", "startAnimationScale"] {
+					if let Err(e) = env.call_method(&activity_global, start, "()V", &[]) {
+						let _ = env.exception_clear();
+						nimbus_warn!("Failed to call {start}: {e}");
+					}
+				}
 			}
 		}
 
@@ -621,6 +631,10 @@ pub fn set_clipboard_text(text: &str) {
 		let _ = env.exception_clear();
 		nimbus_warn!("Failed to write the clipboard: {e}");
 	}
+}
+
+extern "system" fn native_on_animation_scale(_env: JNIEnv<'_>, _class: JClass<'_>, scale: jni::sys::jfloat) {
+	crate::animation::set_system_animation_scale(scale);
 }
 
 #[allow(clippy::too_many_arguments)]

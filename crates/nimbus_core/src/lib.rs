@@ -15,6 +15,7 @@ pub mod back;
 pub mod dnd;
 pub mod draw;
 pub mod event;
+mod fling;
 #[cfg(all(feature = "gamepad", any(target_os = "linux", target_os = "windows")))]
 mod gamepad;
 mod gpu;
@@ -36,12 +37,13 @@ pub mod tree;
 pub mod widget;
 pub mod window;
 
-pub use anim::{Animated, Easing, Interpolate, Spring};
+pub use anim::{Animated, Easing, Interpolate, Spring, animation_scale, set_animation_scale};
 pub use app::{AppContext, Application, PreRenderRhi, PreRenderRhiCallback};
 pub use back::{BackAnimator, BackEdge, BackEvent, BackStep};
 pub use dnd::{DRAG_THRESHOLD_PX, DragPayload, DragPreview, DragSession, DropEffect};
 pub use draw::DrawCtx;
 pub use event::{ButtonState, Cursor, EventCtx, EventResponse, InputEvent, InputKind, Message, MessageTarget, MouseButton};
+pub use fling::fling_distance;
 pub use id::{ObjectID, WindowHandle};
 pub use layout::{BoxConstraints, LayoutCtx};
 pub use method::{ActionCallback, FromMethodArg, IntoMethod, MethodCallback, MethodTable};

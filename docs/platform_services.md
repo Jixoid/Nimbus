@@ -59,6 +59,16 @@ let _ = Notification::new("Download Complete")
 
 On Android 13+ (API 33+), declare and request `android.permission.POST_NOTIFICATIONS` before posting user-visible notifications.
 
+## Animation Speed (`nimbus_platform::animation`)
+
+Every `Animated` takes as long as the user wants: `animation_scale()` is the setting of the system times that of the application (`set_animation_scale`). 0.5 is twice as fast, and 0 ends animations at once.
+
+- **Android:** `ANIMATOR_DURATION_SCALE`, the animator duration in the developer options.
+- **KDE:** `AnimationDurationFactor`, through the settings portal.
+- **Others:** only whether motion is reduced, so the scale is 1 or 0. This needs `follow_system_theme`.
+
+Scrolling that goes on after a finger was lifted, long presses and the like keep their speed. `Animated::set_target_spring_from` goes on with the speed of a finger.
+
 ## Native Media Session (`nimbus_platform::media`)
 
 - **Android:** `NimbusMediaService` (`android.media.session.MediaSession` + foreground `Notification.MediaStyle`).
@@ -105,3 +115,5 @@ session.set_playback(MediaPlaybackState::Playing, Duration::ZERO);
 ```
 
 3. While `NimbusMediaService.isActive` is `true`, `NimbusActivity.onDestroy()` skips `Process.killProcess(...)` so audio playback and the media notification stay alive in the background. When the session stops (`set_active(false)`), normal shutdown resumes.
+4. An activity of your own can extend `NimbusActivity`, for instance to override `onNewIntent`. Name it in the manifest instead of `NimbusActivity`, with the same `android.app.lib_name`.
+5. `WindowBuilder::transparent(true)` shows what is behind the activity, such as the wallpaper. The activity needs a theme that allows it (`Theme.DeviceDefault.Wallpaper.NoTitleBar`), and has to call `window.setFormat(PixelFormat.TRANSLUCENT)` after `super.onCreate`.

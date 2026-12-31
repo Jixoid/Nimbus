@@ -18,6 +18,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.Rect
@@ -28,8 +29,10 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.Process
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.InputType
@@ -83,7 +86,7 @@ internal fun dispatchNimbusMediaAction(kind: Int, seekMs: Long) {
     }
 }
 
-class NimbusActivity: NativeActivity() {
+open class NimbusActivity: NativeActivity() {
     private var nextActivityCode = FILE_REQ_BASE
     private val pendingActivityRequests = HashMap<Int, Long>()
     private val pendingPermissionRequests = HashMap<Int, Long>()
@@ -130,11 +133,25 @@ class NimbusActivity: NativeActivity() {
         left: Int, top: Int, right: Int, bottom: Int, keyboard: Int,
         topLeft: Int, topRight: Int, bottomRight: Int, bottomLeft: Int
     )
+    external fun nativeOnAnimationScale(scale: Float)
     external fun nativeOnBackStarted(progress: Float, y: Float, edge: Int)
     external fun nativeOnBackProgressed(progress: Float, y: Float, edge: Int)
     external fun nativeOnBackCommitted()
     external fun nativeOnBackCancelled()
     external fun nativeOnMediaAction(kind: Int, seekMs: Long)
+
+    // How fast the user wants animations to be. The activity lives as long as the process, and so does the observer.
+
+    fun startAnimationScale() {
+        val name = Settings.Global.ANIMATOR_DURATION_SCALE
+        val observer = object : ContentObserver(Handler(mainLooper)) {
+            override fun onChange(selfChange: Boolean) {
+                nativeOnAnimationScale(Settings.Global.getFloat(contentResolver, name, 1f))
+            }
+        }
+        contentResolver.registerContentObserver(Settings.Global.getUriFor(name), false, observer)
+        observer.onChange(true)
+    }
 
     // System Bars
 

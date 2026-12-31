@@ -7,10 +7,36 @@
 // Copyright Kadir Aydın
 
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use nimbus_except::Instant;
 use nimbus_math::{Color, Quat, Rect, Vec2, Vec3};
 use nimbus_theme::{ElevationTokens, Monet, RadiusTokens, Shadow, StrokeTokens, SubMonetPalette, SubMonetSurface, Theme};
+
+
+static APP_SCALE: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static IS_REDUCED: AtomicBool = AtomicBool::new(false);
+
+/// How long each [`Animated`] takes, compared to normal: what the system says times what the application says. 0 ends them at
+/// once. What follows a finger, and scrolling that goes on after one, keeps its speed.
+pub fn animation_scale() -> f32 {
+	if IS_REDUCED.load(Ordering::Relaxed) {
+		return 0.0;
+	}
+	nimbus_platform::system_animation_scale() * f32::from_bits(APP_SCALE.load(Ordering::Relaxed))
+}
+
+/// A setting of the application, on top of that of the system. Counts for animations that start from now on.
+pub fn set_animation_scale(scale: f32) {
+	if scale.is_finite() {
+		APP_SCALE.store(scale.clamp(0.0, 10.0).to_bits(), Ordering::Relaxed);
+	}
+}
+
+/// Some systems only know whether there are animations at all.
+pub(crate) fn set_reduced_motion(is_reduced: bool) {
+	IS_REDUCED.store(is_reduced, Ordering::Relaxed);
+}
 
 
 pub trait Interpolate: Clone + Send + Sync + 'static {
@@ -351,8 +377,23 @@ impl Spring {
 		Self { mass, stiffness, damping }
 	}
 
+	/// The same movement, but it takes `scale` times as long.
+	pub fn scaled(self, scale: f32) -> Self {
+		let scale = scale.max(0.01);
+		Self {
+			stiffness: self.stiffness / (scale * scale),
+			damping: self.damping / scale,
+			..self
+		}
+	}
+
 	/// Solves the spring position at elapsed time `t`
 	pub fn solve(&self, t_sec: f32) -> (f32, bool) {
+		self.solve_from(t_sec, 0.0)
+	}
+
+	/// Like [`Self::solve`], with a speed at the start. 1 is the whole way in a second.
+	pub fn solve_from(&self, t_sec: f32, speed: f32) -> (f32, bool) {
 		if t_sec <= 0.0 {
 			return (0.0, false);
 		}
@@ -365,7 +406,7 @@ impl Spring {
 		let zeta = c / (2.0 * (k * m).sqrt());
 
 		let x0 = -1.0f32; // initial displacement relative to target
-		let v0 = 0.0f32; // initial velocity
+		let v0 = speed; // initial velocity
 
 		let (x, v) = if zeta < 1.0 {
 			// Underdamped (oscillates / bounces)
@@ -417,7 +458,8 @@ impl Default for Spring {
 enum AnimMode {
 	Idle,
 	Curve { duration: Duration, easing: Easing },
-	Spring(Spring),
+	/// With the speed at the start.
+	Spring(Spring, f32),
 }
 
 
@@ -465,7 +507,7 @@ impl<T: Interpolate> Animated<T> {
 				let t = easing.apply(progress);
 				self.start.interpolate(&self.target, t)
 			}
-			AnimMode::Spring(spring) => {
+			AnimMode::Spring(spring, speed) => {
 				let start_time = match self.start_time {
 					Some(t) => t,
 					None => return self.target.clone(),
@@ -476,7 +518,7 @@ impl<T: Interpolate> Animated<T> {
 				}
 
 				let elapsed_sec = now.duration_since(start_time).as_secs_f32();
-				let (factor, settled) = spring.solve(elapsed_sec);
+				let (factor, settled) = spring.solve_from(elapsed_sec, speed);
 
 				if settled {
 					self.target.clone()
@@ -498,10 +540,10 @@ impl<T: Interpolate> Animated<T> {
 				Some(start) => now < start + duration,
 				None => false,
 			},
-			AnimMode::Spring(spring) => match self.start_time {
+			AnimMode::Spring(spring, speed) => match self.start_time {
 				Some(start) => {
 					let elapsed = now.saturating_duration_since(start).as_secs_f32();
-					let (_, settled) = spring.solve(elapsed);
+					let (_, settled) = spring.solve_from(elapsed, speed);
 					!settled
 				}
 				None => false,
@@ -510,6 +552,14 @@ impl<T: Interpolate> Animated<T> {
 	}
 
 	pub fn set_target(&mut self, target: T, duration: Duration, easing: Easing) {
+		self.set_target_scaled(target, duration, easing, animation_scale());
+	}
+
+	fn set_target_scaled(&mut self, target: T, duration: Duration, easing: Easing, scale: f32) {
+		let duration = duration.mul_f32(scale);
+		if duration.is_zero() {
+			return self.snap_to(target);
+		}
 		let current = self.value();
 		self.start = current;
 		self.target = target;
@@ -518,11 +568,18 @@ impl<T: Interpolate> Animated<T> {
 	}
 
 	pub fn set_target_spring(&mut self, target: T, spring: Spring) {
+		self.start_spring(target, spring, 0.0, animation_scale());
+	}
+
+	fn start_spring(&mut self, target: T, spring: Spring, speed: f32, scale: f32) {
+		if scale <= 0.0 {
+			return self.snap_to(target);
+		}
 		let current = self.value();
 		self.start = current;
 		self.target = target;
 		self.start_time = Some(Instant::now());
-		self.mode = AnimMode::Spring(spring);
+		self.mode = AnimMode::Spring(spring.scaled(scale), speed);
 	}
 
 	pub fn snap_to(&mut self, value: T) {
@@ -537,8 +594,72 @@ impl<T: Interpolate> Animated<T> {
 	}
 }
 
+impl Animated<f32> {
+	/// Goes on with the speed that a finger gave it, in units per second.
+	pub fn set_target_spring_from(&mut self, target: f32, spring: Spring, velocity: f32) {
+		self.start_spring_from(target, spring, velocity, animation_scale());
+	}
+
+	fn start_spring_from(&mut self, target: f32, spring: Spring, velocity: f32, scale: f32) {
+		let way = target - self.value();
+		// Without a way to go there is nothing the speed could be a part of.
+		let speed = if way.abs() > 1e-4 { (velocity / way).clamp(-1000.0, 1000.0) } else { 0.0 };
+		self.start_spring(target, spring, speed, scale);
+	}
+}
+
 impl<T: Interpolate + Default> Default for Animated<T> {
 	fn default() -> Self {
 		Self::new(T::default())
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn at(anim: &Animated<f32>, millis: u64) -> f32 {
+		anim.value_at(anim.start_time.unwrap() + Duration::from_millis(millis))
+	}
+
+	#[test]
+	fn half_the_scale_is_twice_as_fast() {
+		let (mut normal, mut fast) = (Animated::new(0.0f32), Animated::new(0.0f32));
+		normal.set_target_scaled(1.0, Duration::from_millis(200), Easing::EaseOut, 1.0);
+		fast.set_target_scaled(1.0, Duration::from_millis(200), Easing::EaseOut, 0.5);
+		assert!((at(&normal, 100) - at(&fast, 50)).abs() < 1e-4);
+		assert!(!fast.is_animating_at(fast.start_time.unwrap() + Duration::from_millis(101)));
+
+		for spring in [Spring::SMOOTH, Spring::INTERACTIVE, Spring::BOUNCY] {
+			normal.snap_to(0.0);
+			fast.snap_to(0.0);
+			normal.start_spring(1.0, spring, 0.0, 1.0);
+			fast.start_spring(1.0, spring, 0.0, 0.5);
+			for millis in [40, 120, 300] {
+				assert!((at(&normal, millis) - at(&fast, millis / 2)).abs() < 1e-3, "{spring:?} {millis}");
+			}
+		}
+	}
+
+	#[test]
+	fn no_animations_means_there_at_once() {
+		let mut anim = Animated::new(0.0f32);
+		anim.set_target_scaled(1.0, Duration::from_millis(200), Easing::EaseOut, 0.0);
+		assert!(!anim.is_animating() && anim.value() == 1.0);
+		anim.start_spring(2.0, Spring::SMOOTH, 0.0, 0.0);
+		assert!(!anim.is_animating() && anim.value() == 2.0);
+	}
+
+	#[test]
+	fn a_spring_goes_on_as_fast_as_the_finger_was() {
+		for (scale, velocity) in [(1.0, 800.0), (0.5, 800.0), (1.0, -300.0)] {
+			let mut anim = Animated::new(100.0f32);
+			anim.start_spring_from(400.0, Spring::SMOOTH, velocity, scale);
+			// So soon that the spring itself did nothing yet.
+			let speed = (anim.value_at(anim.start_time.unwrap() + Duration::from_micros(100)) - 100.0) * 10_000.0;
+			assert!((speed - velocity).abs() < 30.0, "{speed} and not {velocity}");
+			assert!((at(&anim, 3000) - 400.0).abs() < 0.5);
+		}
 	}
 }

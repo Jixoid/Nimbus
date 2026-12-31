@@ -64,6 +64,8 @@ pub struct UiTree {
 	/// Whether the pointer is a finger or pen on the screen. What it presses gets the focus when it is lifted, as the
 	/// press may still become a scroll.
 	pub is_touch: bool,
+	/// How fast the content goes that moves on by itself, while it gets its scrolling.
+	pub(crate) fling_velocity: Option<Vec2<f32>>,
 	/// The pen that is on or near the screen, when the last input came from it.
 	pub pen: Option<Pen>,
 	/// Where the pen was since the last event.
@@ -118,6 +120,7 @@ impl UiTree {
 			focus_visible: false,
 			pressure: None,
 			is_touch: false,
+			fling_velocity: None,
 			input_kind: InputKind::INITIAL,
 			pen: None,
 			samples: Rc::default(),
@@ -2181,6 +2184,7 @@ impl UiTree {
 			is_focused: self.focused_node == Some(id),
 			pressure: self.pressure,
 			is_touch: self.is_touch,
+			fling_velocity: self.fling_velocity,
 			pen: self.pen,
 			samples: self.samples.clone(),
 			has_pen: self.has_pen,
@@ -2259,6 +2263,7 @@ impl UiTree {
 						is_focused: self.focused_node == Some(target_id),
 						pressure: self.pressure,
 						is_touch: self.is_touch,
+						fling_velocity: self.fling_velocity,
 						pen: self.pen,
 						samples: self.samples.clone(),
 						has_pen: self.has_pen,
