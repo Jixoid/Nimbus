@@ -155,6 +155,7 @@ impl WindowBuilder {
 			app_id: self.app_id,
 			edge_to_edge: self.edge_to_edge,
 			transparent: self.transparent,
+			content_protected: false,
 			insets: SystemInsets::default(),
 			dark_bar_icons: None,
 			tree,
@@ -208,6 +209,7 @@ pub struct Window {
 	pub app_id: Option<String>,
 	pub(crate) edge_to_edge: bool,
 	pub(crate) transparent: bool,
+	content_protected: bool,
 	pub(crate) insets: SystemInsets,
 	pub(crate) dark_bar_icons: Option<bool>,
 	pub tree: UiTree,
@@ -568,6 +570,21 @@ impl Window {
 		}
 	}
 
+	/// Keeps what the window shows out of screenshots, recordings and shared screens, for content such as passwords. It may change
+	/// at any time. For Android, Windows and macOS; other systems have nothing like it.
+	pub fn set_content_protected(&mut self, protected: bool) {
+		if self.content_protected != protected {
+			self.content_protected = protected;
+			if let Some(display) = &self.display {
+				display.set_content_protected(protected);
+			}
+		}
+	}
+
+	pub fn is_content_protected(&self) -> bool {
+		self.content_protected
+	}
+
 	/// For content that reads the keyboard and mouse itself, such as a game that runs in a viewport.
 	pub fn set_input_tap(&mut self, tap: Option<InputTap>) {
 		self.input_tap = tap;
@@ -895,6 +912,9 @@ impl Window {
 		let cmd_buffers = Self::allocate_commands(cmd_manager)?;
 
 		self.winit_id = Some(winit_id);
+		if self.content_protected {
+			display.set_content_protected(true);
+		}
 		self.display = Some(display);
 		self.canvas = Some(canvas);
 		self.cmd_buffers = cmd_buffers;

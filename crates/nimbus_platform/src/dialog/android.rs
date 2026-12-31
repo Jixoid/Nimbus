@@ -670,6 +670,18 @@ pub fn set_dark_bar_icons(dark: bool) {
 	}
 }
 
+pub fn set_secure(secure: bool) {
+	let Some(ctx) = ANDROID_CTX.get() else {
+		return;
+	};
+	if let Ok(mut env) = ctx.vm.attach_current_thread()
+		&& let Err(e) = env.call_method(&ctx.activity, "setSecure", "(Z)V", &[secure.into()])
+	{
+		nimbus_warn!("Failed to call setSecure: {e}");
+		let _ = env.exception_clear();
+	}
+}
+
 pub fn show_soft_keyboard(input_type: i32) {
 	let Some(ctx) = ANDROID_CTX.get() else {
 		return;

@@ -306,6 +306,14 @@ impl Display {
 		self.window.set_title(title);
 	}
 
+	pub fn set_content_protected(&self, protected: bool) {
+		// winit does nothing on Android.
+		#[cfg(target_os = "android")]
+		crate::dialog::android::set_secure(protected);
+		#[cfg(not(target_os = "android"))]
+		self.window.set_content_protected(protected);
+	}
+
 	pub fn set_window_icon(&self, icon: Option<&WindowIcon>) {
 		let winit_icon = icon.and_then(|i| i.to_winit().ok());
 		self.window.set_window_icon(winit_icon);

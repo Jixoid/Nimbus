@@ -117,3 +117,4 @@ session.set_playback(MediaPlaybackState::Playing, Duration::ZERO);
 3. While `NimbusMediaService.isActive` is `true`, `NimbusActivity.onDestroy()` skips `Process.killProcess(...)` so audio playback and the media notification stay alive in the background. When the session stops (`set_active(false)`), normal shutdown resumes.
 4. An activity of your own can extend `NimbusActivity`, for instance to override `onNewIntent`. Name it in the manifest instead of `NimbusActivity`, with the same `android.app.lib_name`.
 5. `WindowBuilder::transparent(true)` shows what is behind the activity, such as the wallpaper. The activity needs a theme that allows it (`Theme.DeviceDefault.Wallpaper.NoTitleBar`), and has to call `window.setFormat(PixelFormat.TRANSLUCENT)` after `super.onCreate`.
+6. `Window::set_content_protected(true)` keeps the window out of screenshots, recordings and shared screens. It sets `FLAG_SECURE`, so the activity must not change that flag itself.

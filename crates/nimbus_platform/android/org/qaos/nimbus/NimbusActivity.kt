@@ -234,6 +234,11 @@ open class NimbusActivity: NativeActivity() {
         )
     }
 
+    // Keeps the window out of screenshots, recordings and screens that are not secure.
+    fun setSecure(secure: Boolean) {
+        runOnUiThread { window.setFlags(if (secure) WindowManager.LayoutParams.FLAG_SECURE else 0, WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+
     @Suppress("DEPRECATION")
     fun setDarkBarIcons(dark: Boolean) {
         runOnUiThread {
