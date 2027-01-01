@@ -33,6 +33,7 @@ pub mod menubar;
 pub mod multi_progress;
 pub mod navigation_bar;
 pub mod navigation_rail;
+pub mod padding;
 pub mod page_stack;
 pub mod popup;
 pub mod progress;
@@ -86,6 +87,7 @@ pub use menubar::{MenuBar, MenuBarBuilder};
 pub use multi_progress::{MultiProgressBar, MultiProgressBarBuilder, ProgressSegment};
 pub use navigation_bar::{NavIconDrawer, NavItem, NavigationBar, NavigationBarBuilder};
 pub use navigation_rail::{NavigationRail, NavigationRailBuilder};
+pub use padding::Padding;
 pub use page_stack::{PageStack, PageStackBuilder};
 pub use popup::{Popup, PopupBuilder, PopupItem, PopupItemBuilder};
 pub use progress::{ProgressBar, ProgressBarBuilder};
@@ -167,4 +169,5 @@ pub fn register_widgets(registry: &mut WidgetRegistry) {
 	registry.register("qstd::navigation_rail", || Box::new(NavigationRail::default()));
 	registry.register("qstd::bottom_sheet", || Box::new(BottomSheet::default()));
 	registry.register("qstd::adaptive_scaffold", || Box::new(AdaptiveScaffold::default()));
+	registry.register("qstd::padding", || Box::new(Padding::default()));
 }

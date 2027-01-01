@@ -7,12 +7,18 @@
 // Copyright Kadir Aydın
 
 
-use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, PropertyCtx, PropertyValue, Widget};
-use nimbus_math::{Color, Vec2};
+use nimbus_core::{
+	BoxConstraints, ButtonState, Cursor, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
+	PropertyCtx, PropertyValue, Role, Semantics, Widget,
+};
+use nimbus_math::{Color, Insets, Vec2};
 use nimbus_render2d::{Canvas2D, RectShape};
 use nimbus_theme::{DColor, MonetRole, Theme};
 
+use crate::padding::layout_padded;
 
+
+/// A surface for other widgets. With `on_click` all of it can be pressed, except for the buttons in it.
 pub struct Card {
 	pub padding: f32,
 	pub corner_radius: Option<f32>,
@@ -20,6 +26,9 @@ pub struct Card {
 	pub border_width: f32,
 	pub border_color: Option<DColor>,
 	pub shadow_blur: f32,
+	pub on_click: Option<MethodCallback>,
+	/// A finger that rests on it, or the right mouse button.
+	pub on_menu: Option<MethodCallback>,
 }
 
 impl Default for Card {
@@ -31,52 +40,21 @@ impl Default for Card {
 			border_width: 0.0,
 			border_color: None,
 			shadow_blur: 0.0,
+			on_click: None,
+			on_menu: None,
 		}
 	}
 }
 
 
 impl Widget for Card {
+	fn semantics(&self) -> Option<Semantics> {
+		self.is_control().then(|| Semantics::new(Role::Button, ""))
+	}
+
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
-		let children = ctx.children();
-		let child_constraints = constraints.deflate(self.padding * 2.0, self.padding * 2.0);
-
-		let mut max_child_w = 0.0f32;
-		let mut max_child_h = 0.0f32;
-		let mut laid_out = Vec::with_capacity(children.len());
-
-		for child in children {
-			let anchor = ctx.child_anchor(child);
-			let size = ctx.layout_child(child, child_constraints);
-			max_child_w = max_child_w.max(size.x);
-			max_child_h = max_child_h.max(size.y);
-			laid_out.push((child, anchor, size));
-		}
-
-		let final_size = constraints.constrain(Vec2::new(max_child_w + self.padding * 2.0, max_child_h + self.padding * 2.0));
-		let inner_size = Vec2::new(
-			(final_size.x - self.padding * 2.0).max(0.0),
-			(final_size.y - self.padding * 2.0).max(0.0),
-		);
-
-		for (child, anchor, size) in laid_out {
-			let pos = if let Some(anchor) = anchor {
-				let final_child_size = match anchor {
-					nimbus_core::Anchor::Fill
-					| nimbus_core::Anchor::TopFill
-					| nimbus_core::Anchor::BottomFill
-					| nimbus_core::Anchor::LeftFill
-					| nimbus_core::Anchor::RightFill => ctx.layout_child(child, anchor.child_constraints(inner_size)),
-					_ => size,
-				};
-				Vec2::new(self.padding, self.padding) + anchor.position(inner_size, final_child_size)
-			} else {
-				Vec2::new(self.padding, self.padding)
-			};
-			ctx.set_child_position(child, pos);
-		}
-
-		final_size
+		let pad = self.padding;
+		layout_padded(ctx, constraints, Insets::new(pad, pad, pad, pad))
 	}
 
 	fn background_color(&self, theme: &Theme) -> Option<Color> {
@@ -106,6 +84,38 @@ impl Widget for Card {
 		}
 
 		canvas.draw(shape);
+
+		if self.is_control() && (ctx.pressed || ctx.hovered) {
+			let mut layer = monet[MonetRole::OnSurface];
+			layer.a *= if ctx.pressed { 0.12 } else { 0.06 };
+			canvas.draw(RectShape::new(ctx.bounds, layer).radius(radius));
+		}
+	}
+
+	fn cursor(&self) -> Cursor {
+		if self.is_control() { Cursor::Pointer } else { Cursor::Default }
+	}
+
+	fn focusable(&self) -> bool {
+		self.is_control()
+	}
+
+	// It leaves the press alone: then a button in it still gets its clicks, and the card those on everything else.
+	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
+		let callback = match event {
+			InputEvent::LongPress { .. } => &self.on_menu,
+			InputEvent::PointerButton {
+				button: MouseButton::Right,
+				state: ButtonState::Released,
+				..
+			} => &self.on_menu,
+			_ if event.is_activation() => &self.on_click,
+			_ => return EventResponse::Ignored,
+		};
+		let Some(callback) = callback else { return EventResponse::Ignored };
+		callback.call0();
+		ctx.request_redraw();
+		EventResponse::Handled
 	}
 
 	fn set_property(&mut self, key: &str, value: &PropertyValue, _ctx: &PropertyCtx) -> Result<(), nimbus_core::PropertyError> {
@@ -131,9 +141,27 @@ impl Widget for Card {
 		}
 		Ok(())
 	}
+
+	fn is_method(&self, name: &str) -> bool {
+		matches!(name, "on_click" | "on_menu")
+	}
+
+	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {
+		match method_name {
+			"on_click" => self.on_click = Some(callback),
+			"on_menu" => self.on_menu = Some(callback),
+			_ => return false,
+		}
+		true
+	}
 }
 
 impl Card {
+	/// Whether it can be pressed, and looks like it.
+	fn is_control(&self) -> bool {
+		self.on_click.is_some() || self.on_menu.is_some()
+	}
+
 	pub fn builder() -> CardBuilder {
 		CardBuilder::new()
 	}
@@ -190,6 +218,16 @@ impl CardBuilder {
 		self
 	}
 
+	pub fn on_click<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_click = Some(MethodCallback::new(callback));
+		self
+	}
+
+	pub fn on_menu<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_menu = Some(MethodCallback::new(callback));
+		self
+	}
+
 	pub fn build(self) -> Card {
 		self.inner
 	}
@@ -198,5 +236,49 @@ impl CardBuilder {
 impl From<CardBuilder> for Card {
 	fn from(builder: CardBuilder) -> Self {
 		builder.build()
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::sync::{Arc, Mutex};
+
+	use nimbus_core::{Anchor, UiTree};
+	use crate::{Switch, Text, VBox};
+
+	#[test]
+	fn a_click_on_the_text_is_for_the_card_and_one_on_the_switch_is_not() {
+		let log = Arc::new(Mutex::new(Vec::new()));
+		let note = |what: &'static str| {
+			let log = log.clone();
+			move || log.lock().unwrap().push(what)
+		};
+		let mut tree = UiTree::new();
+		let root = tree.insert_root(crate::Stack::default());
+		let card = tree.insert_child(root, Card::builder().on_click(note("card")).on_menu(note("menu")).build());
+		tree.set_anchor(card, Some(Anchor::TopFill));
+		let column = tree.insert_child(card, VBox::default());
+		let text = tree.insert_child(column, Text::builder().text("07:30").build());
+		let switch = tree.insert_child(column, Switch::builder().label("").on_changed(note("switch")).build());
+		tree.layout_all(Vec2::new(300.0, 400.0));
+
+		let press = |tree: &mut UiTree, id, button| {
+			let at = tree.bounds(id).center();
+			for state in [ButtonState::Pressed, ButtonState::Released] {
+				tree.dispatch_pointer_button(button, state, at);
+			}
+			std::mem::take(&mut *log.lock().unwrap())
+		};
+		assert_eq!(press(&mut tree, text, MouseButton::Left), ["card"]);
+		assert_eq!(press(&mut tree, switch, MouseButton::Left), ["switch"]);
+		assert_eq!(tree.semantics(card).unwrap().name, "07:30", "it is called what is on it");
+	}
+
+	#[test]
+	fn a_card_without_a_method_is_no_control() {
+		let card = Card::default();
+		assert!(!card.focusable() && card.semantics().is_none());
 	}
 }

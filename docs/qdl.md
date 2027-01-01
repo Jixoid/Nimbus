@@ -114,6 +114,11 @@ A text, or `{ title, id, subtitle, trailing, badge }`.
 | `border_width` | number |
 | `shadow_blur` | number |
 
+| Method | Called with |
+| --- | --- |
+| `on_click` | nothing |
+| `on_menu` | nothing |
+
 ### `qstd::edit`
 
 | Property | Value |
@@ -796,3 +801,12 @@ No properties of its own.
 ### `qstd::adaptive_scaffold`
 
 No properties of its own.
+
+### `qstd::padding`
+
+| Property | Value |
+| --- | --- |
+| `left` | number |
+| `top` | number |
+| `right` | number |
+| `bottom` | number |

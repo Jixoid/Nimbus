@@ -116,8 +116,25 @@ impl UiTree {
 			&& around.role == Role::Tooltip
 		{
 			own.name = around.name;
+		} else if own.name.is_empty() && own.role == Role::Button {
+			own.name = self.texts_in(id).join(", ");
 		}
 		Some(own)
+	}
+
+	/// The texts that are on a button whose label consists of other widgets.
+	fn texts_in(&self, id: ObjectID) -> Vec<String> {
+		let mut texts = Vec::new();
+		for &child in self.children(id).iter().filter(|&&child| self.is_visible(child)) {
+			match self.widgets.get(child).and_then(|widget| widget.as_ref()?.semantics()) {
+				Some(semantics) if semantics.role == Role::Text => texts.push(semantics.name),
+				// Another control speaks for itself.
+				Some(_) => {}
+				None => texts.extend(self.texts_in(child)),
+			}
+		}
+		texts.retain(|text| !text.is_empty());
+		texts
 	}
 
 	/// Names a widget for a screen reader, such as a button that only has an icon.
