@@ -41,6 +41,11 @@ pub struct UiTree {
 	pub roots: Vec<ObjectID>,
 	pub hovered_node: Option<ObjectID>,
 	pub pressed_node: Option<ObjectID>,
+	/// Whether a widget handled the press, so that what follows is only for it.
+	is_press_taken: bool,
+	/// The controls that the pointer is on and that it presses, which look so wherever in them it is.
+	hovered_control: Option<ObjectID>,
+	pressed_control: Option<ObjectID>,
 	pub focused_node: Option<ObjectID>,
 	pub drag_session: Option<DragSession>,
 	/// Which widget took the start of the back gesture that is going on.
@@ -106,6 +111,9 @@ impl UiTree {
 			roots: Vec::new(),
 			hovered_node: None,
 			pressed_node: None,
+			is_press_taken: false,
+			hovered_control: None,
+			pressed_control: None,
 			focused_node: None,
 			drag_session: None,
 			back_owner: None,
@@ -334,6 +342,9 @@ impl UiTree {
 		if self.hovered_node == Some(id) {
 			self.hovered_node = None;
 		}
+		if self.hovered_control == Some(id) {
+			self.hovered_control = None;
+		}
 		if self.pressed_node == Some(id) {
 			self.pressed_node = None;
 		}
@@ -448,6 +459,9 @@ impl UiTree {
 
 		if self.hovered_node == Some(id) {
 			self.hovered_node = None;
+		}
+		if self.hovered_control == Some(id) {
+			self.hovered_control = None;
 		}
 		if self.pressed_node == Some(id) {
 			self.pressed_node = None;
@@ -1288,6 +1302,7 @@ impl UiTree {
 				&mut layout_requested,
 			);
 		}
+		self.hover_control(hit_target);
 
 		if let Some(pressed) = self.pressed_node
 			&& Some(pressed) != self.hovered_node
@@ -1355,9 +1370,17 @@ impl UiTree {
 						self.move_focus(target_opt, &mut redraw_requested, &mut layout_requested);
 					}
 				}
+				self.is_press_taken = handled_target.is_some();
 				if let Some(target) = target_opt {
+					self.release_control();
 					if let Some(node) = self.nodes.get_mut(target) {
 						node.pressed = button == MouseButton::Left;
+					}
+					if button == MouseButton::Left && !self.is_press_taken {
+						self.pressed_control = self.control_at(target);
+						if let Some(node) = self.pressed_control.and_then(|id| self.nodes.get_mut(id)) {
+							node.pressed = true;
+						}
 					}
 					self.pressed_node = Some(target);
 					redraw_requested = true;
@@ -1366,6 +1389,7 @@ impl UiTree {
 
 			ButtonState::Released => {
 				let touch_focus = self.touch_focus.take();
+				redraw_requested |= self.release_control();
 				if button == MouseButton::Left
 					&& let Some(session) = self.drag_session.take()
 					&& session.active
@@ -1440,13 +1464,8 @@ impl UiTree {
 						&mut layout_requested,
 					);
 
-					if button == MouseButton::Left && self.hit_test(pos) == Some(target) {
-						self.send_event(
-							target,
-							&InputEvent::Click { position: pos },
-							&mut redraw_requested,
-							&mut layout_requested,
-						);
+					if button == MouseButton::Left {
+						self.click(target, pos, &mut redraw_requested, &mut layout_requested);
 					}
 
 					redraw_requested = true;
@@ -1468,6 +1487,73 @@ impl UiTree {
 		redraw_requested || layout_requested
 	}
 
+
+	/// The press on `target` ended at `pos`. Who took the press gets the click; else it goes up until someone handles it, so that
+	/// a card is clicked on the texts in it but not on a button in it.
+	fn click(&mut self, target: ObjectID, pos: Vec2<f32>, redraw_requested: &mut bool, layout_requested: &mut bool) {
+		let Some(hit) = self.hit_test(pos) else { return };
+		let click = InputEvent::Click { position: pos };
+		if self.is_press_taken {
+			if std::iter::successors(Some(hit), |&id| self.parent(id)).any(|id| id == target) {
+				self.send_event(target, &click, redraw_requested, layout_requested);
+			}
+			return;
+		}
+		let start = if hit == target {
+			Some(target)
+		} else {
+			// From one text of a card to the next is still on the card, but from a button to what is beside it is not.
+			self.control_at(target).filter(|&control| self.control_at(hit) == Some(control))
+		};
+		self.send_up(start, &click, redraw_requested, layout_requested);
+	}
+
+	/// Sends the event to the widget and then to its parents, until one of them handles it. That one is returned.
+	fn send_up(
+		&mut self,
+		start: Option<ObjectID>,
+		event: &InputEvent,
+		redraw_requested: &mut bool,
+		layout_requested: &mut bool,
+	) -> Option<ObjectID> {
+		let mut next = start;
+		while let Some(id) = next {
+			next = self.parent(id);
+			if self.send_event(id, event, redraw_requested, layout_requested) == EventResponse::Handled {
+				return Some(id);
+			}
+		}
+		None
+	}
+
+	/// The widget that a user means at `id`: the nearest one that can have the focus.
+	fn control_at(&self, id: ObjectID) -> Option<ObjectID> {
+		std::iter::successors(Some(id), |&id| self.parent(id)).find(|&id| self.is_focusable(id))
+	}
+
+	fn hover_control(&mut self, hit: Option<ObjectID>) {
+		let control = hit.and_then(|id| self.control_at(id));
+		if control == self.hovered_control {
+			return;
+		}
+		if let Some(node) = self.hovered_control.and_then(|id| self.nodes.get_mut(id)) {
+			node.hovered = false;
+		}
+		if let Some(node) = control.and_then(|id| self.nodes.get_mut(id)) {
+			node.hovered = true;
+		}
+		self.hovered_control = control;
+		self.needs_redraw = true;
+	}
+
+	/// Whether there was a control that is no longer pressed.
+	fn release_control(&mut self) -> bool {
+		let Some(control) = self.pressed_control.take() else { return false };
+		if let Some(node) = self.nodes.get_mut(control) {
+			node.pressed = false;
+		}
+		true
+	}
 
 	pub fn dispatch_key(&mut self, event: &InputEvent) -> bool {
 		self.send_key(event).1
@@ -1628,10 +1714,26 @@ impl UiTree {
 	pub(crate) fn dispatch_long_press(&mut self, position: Vec2<f32>) -> bool {
 		let Some(id) = self.pressed_node.filter(|_| self.drag_session.is_none()) else { return false };
 		let (mut redraw, mut layout) = (false, false);
-		let handled = self.send_event(id, &InputEvent::LongPress { position }, &mut redraw, &mut layout) == EventResponse::Handled;
-		if handled {
+		let event = InputEvent::LongPress { position };
+		let taker = if self.is_press_taken {
+			(self.send_event(id, &event, &mut redraw, &mut layout) == EventResponse::Handled).then_some(id)
+		} else {
+			self.send_up(Some(id), &event, &mut redraw, &mut layout)
+		};
+		let handled = taker.is_some();
+		if let Some(taker) = taker {
+			if taker != id {
+				if let Some(node) = self.nodes.get_mut(id) {
+					node.pressed = false;
+				}
+				if let Some(node) = self.nodes.get_mut(taker) {
+					node.pressed = true;
+				}
+				self.pressed_node = Some(taker);
+			}
+			self.is_press_taken = true;
 			self.touch_focus = None;
-			self.move_focus(Some(id), &mut redraw, &mut layout);
+			self.move_focus(Some(taker), &mut redraw, &mut layout);
 		}
 		self.wants_layout |= layout;
 		self.needs_redraw |= redraw | handled;
@@ -1683,6 +1785,7 @@ impl UiTree {
 
 	pub fn cancel_pressed(&mut self) {
 		self.touch_focus = None;
+		self.needs_redraw |= self.release_control();
 		self.drag_session.take_if(|session| !session.active);
 		if let Some(pressed) = self.pressed_node.take() {
 			if let Some(node) = self.nodes.get_mut(pressed) {
@@ -1874,6 +1977,7 @@ impl UiTree {
 					layout_requested,
 				);
 			}
+			self.release_control();
 			if let Some(pressed) = self.pressed_node.take()
 				&& let Some(node) = self.nodes.get_mut(pressed)
 			{
@@ -2446,6 +2550,160 @@ mod tests {
 		let redraw = tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, center);
 		assert!(redraw);
 		assert_eq!(counter.load(Ordering::SeqCst), 1);
+	}
+
+	/// Counts the clicks and long presses that it takes, and says how it looks.
+	struct Control {
+		size: Vec2<f32>,
+		takes_press: bool,
+		counts: Arc<[AtomicUsize; 2]>,
+	}
+
+	impl Control {
+		fn new(w: f32, h: f32) -> Self {
+			Self { size: Vec2::new(w, h), takes_press: false, counts: Arc::default() }
+		}
+	}
+
+	impl Widget for Control {
+		fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+			let mut y = 0.0;
+			for child in ctx.children() {
+				let size = ctx.layout_child(child, BoxConstraints::loose(constraints.max_size()));
+				ctx.set_child_position(child, Vec2::new(0.0, y));
+				y += size.y;
+			}
+			constraints.constrain(self.size)
+		}
+
+		fn draw(&self, _ctx: &DrawCtx, _canvas: &mut Canvas2D) {}
+
+		fn focusable(&self) -> bool {
+			true
+		}
+
+		fn handle_event(&mut self, _ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
+			match event {
+				InputEvent::Click { .. } => _ = self.counts[0].fetch_add(1, Ordering::Relaxed),
+				InputEvent::LongPress { .. } => _ = self.counts[1].fetch_add(1, Ordering::Relaxed),
+				InputEvent::PointerButton { .. } if self.takes_press => {}
+				_ => return EventResponse::Ignored,
+			}
+			EventResponse::Handled
+		}
+	}
+
+	/// A page with a card of 100 by 100 at the top: two texts and a switch, 20 high each, and below the card another text.
+	struct CardPage {
+		tree: UiTree,
+		page: Arc<[AtomicUsize; 2]>,
+		card: Arc<[AtomicUsize; 2]>,
+		switch: Arc<[AtomicUsize; 2]>,
+		card_id: ObjectID,
+	}
+
+	impl CardPage {
+		fn new(card_takes_press: bool) -> Self {
+			let mut tree = UiTree::new();
+			let (page, mut card, switch) = (Control::new(400.0, 300.0), Control::new(100.0, 100.0), Control::new(50.0, 20.0));
+			card.takes_press = card_takes_press;
+			let counts = [&page, &card, &switch].map(|control| control.counts.clone());
+			let root = tree.insert_root(page);
+			let card_id = tree.insert_child(root, card);
+			tree.insert_child(card_id, TestWidget::new(50.0, 20.0));
+			tree.insert_child(card_id, TestWidget::new(50.0, 20.0));
+			tree.insert_child(card_id, switch);
+			tree.insert_child(root, TestWidget::new(50.0, 20.0));
+			tree.layout_all(Vec2::new(400.0, 300.0));
+			let [page, card, switch] = counts;
+			Self { tree, page, card, switch, card_id }
+		}
+
+		/// The clicks of the page, the card and the switch after a press at one height and a release at the other.
+		fn click(&mut self, from: f32, to: f32) -> [usize; 3] {
+			for (state, y) in [(ButtonState::Pressed, from), (ButtonState::Released, to)] {
+				self.tree.dispatch_pointer_move(Vec2::new(10.0, y));
+				self.tree.dispatch_pointer_button(MouseButton::Left, state, Vec2::new(10.0, y));
+			}
+			self.taken(0)
+		}
+
+		fn taken(&self, kind: usize) -> [usize; 3] {
+			[&self.page, &self.card, &self.switch].map(|counts| counts[kind].swap(0, Ordering::Relaxed))
+		}
+	}
+
+	const TITLE: f32 = 10.0;
+	const SUBTITLE: f32 = 30.0;
+	const SWITCH: f32 = 50.0;
+	const EMPTY: f32 = 80.0;
+	const BELOW: f32 = 110.0;
+
+	#[test]
+	fn a_click_goes_up_until_someone_wants_it() {
+		let mut page = CardPage::new(false);
+		assert_eq!(page.click(TITLE, TITLE), [0, 1, 0], "the text has no use for it");
+		assert_eq!(page.click(EMPTY, EMPTY), [0, 1, 0]);
+		assert_eq!(page.click(SWITCH, SWITCH), [0, 0, 1], "only the switch, not the card around it");
+		assert_eq!(page.click(BELOW, BELOW), [1, 0, 0]);
+	}
+
+	#[test]
+	fn a_press_that_leaves_its_control_is_no_click() {
+		let mut page = CardPage::new(false);
+		assert_eq!(page.click(TITLE, SUBTITLE), [0, 1, 0], "still on the card");
+		assert_eq!(page.click(SWITCH, EMPTY), [0; 3]);
+		assert_eq!(page.click(TITLE, SWITCH), [0; 3]);
+		assert_eq!(page.click(TITLE, BELOW), [0; 3]);
+		assert_eq!(page.click(SWITCH, 290.0), [0; 3]);
+	}
+
+	#[test]
+	fn who_takes_the_press_gets_the_click_on_what_is_in_it() {
+		let mut page = CardPage::new(true);
+		assert_eq!(page.click(TITLE, TITLE), [0, 1, 0]);
+		assert_eq!(page.click(EMPTY, EMPTY), [0, 1, 0]);
+		assert_eq!(page.click(SWITCH, SWITCH), [0, 1, 0]);
+		assert_eq!(page.click(TITLE, BELOW), [0; 3]);
+	}
+
+	#[test]
+	fn a_long_press_goes_up_and_the_rest_follows_it() {
+		let mut page = CardPage::new(false);
+		let at = Vec2::new(10.0, TITLE);
+		page.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, at);
+		assert!(page.tree.dispatch_long_press(at));
+		assert_eq!(page.taken(1), [0, 1, 0]);
+		assert_eq!((page.tree.pressed_node, page.tree.focused_node), (Some(page.card_id), Some(page.card_id)));
+		page.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, at);
+		assert_eq!(page.taken(0), [0, 1, 0]);
+		assert!(!page.tree.nodes[page.card_id].pressed);
+	}
+
+	#[test]
+	fn a_control_looks_pressed_wherever_it_is_pressed() {
+		let mut page = CardPage::new(false);
+		let looks = |page: &CardPage| (page.tree.nodes[page.card_id].hovered, page.tree.nodes[page.card_id].pressed);
+		let (title, switch) = (Vec2::new(10.0, TITLE), Vec2::new(10.0, SWITCH));
+		page.tree.dispatch_pointer_move(title);
+		assert_eq!(looks(&page), (true, false));
+		page.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, title);
+		assert_eq!(looks(&page), (true, true));
+		page.tree.cancel_pressed();
+		assert_eq!(looks(&page), (true, false));
+		page.tree.dispatch_pointer_move(switch);
+		page.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, switch);
+		assert_eq!(looks(&page), (false, false), "the switch is another control");
+		page.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, switch);
+
+		// The text goes away while it is pressed.
+		page.tree.dispatch_pointer_move(title);
+		page.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Pressed, title);
+		let text = page.tree.children(page.card_id)[0];
+		page.tree.remove(text);
+		page.tree.dispatch_pointer_button(MouseButton::Left, ButtonState::Released, title);
+		page.tree.dispatch_pointer_move(Vec2::new(-1.0, -1.0));
+		assert_eq!(looks(&page), (false, false));
 	}
 
 	#[test]

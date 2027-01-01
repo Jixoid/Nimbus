@@ -135,6 +135,9 @@ pub enum InputEvent {
 	PointerCancel,
 	FocusGained,
 	FocusLost,
+	/// A press ended on what it began on. It goes to who handled the press; else to the widget under the pointer and then to
+	/// its parents, until one of them handles it. So a card that wants clicks on all that is in it, but not those of a button
+	/// in it, leaves the press alone and handles this.
 	Click {
 		position: Vec2<f32>,
 	},
@@ -144,7 +147,7 @@ pub enum InputEvent {
 		pressed: bool,
 	},
 	PenGesture(PenGesture),
-	/// A finger rests. Whoever handles it gets the focus and the moves that follow.
+	/// A finger rests. It goes the same way as a click. Whoever handles it gets the focus and the moves that follow.
 	LongPress {
 		position: Vec2<f32>,
 	},
