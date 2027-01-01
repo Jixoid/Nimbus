@@ -39,5 +39,5 @@ pub fn set_text_panel(panel: Option<TextPanel>) {
 /// The short buzz that tells a finger that it was held long enough.
 pub fn vibrate_for_hold() {
 	#[cfg(target_os = "android")]
-	crate::dialog::android::vibrate_for_hold();
+	crate::haptics::play_haptic(crate::haptics::Haptic::Hold);
 }

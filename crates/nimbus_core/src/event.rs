@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 use nimbus_math::{Rect, Vec2};
 use nimbus_platform::Clipboard;
+use nimbus_platform::haptics::Haptic;
+
 use crate::pen::{Pen, PenGesture, PenSample};
 use crate::dnd::{DragPayload, DropEffect};
 use crate::id::ObjectID;
@@ -322,6 +324,11 @@ impl<'a> EventCtx<'a> {
 
 	pub fn accept_drop(&mut self) {
 		self.drop_effect = Some(DropEffect::Move);
+	}
+
+	/// Vibrates shortly, for something that a finger did. See [`nimbus_platform::haptics`].
+	pub fn vibrate(&self, haptic: Haptic) {
+		nimbus_platform::haptics::play_haptic(haptic);
 	}
 
 	pub fn node_id(&self) -> ObjectID {

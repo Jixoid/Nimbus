@@ -87,6 +87,16 @@ Several may exist at once; the screen stays on until the last one is gone. No pe
 - **macOS:** a power assertion.
 - **Browsers:** the Screen Wake Lock API, on secure pages. The browser ends it when the page is hidden, and it is asked again when the page is back.
 
+## Short Vibrations (`nimbus_platform::haptics`)
+
+```rust
+use nimbus::platform::{Haptic, play_haptic};
+
+play_haptic(Haptic::Tick);
+```
+
+Widgets use `EventCtx::vibrate`, and only for what a finger does: the wheels of a picker tick, for example. On Android it goes through `performHapticFeedback`, which needs no permission and follows the setting of the user. Elsewhere it does nothing.
+
 ## Native Media Session (`nimbus_platform::media`)
 
 - **Android:** `NimbusMediaService` (`android.media.session.MediaSession` + foreground `Notification.MediaStyle`).

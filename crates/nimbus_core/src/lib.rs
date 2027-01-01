@@ -62,6 +62,7 @@ pub use tree::{TOUCH_HOLD_TIME, UiTree};
 pub use widget::{AsAny, Widget};
 pub use nimbus_except::Instant;
 pub use nimbus_math::Insets;
+pub use nimbus_platform::haptics::Haptic;
 pub use nimbus_platform::{WindowIcon, WindowStyle};
 pub use winit;
 pub use winit::window::ResizeDirection;

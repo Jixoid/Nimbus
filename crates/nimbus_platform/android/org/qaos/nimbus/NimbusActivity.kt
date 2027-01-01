@@ -579,8 +579,14 @@ open class NimbusActivity: NativeActivity() {
         clipboard()?.setPrimaryClip(ClipData.newPlainText(null, text))
     }
 
-    fun vibrateForHold() {
-        runOnUiThread { window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+    /** The numbers are those of Haptic in Rust. */
+    fun playHaptic(kind: Int) {
+        val constant = when (kind) {
+            0 -> HapticFeedbackConstants.CLOCK_TICK
+            1 -> HapticFeedbackConstants.CONTEXT_CLICK
+            else -> HapticFeedbackConstants.LONG_PRESS
+        }
+        runOnUiThread { window.decorView.performHapticFeedback(constant) }
     }
 
     private var textPanel: ActionMode? = null

@@ -599,12 +599,12 @@ pub fn set_text_panel(panel: Option<crate::text_panel::TextPanel>) {
 	}
 }
 
-pub fn vibrate_for_hold() {
+pub(crate) fn play_haptic(kind: i32) {
 	let Some(ctx) = ANDROID_CTX.get() else { return };
 	if let Ok(mut env) = ctx.vm.attach_current_thread()
-		&& let Err(e) = env.call_method(&ctx.activity, "vibrateForHold", "()V", &[])
+		&& let Err(e) = env.call_method(&ctx.activity, "playHaptic", "(I)V", &[kind.into()])
 	{
-		nimbus_warn!("Failed to call vibrateForHold: {e}");
+		nimbus_warn!("Failed to vibrate: {e}");
 	}
 }
 
