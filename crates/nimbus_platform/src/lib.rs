@@ -8,6 +8,7 @@
 
 
 pub mod animation;
+pub mod awake;
 pub mod back;
 pub mod clipboard;
 pub mod dialog;
@@ -23,6 +24,7 @@ pub mod text_panel;
 pub mod web;
 
 pub use animation::*;
+pub use awake::*;
 pub use back::*;
 pub use clipboard::*;
 pub use dialog::*;

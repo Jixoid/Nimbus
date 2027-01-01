@@ -239,6 +239,11 @@ open class NimbusActivity: NativeActivity() {
         runOnUiThread { window.setFlags(if (secure) WindowManager.LayoutParams.FLAG_SECURE else 0, WindowManager.LayoutParams.FLAG_SECURE) }
     }
 
+    fun setKeepScreenOn(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        runOnUiThread { window.setFlags(if (on) flag else 0, flag) }
+    }
+
     @Suppress("DEPRECATION")
     fun setDarkBarIcons(dark: Boolean) {
         runOnUiThread {

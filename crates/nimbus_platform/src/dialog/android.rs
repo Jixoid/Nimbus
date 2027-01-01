@@ -608,6 +608,15 @@ pub fn vibrate_for_hold() {
 	}
 }
 
+pub(crate) fn set_keep_screen_on(on: bool) {
+	let Some(ctx) = ANDROID_CTX.get() else { return };
+	if let Ok(mut env) = ctx.vm.attach_current_thread()
+		&& let Err(e) = env.call_method(&ctx.activity, "setKeepScreenOn", "(Z)V", &[on.into()])
+	{
+		nimbus_warn!("Failed to call setKeepScreenOn: {e}");
+	}
+}
+
 pub fn clipboard_text() -> Option<String> {
 	let ctx = ANDROID_CTX.get()?;
 	let mut env = ctx.vm.attach_current_thread().ok()?;

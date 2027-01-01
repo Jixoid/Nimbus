@@ -69,6 +69,24 @@ Every `Animated` takes as long as the user wants: `animation_scale()` is the set
 
 Scrolling that goes on after a finger was lifted, long presses and the like keep their speed. `Animated::set_target_spring_from` goes on with the speed of a finger.
 
+## Keeping the Screen On (`nimbus_platform::awake`)
+
+```rust
+use nimbus::platform::KeepAwake;
+
+let awake = KeepAwake::new("Bedside clock");
+// The screen may turn off again when it is dropped.
+drop(awake);
+```
+
+Several may exist at once; the screen stays on until the last one is gone. No permission is needed.
+
+- **Android:** `FLAG_KEEP_SCREEN_ON`, which counts while the window is visible.
+- **Linux:** the Inhibit portal, else `org.freedesktop.ScreenSaver`. Some desktops show the reason to the user.
+- **Windows:** `SetThreadExecutionState`.
+- **macOS:** a power assertion.
+- **Browsers:** the Screen Wake Lock API, on secure pages. The browser ends it when the page is hidden, and it is asked again when the page is back.
+
 ## Native Media Session (`nimbus_platform::media`)
 
 - **Android:** `NimbusMediaService` (`android.media.session.MediaSession` + foreground `Notification.MediaStyle`).
