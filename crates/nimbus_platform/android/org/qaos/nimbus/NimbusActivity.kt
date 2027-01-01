@@ -13,16 +13,20 @@ import android.app.NativeActivity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.Icon
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -75,6 +79,7 @@ import java.util.function.IntConsumer
 
 
 private const val FILE_REQ_BASE = 0x4E42
+private const val NOTIFICATION_ACTION = "org.qaos.nimbus.NOTIFICATION_ACTION"
 
 @Volatile
 internal var currentNimbusActivity: NimbusActivity? = null
@@ -139,6 +144,7 @@ open class NimbusActivity: NativeActivity() {
     external fun nativeOnBackCommitted()
     external fun nativeOnBackCancelled()
     external fun nativeOnMediaAction(kind: Int, seekMs: Long)
+    external fun nativeOnNotificationAction(id: Int, action: String)
 
     // How fast the user wants animations to be. The activity lives as long as the process, and so does the observer.
 
@@ -1021,7 +1027,11 @@ open class NimbusActivity: NativeActivity() {
 
     // Native Notifications
 
-    fun showNotification(id: Int, channelId: String, channelName: String, title: String, body: String, silent: Boolean) {
+    fun showNotification(
+        id: Int, channelId: String, channelName: String, title: String, body: String, silent: Boolean,
+        pinned: Boolean, percent: Int, endsAtMs: Long, live: Boolean, shortText: String,
+        actionIds: Array<String>, actionLabels: Array<String>,
+    ) {
         runOnUiThread {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return@runOnUiThread
             val importance = if (silent) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT
@@ -1031,13 +1041,70 @@ open class NimbusActivity: NativeActivity() {
                 channel.enableVibration(false)
             }
             nm.createNotificationChannel(channel)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val builder = Notification.Builder(this@NimbusActivity, channelId)
             builder.setSmallIcon(android.R.drawable.ic_dialog_info)
             builder.setContentTitle(title)
             builder.setContentText(body)
-            builder.setAutoCancel(true)
+            builder.setAutoCancel(!pinned)
+            builder.setOngoing(pinned)
+            builder.setOnlyAlertOnce(pinned)
+            val open = packageManager.getLaunchIntentForPackage(packageName)
+            if (open != null) builder.setContentIntent(PendingIntent.getActivity(this@NimbusActivity, 0, open, flags))
+            if (endsAtMs > 0L) {
+                builder.setWhen(endsAtMs)
+                builder.setShowWhen(true)
+                builder.setUsesChronometer(true)
+                builder.setChronometerCountDown(true)
+            }
+            if (live && Build.VERSION.SDK_INT >= 36) {
+                // What `setRequestPromotedOngoing` of 36.1 sets.
+                val extras = Bundle()
+                extras.putBoolean("android.requestPromotedOngoing", true)
+                builder.addExtras(extras)
+                if (shortText.length > 0) builder.setShortCriticalText(shortText)
+            }
+            if (percent >= 0) {
+                // The bar of older notifications keeps one from being a live update.
+                if (live && Build.VERSION.SDK_INT >= 36) {
+                    builder.setStyle(Notification.ProgressStyle().setProgress(percent))
+                } else {
+                    builder.setProgress(100, percent, false)
+                }
+            }
+            var i = 0
+            while (i < actionIds.size) {
+                listenToNotifications()
+                val press = Intent(NOTIFICATION_ACTION).setPackage(packageName)
+                // Intents that differ only in their extras would be one.
+                press.setData(Uri.fromParts("nimbus", "" + id, actionIds[i]))
+                val pending = PendingIntent.getBroadcast(this@NimbusActivity, 0, press, flags)
+                builder.addAction(Notification.Action.Builder(null as Icon?, actionLabels[i], pending).build())
+                i++
+            }
             nm.notify(id, builder.build())
         }
+    }
+
+    private var notificationReceiver: BroadcastReceiver? = null
+
+    private fun listenToNotifications() {
+        if (notificationReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val data = intent.data ?: return
+                val action = data.fragment ?: return
+                nativeOnNotificationAction(Integer.parseInt(data.schemeSpecificPart), action)
+            }
+        }
+        val filter = IntentFilter(NOTIFICATION_ACTION)
+        filter.addDataScheme("nimbus")
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        notificationReceiver = receiver
     }
 
     fun cancelNotification(id: Int) {

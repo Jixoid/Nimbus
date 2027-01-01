@@ -59,6 +59,25 @@ let _ = Notification::new("Download Complete")
 
 On Android 13+ (API 33+), declare and request `android.permission.POST_NOTIFICATIONS` before posting user-visible notifications.
 
+What goes on for a while, such as a timer, can stay and have buttons:
+
+```rust
+use nimbus::platform::{Notification, set_notification_handler};
+
+set_notification_handler(|id, action| println!("{action} of {id}"));
+let _ = Notification::new("Tea")
+    .countdown_to(end)
+    .progress(0.4)
+    .live("")
+    .action("pause", "Pause")
+    .show();
+```
+
+- `pinned` keeps it until `cancel_notification`, and `countdown_to` lets Android count down without the application.
+- `live` asks for a live update on Android 16: a chip in the status bar and a place on the lock screen. Declare `android.permission.POST_PROMOTED_NOTIFICATIONS` for it. The user can turn them off, and it is an ordinary pinned notification then, as on older versions.
+- Buttons work only while the process is alive. An application whose buttons have to work without it needs a receiver of its own.
+- Linux shows the progress and the buttons if its server can, and no countdown. Browsers show neither.
+
 ## Animation Speed (`nimbus_platform::animation`)
 
 Every `Animated` takes as long as the user wants: `animation_scale()` is the setting of the system times that of the application (`set_animation_scale`). 0.5 is twice as fast, and 0 ends animations at once.

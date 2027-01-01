@@ -221,6 +221,11 @@ pub fn init(vm_ptr: *mut c_void, activity_ptr: *mut c_void) {
 					sig: "(IJ)V".into(),
 					fn_ptr: native_on_media_action as *mut c_void,
 				},
+				NativeMethod {
+					name: "nativeOnNotificationAction".into(),
+					sig: "(ILjava/lang/String;)V".into(),
+					fn_ptr: native_on_notification_action as *mut c_void,
+				},
 			];
 			if let Err(e) = env.register_native_methods(&cls, &natives) {
 				nimbus_warn!("Failed to register NimbusActivity native methods (using plain NativeActivity?): {e}");
@@ -1000,6 +1005,21 @@ pub fn set_back_intercept(enabled: bool) {
 	}
 }
 
+extern "system" fn native_on_notification_action(mut env: JNIEnv<'_>, _class: JClass<'_>, id: jint, action: JString<'_>) {
+	if let Ok(action) = env.get_string(&action).map(String::from) {
+		crate::notification::dispatch_notification_action(id as u32, &action);
+	}
+}
+
+fn string_array<'a>(env: &mut JNIEnv<'a>, texts: &[&str]) -> jni::errors::Result<JObjectArray<'a>> {
+	let array = env.new_object_array(texts.len() as i32, "java/lang/String", JObject::null())?;
+	for (i, text) in texts.iter().enumerate() {
+		let text = env.new_string(text)?;
+		env.set_object_array_element(&array, i as i32, text)?;
+	}
+	Ok(array)
+}
+
 pub fn show_notification(notif: &crate::notification::Notification) -> Result<(), String> {
 	let ctx = ANDROID_CTX
 		.get()
@@ -1009,10 +1029,16 @@ pub fn show_notification(notif: &crate::notification::Notification) -> Result<()
 	let j_cname = env.new_string(&notif.channel_name).map_err(|e| e.to_string())?;
 	let j_title = env.new_string(&notif.title).map_err(|e| e.to_string())?;
 	let j_body = env.new_string(&notif.body).map_err(|e| e.to_string())?;
+	let j_short = env.new_string(notif.live.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
+	let ids: Vec<&str> = notif.actions.iter().map(|(id, _)| id.as_str()).collect();
+	let labels: Vec<&str> = notif.actions.iter().map(|(_, label)| label.as_str()).collect();
+	let j_ids = string_array(&mut env, &ids).map_err(|e| e.to_string())?;
+	let j_labels = string_array(&mut env, &labels).map_err(|e| e.to_string())?;
+	let end = notif.countdown_to.and_then(|end| end.duration_since(std::time::UNIX_EPOCH).ok());
 	env.call_method(
 		&ctx.activity,
 		"showNotification",
-		"(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V",
+		"(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZIJZLjava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
 		&[
 			(notif.id as jint).into(),
 			(&j_cid).into(),
@@ -1020,6 +1046,13 @@ pub fn show_notification(notif: &crate::notification::Notification) -> Result<()
 			(&j_title).into(),
 			(&j_body).into(),
 			notif.silent.into(),
+			notif.pinned.into(),
+			notif.progress.map_or(-1, |progress| (progress * 100.0).round() as jint).into(),
+			end.map_or(0, |end| end.as_millis() as jlong).into(),
+			notif.live.is_some().into(),
+			(&j_short).into(),
+			(&j_ids).into(),
+			(&j_labels).into(),
 		],
 	)
 	.map_err(|e| {
