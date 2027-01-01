@@ -243,13 +243,22 @@ impl RenderPassCache {
 		Ok(fb)
 	}
 
-	pub fn clear_framebuffers(&self, device: &ash::Device) {
-		let mut guard = self.inner.lock().unwrap();
-		for (_, fb) in guard.framebuffers.drain() {
-			unsafe {
-				device.destroy_framebuffer(fb, None);
+	/// For every view that is destroyed. A driver may give a new view the same handle, which would find the framebuffer of the old
+	/// one here, and draw into memory that is gone. The GPU must not be using the view any more.
+	pub fn forget_view(&self, device: &ash::Device, view: vk::ImageView) {
+		self.inner.lock().unwrap().framebuffers.retain(|key, fb| {
+			let is_kept = ![key.color_view, key.resolve_view, key.depth_view].contains(&view);
+			if !is_kept {
+				unsafe {
+					device.destroy_framebuffer(*fb, None);
+				}
 			}
-		}
+			is_kept
+		});
+	}
+
+	pub fn framebuffer_count(&self) -> usize {
+		self.inner.lock().unwrap().framebuffers.len()
 	}
 
 	pub fn destroy_all(&self, device: &ash::Device) {

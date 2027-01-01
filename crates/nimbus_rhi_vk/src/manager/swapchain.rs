@@ -88,11 +88,13 @@ unsafe impl Sync for SwapchainInner {}
 impl SwapchainInner {
 	fn destroy_resources(&mut self) {
 		for view in self.image_views.drain(..) {
+			self.compat.render_pass_cache.forget_view(&self.device, view);
 			unsafe {
 				self.device.destroy_image_view(view, None);
 			}
 		}
 		if self.msaa_color_view != vk::ImageView::null() {
+			self.compat.render_pass_cache.forget_view(&self.device, self.msaa_color_view);
 			unsafe {
 				self.device.destroy_image_view(self.msaa_color_view, None);
 			}
@@ -420,7 +422,6 @@ impl Swapchain for VkSwapchain {
 		unsafe {
 			let _ = inner.device.device_wait_idle();
 		}
-		inner.compat.render_pass_cache.clear_framebuffers(&inner.device);
 
 		inner.destroy_resources();
 
@@ -486,7 +487,6 @@ impl Swapchain for VkSwapchain {
 		unsafe {
 			let _ = inner.device.device_wait_idle();
 		}
-		inner.compat.render_pass_cache.clear_framebuffers(&inner.device);
 		inner.msaa_samples = samples;
 		inner.destroy_resources();
 		let (targets, semaphores) = Self::build_targets(&mut inner)?;

@@ -26,6 +26,7 @@ unsafe impl Sync for View2Inner {}
 impl Drop for View2Inner {
 	fn drop(&mut self) {
 		if self.handle != vk::ImageView::null() {
+			self.device.compat().render_pass_cache.forget_view(self.device.device(), self.handle);
 			unsafe {
 				self.device.device().destroy_image_view(self.handle, None);
 			}

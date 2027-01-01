@@ -155,6 +155,14 @@ fn every_shape_lands_where_it_was_asked_for() {
 }
 
 #[test]
+fn nothing_is_kept_for_a_target_that_is_gone() {
+	let Some(gpu) = Gpu::open() else { return };
+	// The driver may give the next target the handles of this one.
+	draw(&gpu, |canvas| canvas.draw(RectShape::new(Rect::new(0.0, 0.0, 9.0, 9.0), Color::WHITE)));
+	assert_eq!(gpu.device.compat().render_pass_cache.framebuffer_count(), 0);
+}
+
+#[test]
 fn a_gradient_goes_evenly_from_one_color_to_the_other() {
 	use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 	let Some(gpu) = Gpu::open() else { return };

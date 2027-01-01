@@ -9,6 +9,7 @@
 
 #[cfg(unix)]
 use std::os::unix::io::RawFd;
+use std::sync::Arc;
 
 use ash::vk;
 pub use nimbus_rhi::ExternalMemoryHandle;
@@ -19,6 +20,7 @@ use crate::command::VkCommand;
 use crate::convert::to_vk_format;
 #[cfg(any(unix, windows))]
 use crate::manager::VkDevice;
+use crate::manager::DeviceCompat;
 use crate::render_target::VkRenderTarget;
 
 
@@ -395,6 +397,7 @@ impl Drop for ImportedExternalTexture {
 
 pub struct ExportableImage {
 	device: ash::Device,
+	compat: Arc<DeviceCompat>,
 	image: vk::Image,
 	memory: vk::DeviceMemory,
 	view: vk::ImageView,
@@ -496,6 +499,7 @@ impl ExportableImage {
 
 		Ok(Self {
 			device: vk_dev.clone(),
+			compat: vk_device.compat().clone(),
 			image,
 			memory,
 			view,
@@ -604,6 +608,7 @@ impl Drop for ExportableImage {
 	fn drop(&mut self) {
 		unsafe {
 			let _ = self.device.device_wait_idle();
+			self.compat.render_pass_cache.forget_view(&self.device, self.view);
 			self.device.destroy_image_view(self.view, None);
 			self.device.destroy_image(self.image, None);
 			self.device.free_memory(self.memory, None);
