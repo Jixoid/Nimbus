@@ -90,7 +90,9 @@ impl Widget for Text {
 			let text = if is_cut {
 				self.text[line.start..].replace('\n', " ")
 			} else {
-				self.text[line.clone()].trim_end_matches('\n').to_string()
+				let line = self.text[line.clone()].trim_end_matches('\n');
+				// A space may hang over the end of a line, and is no reason to cut off the word before it.
+				if self.wrap { line.trim_end() } else { line }.to_string()
 			};
 			let mut text = font.fit(&text, bounds.width());
 			if self.wrap || self.align != TextAlign::Left {
