@@ -9,13 +9,12 @@
 
 use std::sync::{Arc, Mutex};
 use ash::vk::{self, Handle};
-use gpu_allocator::vulkan::{Allocation, AllocationCreateDesc, AllocationScheme, Allocator};
 
 use nimbus_except::*;
 use nimbus_rhi::{Command, Format, MsaaSamples, RenderTarget, RhiError, RhiResult, Surface, Swapchain};
 
 use crate::command::VkCommand;
-use crate::convert::{from_vk_format, to_vk_sample_count};
+use crate::convert::from_vk_format;
 use crate::manager::{DeviceCompat, DeviceInner};
 use crate::render_target::VkRenderTarget;
 use crate::sync::{VkFence, VkSemaphore};
@@ -65,7 +64,6 @@ pub struct SwapchainInner {
 	swapchain_loader: ash::khr::swapchain::Device,
 	surface_loader: ash::khr::surface::Instance,
 	physical_device: vk::PhysicalDevice,
-	allocator: Arc<Mutex<Allocator>>,
 	queue: vk::Queue,
 	surface: vk::SurfaceKHR,
 	swapchain: vk::SwapchainKHR,
@@ -75,10 +73,6 @@ pub struct SwapchainInner {
 	extent: vk::Extent2D,
 	images: Vec<vk::Image>,
 	image_views: Vec<vk::ImageView>,
-	msaa_samples: MsaaSamples,
-	msaa_color_image: vk::Image,
-	msaa_color_view: vk::ImageView,
-	msaa_color_allocation: Option<Allocation>,
 	compat: Arc<DeviceCompat>,
 }
 
@@ -92,22 +86,6 @@ impl SwapchainInner {
 			unsafe {
 				self.device.destroy_image_view(view, None);
 			}
-		}
-		if self.msaa_color_view != vk::ImageView::null() {
-			self.compat.render_pass_cache.forget_view(&self.device, self.msaa_color_view);
-			unsafe {
-				self.device.destroy_image_view(self.msaa_color_view, None);
-			}
-			self.msaa_color_view = vk::ImageView::null();
-		}
-		if self.msaa_color_image != vk::Image::null() {
-			unsafe {
-				self.device.destroy_image(self.msaa_color_image, None);
-			}
-			self.msaa_color_image = vk::Image::null();
-		}
-		if let Some(alloc) = self.msaa_color_allocation.take() {
-			let _ = self.allocator.lock().unwrap().free(alloc);
 		}
 	}
 }
@@ -143,8 +121,7 @@ impl VkSwapchain {
 		device: &ash::Device,
 		surface_loader: ash::khr::surface::Instance,
 		physical_device: vk::PhysicalDevice,
-		allocator: Arc<Mutex<Allocator>>,
-		queue: vk::Queue,
+			queue: vk::Queue,
 		surface: vk::SurfaceKHR,
 		width: u32,
 		height: u32,
@@ -218,7 +195,6 @@ impl VkSwapchain {
 			swapchain_loader,
 			surface_loader,
 			physical_device,
-			allocator,
 			queue,
 			surface,
 			swapchain,
@@ -228,10 +204,6 @@ impl VkSwapchain {
 			extent,
 			images,
 			image_views: Vec::new(),
-			msaa_samples: MsaaSamples::Off,
-			msaa_color_image: vk::Image::null(),
-			msaa_color_view: vk::ImageView::null(),
-			msaa_color_allocation: None,
 			compat,
 		};
 
@@ -299,86 +271,6 @@ impl VkSwapchain {
 			inner.image_views.push(view);
 		}
 
-		let msaa_extent = vk::Extent3D {
-			width: inner.extent.width,
-			height: inner.extent.height,
-			depth: 1,
-		};
-
-		let sample_count = to_vk_sample_count(inner.msaa_samples);
-
-		if inner.msaa_samples.count() > 1 {
-			let msaa_color_info = vk::ImageCreateInfo::default()
-				.image_type(vk::ImageType::TYPE_2D)
-				.format(inner.color_format)
-				.extent(msaa_extent)
-				.mip_levels(1)
-				.array_layers(1)
-				.samples(sample_count)
-				.tiling(vk::ImageTiling::OPTIMAL)
-				.usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT)
-				.sharing_mode(vk::SharingMode::EXCLUSIVE)
-				.initial_layout(vk::ImageLayout::UNDEFINED);
-
-			let msaa_color_image = unsafe {
-				inner
-					.device
-					.create_image(&msaa_color_info, None)
-					.map_err(|e| RhiError::BackendError(format!("Failed to create MSAA color image: {e}")))?
-			};
-
-			let msaa_reqs = unsafe { inner.device.get_image_memory_requirements(msaa_color_image) };
-			let msaa_alloc_desc = AllocationCreateDesc {
-				name: "Swapchain MSAA Color Buffer",
-				requirements: msaa_reqs,
-				location: gpu_allocator::MemoryLocation::GpuOnly,
-				linear: false,
-				allocation_scheme: AllocationScheme::GpuAllocatorManaged,
-			};
-
-			let msaa_alloc = inner
-				.allocator
-				.lock()
-				.unwrap()
-				.allocate(&msaa_alloc_desc)
-				.map_err(|e| RhiError::BackendError(format!("Failed to allocate MSAA color memory: {e}")))?;
-
-			unsafe {
-				inner
-					.device
-					.bind_image_memory(msaa_color_image, msaa_alloc.memory(), msaa_alloc.offset())
-					.map_err(|e| RhiError::BackendError(format!("Failed to bind MSAA color memory: {e}")))?;
-			}
-
-			let msaa_subresource = vk::ImageSubresourceRange::default()
-				.aspect_mask(vk::ImageAspectFlags::COLOR)
-				.base_mip_level(0)
-				.level_count(1)
-				.base_array_layer(0)
-				.layer_count(1);
-
-			let msaa_view_info = vk::ImageViewCreateInfo::default()
-				.image(msaa_color_image)
-				.view_type(vk::ImageViewType::TYPE_2D)
-				.format(inner.color_format)
-				.subresource_range(msaa_subresource);
-
-			let msaa_color_view = unsafe {
-				inner
-					.device
-					.create_image_view(&msaa_view_info, None)
-					.map_err(|e| RhiError::BackendError(format!("Failed to create MSAA color view: {e}")))?
-			};
-
-			inner.msaa_color_image = msaa_color_image;
-			inner.msaa_color_view = msaa_color_view;
-			inner.msaa_color_allocation = Some(msaa_alloc);
-		} else {
-			inner.msaa_color_image = vk::Image::null();
-			inner.msaa_color_view = vk::ImageView::null();
-			inner.msaa_color_allocation = None;
-		}
-
 		for i in 0..inner.images.len() {
 			let sem = unsafe {
 				inner
@@ -388,17 +280,11 @@ impl VkSwapchain {
 			};
 			semaphores.push(VkSemaphore::new(&inner.device, sem));
 
-			let (color_image, color_view, resolve_image, resolve_view) = if inner.msaa_samples.count() > 1 {
-				(inner.msaa_color_image, inner.msaa_color_view, inner.images[i], inner.image_views[i])
-			} else {
-				(inner.images[i], inner.image_views[i], vk::Image::null(), vk::ImageView::null())
-			};
-
 			let target = VkRenderTarget {
-				color_image,
-				color_view,
-				resolve_image,
-				resolve_view,
+				color_image: inner.images[i],
+				color_view: inner.image_views[i],
+				resolve_image: vk::Image::null(),
+				resolve_view: vk::ImageView::null(),
 				color_format: from_vk_format(inner.color_format),
 				depth_image: vk::Image::null(),
 				depth_view: vk::ImageView::null(),
@@ -407,7 +293,7 @@ impl VkSwapchain {
 				depth_format: Format::Undefined,
 				extent: inner.extent,
 				final_layout: vk::ImageLayout::PRESENT_SRC_KHR,
-				samples: inner.msaa_samples,
+				samples: MsaaSamples::Off,
 			};
 			targets.push(target);
 		}
@@ -477,26 +363,6 @@ impl Swapchain for VkSwapchain {
 		self.targets = targets;
 		self.render_finished_semaphores = semaphores;
 		Ok(())
-	}
-
-	fn try_set_msaa(&mut self, samples: MsaaSamples) -> RhiResult<()> {
-		let mut inner = self.inner.lock().unwrap();
-		if inner.msaa_samples == samples {
-			return Ok(());
-		}
-		unsafe {
-			let _ = inner.device.device_wait_idle();
-		}
-		inner.msaa_samples = samples;
-		inner.destroy_resources();
-		let (targets, semaphores) = Self::build_targets(&mut inner)?;
-		self.targets = targets;
-		self.render_finished_semaphores = semaphores;
-		Ok(())
-	}
-
-	fn msaa_samples(&self) -> MsaaSamples {
-		self.inner.lock().unwrap().msaa_samples
 	}
 
 	fn try_acquire_next_image(&mut self) -> RhiResult<u32> {

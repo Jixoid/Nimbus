@@ -713,7 +713,6 @@ impl VkDevice {
 			self.inner.device(),
 			self.inner.surface_loader().clone(),
 			self.inner.physical_device,
-			self.inner.allocator().clone(),
 			self.inner.queue,
 			vk_surface.vk_handle(),
 			width,

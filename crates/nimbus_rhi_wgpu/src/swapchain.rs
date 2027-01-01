@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use nimbus_rhi::{Command, Format, MsaaSamples, RenderTarget, RenderTargetBuilder, RhiError, RhiResult, Surface, Swapchain, View2};
+use nimbus_rhi::{Command, Format, RenderTarget, RenderTargetBuilder, RhiError, RhiResult, Surface, Swapchain, View2};
 
 use crate::{WgpuDevice, WgpuView2, command, convert};
 
@@ -78,9 +78,6 @@ pub struct WgpuSwapchain {
 	config: wgpu::SurfaceConfiguration,
 	color_format: Format,
 	vsync: bool,
-	samples: MsaaSamples,
-	/// The image that is drawn to when it has several samples.
-	msaa: Option<wgpu::TextureView>,
 	/// The image of this frame.
 	current: Option<(wgpu::SurfaceTexture, WgpuRenderTarget)>,
 }
@@ -115,33 +112,10 @@ impl WgpuSwapchain {
 			config,
 			color_format,
 			vsync,
-			samples: MsaaSamples::Off,
-			msaa: None,
 			current: None,
 		};
 		swapchain.try_resize(width, height)?;
 		Ok(swapchain)
-	}
-
-	fn make_msaa(&mut self) {
-		self.msaa = (self.samples != MsaaSamples::Off).then(|| {
-			let texture = self.device.inner().device.create_texture(&wgpu::TextureDescriptor {
-				label: Some("window samples"),
-				size: wgpu::Extent3d {
-					width: self.config.width,
-					height: self.config.height,
-					depth_or_array_layers: 1,
-				},
-				mip_level_count: 1,
-				sample_count: self.samples.count(),
-				dimension: wgpu::TextureDimension::D2,
-				format: self.config.format,
-				usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-				view_formats: &[],
-				texture_binding_view_dimension: None,
-			});
-			texture.create_view(&Default::default())
-		});
 	}
 }
 
@@ -152,22 +126,7 @@ impl Swapchain for WgpuSwapchain {
 		self.current = None;
 		(self.config.width, self.config.height) = (width.clamp(1, limit), height.clamp(1, limit));
 		self.surface.configure(device, &self.config);
-		self.make_msaa();
 		Ok(())
-	}
-
-	fn try_set_msaa(&mut self, samples: MsaaSamples) -> RhiResult<()> {
-		if !matches!(samples, MsaaSamples::Off | MsaaSamples::X4) {
-			return Err(RhiError::Unsupported("WebGPU has 1 or 4 samples".into()));
-		}
-		self.samples = samples;
-		self.current = None;
-		self.make_msaa();
-		Ok(())
-	}
-
-	fn msaa_samples(&self) -> MsaaSamples {
-		self.samples
 	}
 
 	fn try_acquire_next_image(&mut self) -> RhiResult<u32> {
@@ -180,15 +139,8 @@ impl Swapchain for WgpuSwapchain {
 			wgpu::CurrentSurfaceTexture::Validation => return Err(RhiError::BackendError("the surface is not valid".into())),
 		};
 		let view = image.texture.create_view(&Default::default());
-		let color = match &self.msaa {
-			Some(samples) => ColorTarget {
-				view: samples.clone(),
-				resolve: Some(view),
-			},
-			None => ColorTarget { view, resolve: None },
-		};
 		let target = WgpuRenderTarget {
-			color: Some(color),
+			color: Some(ColorTarget { view, resolve: None }),
 			depth: None,
 			extent: self.extent(),
 			color_format: self.color_format,
