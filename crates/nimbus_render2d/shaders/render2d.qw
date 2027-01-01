@@ -138,6 +138,22 @@ fun path_vertex(vertex: u32, p01: vec4, p2: vec2, radius: f32, color: vec4, pc: 
 	PathVaryings { position: to_clip(pixel, pc.screen_size), pixel, p0, p1, p2, radius, color }
 }
 
+/// Covers the circle that an arc is a part of. Its half thickness is negative, which tells it from a curve.
+fun arc_vertex(vertex: u32, center_way: vec4, ring: f32, half_sweep: f32, thick: f32, color: vec4, pc: Push) -> PathVaryings {
+	let center = center_way.:xy;
+	let reach = ring + thick + 2.0;
+	let pixel = center + (corner(vertex) * 2.0 - vec2::splat(1.0)) * reach;
+	PathVaryings {
+		position: to_clip(pixel, pc.screen_size),
+		pixel,
+		p0: center,
+		p1: center_way.:zw,
+		p2: vec2::new(ring, half_sweep),
+		radius: -thick,
+		color,
+	}
+}
+
 /// The coverage of a pixel `dist` away from the edge.
 fun path_coverage(dist: f32) -> f32 {
 	(0.5 - dist / dist.fwidth().max(0.75)).clamp(0.0, 1.0)
@@ -151,7 +167,12 @@ pub fun curve_vs(
 	![loc = 2] color: vec4,
 	![push_constant] pc: Push,
 ) -> PathVaryings {
-	path_vertex(vertex, p01, p2_thickness.:xy, p2_thickness.z * 0.5, color, pc)
+	let thick = p2_thickness.z * 0.5;
+	let half_sweep = p2_thickness.w;
+	if half_sweep > 0.0 {
+		ret arc_vertex(vertex, p01, p2_thickness.x, half_sweep, thick, color, pc);
+	}
+	path_vertex(vertex, p01, p2_thickness.:xy, thick, color, pc)
 }
 
 ![fragment]
@@ -165,7 +186,8 @@ pub fun curve_fs(
 	![loc = 5, flat] color: vec4,
 	![push_constant] pc: Push,
 ) -> ![loc = 0] vec4 {
-	let coverage = path_coverage(quadratic_bezier_sdf(pixel, p0, p1, p2) - radius);
+	let dist = if radius < 0.0 { arc_sdf(pixel - p0, p1, p2.x, p2.y) + radius } else { quadratic_bezier_sdf(pixel, p0, p1, p2) - radius };
+	let coverage = path_coverage(dist);
 	cover(color, coverage * clip_coverage(pc, frag))
 }
 
@@ -225,6 +247,18 @@ fun triangle_sdf(p: vec2, p0: vec2, p1: vec2, p2: vec2) -> f32 {
 fun cbrt(x: f32) -> f32 {
 	let root = x.abs().pow(1.0 / 3.0);
 	if x < 0.0 { -root } else { root }
+}
+
+/// From `p`, seen from the center, to the part of the circle `ring` that is up to `half_sweep` beside the direction `way`.
+fun arc_sdf(p: vec2, way: vec2, ring: f32, half_sweep: f32) -> f32 {
+	let along = p.dot(way);
+	let side = cross(way, p).abs();
+	let end = vec2::new(half_sweep.cos(), half_sweep.sin());
+	// Past the end that is nearer.
+	if end.x * side > end.y * along {
+		ret (vec2::new(along, side) - end * ring).length();
+	}
+	(p.length() - ring).abs()
 }
 
 fun quadratic_bezier_sdf(p: vec2, p0: vec2, p1: vec2, p2: vec2) -> f32 {

@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use nimbus_math::{Color, Vec2};
@@ -16,11 +17,15 @@ use nimbus_rhi::{Format, PipelineGraphics, PipelineManager};
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct CurveInstance {
+	/// The start, or the center of an arc.
 	pub p0: [f32; 2],
+	/// The control point, or the direction from the center to the middle of an arc.
 	pub p1: [f32; 2],
+	/// The end, or the radius of an arc and zero.
 	pub p2: [f32; 2],
 	pub thickness: f32,
-	pub _pad: f32,
+	/// How far an arc goes to both sides of its middle, in radians. Zero for a curve.
+	pub half_sweep: f32,
 	pub color: [f32; 4],
 }
 
@@ -49,7 +54,7 @@ impl CurveShape {
 			p1: p1.to_array(),
 			p2: p2.to_array(),
 			thickness: thickness.max(0.5),
-			_pad: 0.0,
+			half_sweep: 0.0,
 			color: color.to_array(),
 		};
 		Self {
@@ -57,6 +62,28 @@ impl CurveShape {
 			count: 1,
 		}
 	}
+
+	/// Part of a circle with round caps (1 GPU instance). It starts at the angle `start` and goes on for `sweep`, both in radians:
+	/// 0 is to the right, and more is clockwise. A `sweep` of a whole turn or more is a ring, and a negative one goes the other way.
+	pub fn arc(center: Vec2<f32>, radius: f32, start: f32, sweep: f32, thickness: f32, color: Color<f32>) -> Self {
+		let sweep = sweep.clamp(-TAU, TAU);
+		let middle = start + sweep * 0.5;
+		let inst = CurveInstance {
+			p0: center.to_array(),
+			p1: [middle.cos(), middle.sin()],
+			p2: [radius.max(0.0), 0.0],
+			thickness: thickness.max(0.5),
+			half_sweep: (sweep.abs() * 0.5).max(Self::SMALLEST_HALF_SWEEP),
+			color: color.to_array(),
+		};
+		Self {
+			instances: [inst, CurveInstance::default()],
+			count: 1,
+		}
+	}
+
+	/// An arc that goes nowhere is a dot and still no curve.
+	const SMALLEST_HALF_SWEEP: f32 = 1e-4;
 
 	/// Smooth cubic Bezier curve split at t = 0.5 into 2 quadratic Bezier GPU instances.
 	pub fn cubic(p0: Vec2<f32>, p1: Vec2<f32>, p2: Vec2<f32>, p3: Vec2<f32>, thickness: f32, color: Color<f32>) -> Self {
@@ -80,7 +107,7 @@ impl CurveShape {
 					p1: q_left.to_array(),
 					p2: mid.to_array(),
 					thickness: thick,
-					_pad: 0.0,
+					half_sweep: 0.0,
 					color: col,
 				},
 				CurveInstance {
@@ -88,7 +115,7 @@ impl CurveShape {
 					p1: q_right.to_array(),
 					p2: p3.to_array(),
 					thickness: thick,
-					_pad: 0.0,
+					half_sweep: 0.0,
 					color: col,
 				},
 			],

@@ -155,6 +155,37 @@ fn every_shape_lands_where_it_was_asked_for() {
 }
 
 #[test]
+fn an_arc_covers_only_its_part_of_the_circle() {
+	use std::f32::consts::{FRAC_PI_2, PI, TAU};
+	let Some(gpu) = Gpu::open() else { return };
+	let half = Color::new(1.0, 1.0, 1.0, 0.5);
+	let arc = |x: f32, y: f32, start: f32, sweep: f32| CurveShape::arc(Vec2::new(x, y), 40.0, start, sweep, 10.0, half);
+	let pixels = draw(&gpu, |canvas| {
+		// From the top to the right, and the same the other way round.
+		canvas.draw(arc(60.0, 60.0, -FRAC_PI_2, FRAC_PI_2));
+		canvas.draw(arc(180.0, 60.0, 0.0, -FRAC_PI_2));
+		// All but the quarter at the top left, and a ring that was asked for twice as much as there is.
+		canvas.draw(arc(60.0, 180.0, -FRAC_PI_2, PI * 1.5));
+		canvas.draw(arc(180.0, 180.0, 1.0, TAU * 2.0));
+	});
+	let lit = |x: u32, y: u32| {
+		let [r, g, b, _] = pixels.at(x, y);
+		assert!(r == g && g == b);
+		assert!(r == 0 || (126..=129).contains(&r), "no part is drawn twice: {r} at {x} {y}");
+		r > 0
+	};
+	// Top right, bottom right, bottom left, top left: 28 is 40 times the sine of 45 degrees.
+	let quarters = |x: u32, y: u32| [lit(x + 28, y - 28), lit(x + 28, y + 28), lit(x - 28, y + 28), lit(x - 28, y - 28)];
+	assert_eq!(quarters(60, 60), [true, false, false, false]);
+	assert_eq!(quarters(180, 60), [true, false, false, false]);
+	assert_eq!(quarters(60, 180), [true, true, true, false]);
+	assert_eq!(quarters(180, 180), [true; 4]);
+	// Nothing in the middle, and round caps go on for half the thickness.
+	assert!(!lit(60, 60) && !lit(180, 180));
+	assert!(lit(57, 20) && !lit(53, 20) && lit(100, 63) && !lit(100, 67));
+}
+
+#[test]
 fn nothing_is_kept_for_a_target_that_is_gone() {
 	let Some(gpu) = Gpu::open() else { return };
 	// The driver may give the next target the handles of this one.

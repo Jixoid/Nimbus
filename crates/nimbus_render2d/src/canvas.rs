@@ -558,8 +558,12 @@ impl DrawShape for CurveShape {
 		for mut inst in shape.instances[..shape.count].iter().copied() {
 			if let Some(t) = tf {
 				inst.p0 = t.apply(inst.p0);
-				inst.p1 = t.apply(inst.p1);
-				inst.p2 = t.apply(inst.p2);
+				if inst.half_sweep > 0.0 {
+					inst.p2[0] *= (t.scale[0] * t.scale[1]).abs().sqrt();
+				} else {
+					inst.p1 = t.apply(inst.p1);
+					inst.p2 = t.apply(inst.p2);
+				}
 			}
 			canvas.curve_instances.push(inst);
 		}
