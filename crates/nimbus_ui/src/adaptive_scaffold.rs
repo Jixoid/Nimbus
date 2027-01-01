@@ -7,8 +7,8 @@
 // Copyright Kadir Aydın
 
 
-use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, ObjectID, Widget};
-use nimbus_math::Vec2;
+use nimbus_core::{BoxConstraints, DrawCtx, LayoutCtx, ObjectID, UiTree, Widget};
+use nimbus_math::{Insets, Vec2};
 use nimbus_render2d::Canvas2D;
 
 use crate::navigation_rail::NavigationRail;
@@ -22,6 +22,10 @@ use crate::responsive::SizeClass;
 ///
 /// Any child added to the scaffold that is NOT one of the registered slots is laid out full-bleed
 /// over the scaffold as an overlay (e.g. `PlayerPage`, `BottomSheet`, `ToastHost`).
+///
+/// A slot may hold more than the bar itself, such as a [`SafeArea`](crate::SafeArea) with the [`NavigationRail`] in it. Each slot
+/// keeps clear only of what covers its own edges of the window: beside a rail the content has nothing to keep clear at the
+/// left, and above a bar nothing at the bottom.
 pub struct AdaptiveScaffold {
 	pub content: Option<ObjectID>,
 	pub bottom_bar: Option<ObjectID>,
@@ -57,6 +61,27 @@ impl AdaptiveScaffold {
 		self.last_size_class.unwrap_or(SizeClass::Compact)
 	}
 
+	/// The rail in the slot, which may be wrapped in other widgets.
+	fn find_rail(tree: &UiTree, id: ObjectID) -> Option<ObjectID> {
+		if tree.get_widget::<NavigationRail>(id).is_some() {
+			return Some(id);
+		}
+		tree.children(id).iter().find_map(|&child| Self::find_rail(tree, child))
+	}
+
+	/// Gives the rail the width for this size, which is returned.
+	fn adapt_rail(&self, tree: &mut UiTree, slot: ObjectID, expanded: bool) -> Option<f32> {
+		let id = Self::find_rail(tree, slot)?;
+		let wanted = (expanded, self.compact_rail_width, self.expanded_rail_width);
+		let rail = tree.get_widget::<NavigationRail>(id)?;
+		// Only then, or it would be laid out again each time.
+		if (rail.expanded, rail.compact_width, rail.expanded_width) != wanted {
+			let rail = tree.get_widget_mut::<NavigationRail>(id)?;
+			(rail.expanded, rail.compact_width, rail.expanded_width) = wanted;
+		}
+		Some(if expanded { self.expanded_rail_width } else { self.compact_rail_width })
+	}
+
 	pub fn set_player_bar_visible(&mut self, visible: bool) {
 		self.player_bar_visible = visible;
 	}
@@ -78,22 +103,22 @@ impl Widget for AdaptiveScaffold {
 		if let Some(bottom_id) = self.bottom_bar {
 			ctx.tree.set_visible(bottom_id, show_bottom);
 		}
+		let mut rail_width = None;
 		if let Some(rail_id) = self.nav_rail {
 			ctx.tree.set_visible(rail_id, show_rail);
-			if let Some(rail) = ctx.tree.get_widget_mut::<NavigationRail>(rail_id) {
-				rail.expanded = sc == SizeClass::Expanded;
-				rail.compact_width = self.compact_rail_width;
-				rail.expanded_width = self.expanded_rail_width;
-			}
+			rail_width = self.adapt_rail(ctx.tree, rail_id, sc == SizeClass::Expanded);
 		}
 		if let Some(bar_id) = self.player_bar {
 			ctx.tree.set_visible(bar_id, show_player_bar);
 		}
 
+		let safe = ctx.tree.safe_insets();
+		let at_bottom = Insets { top: 0.0, ..safe };
+
 		// Measure bottom dock height (either mobile bottom_bar or desktop player_bar)
 		let mut bottom_h = 0.0f32;
 		if show_bottom && let Some(bottom_id) = self.bottom_bar {
-			let bsize = ctx.layout_child(
+			let bsize = ctx.layout_child_with_insets(
 				bottom_id,
 				BoxConstraints {
 					min_width: size.x,
@@ -101,11 +126,12 @@ impl Widget for AdaptiveScaffold {
 					min_height: 0.0,
 					max_height: size.y,
 				},
+				at_bottom,
 			);
 			bottom_h = bsize.y;
 			ctx.set_child_position(bottom_id, Vec2::new(0.0, (size.y - bottom_h).max(0.0)));
 		} else if show_player_bar && let Some(bar_id) = self.player_bar {
-			let bsize = ctx.layout_child(
+			let bsize = ctx.layout_child_with_insets(
 				bar_id,
 				BoxConstraints {
 					min_width: size.x,
@@ -113,23 +139,28 @@ impl Widget for AdaptiveScaffold {
 					min_height: 0.0,
 					max_height: size.y,
 				},
+				at_bottom,
 			);
 			bottom_h = bsize.y;
 			ctx.set_child_position(bar_id, Vec2::new(0.0, (size.y - bottom_h).max(0.0)));
 		}
 
 		let upper_h = (size.y - bottom_h).max(0.0);
+		let above = Insets { bottom: if bottom_h > 0.0 { 0.0 } else { safe.bottom }, ..safe };
 
 		let mut rail_w = 0.0f32;
 		if show_rail && let Some(rail_id) = self.nav_rail {
-			let rsize = ctx.layout_child(
+			// What is around the rail may take all the width that it gets.
+			let most = rail_width.map_or(f32::INFINITY, |width| width + safe.left).min(size.x * 0.5);
+			let rsize = ctx.layout_child_with_insets(
 				rail_id,
 				BoxConstraints {
 					min_width: 0.0,
-					max_width: size.x * 0.5,
+					max_width: most,
 					min_height: upper_h,
 					max_height: upper_h,
 				},
+				Insets { right: 0.0, ..above },
 			);
 			rail_w = rsize.x;
 			ctx.set_child_position(rail_id, Vec2::ZERO);
@@ -137,7 +168,8 @@ impl Widget for AdaptiveScaffold {
 
 		if let Some(content_id) = self.content {
 			let content_size = Vec2::new((size.x - rail_w).max(0.0), upper_h);
-			ctx.layout_child(content_id, BoxConstraints::tight(content_size));
+			let insets = Insets { left: if rail_w > 0.0 { 0.0 } else { safe.left }, ..above };
+			ctx.layout_child_with_insets(content_id, BoxConstraints::tight(content_size), insets);
 			ctx.set_child_position(content_id, Vec2::new(rail_w, 0.0));
 		}
 
@@ -164,8 +196,61 @@ impl Widget for AdaptiveScaffold {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::Spacer;
-	use nimbus_core::UiTree;
+	use crate::{Card, SafeArea, Spacer};
+	use nimbus_core::Anchor;
+	use nimbus_math::Rect;
+
+	/// On its side: the camera at the left, the clock at the top and the gesture line at the bottom.
+	const TURNED: Insets = Insets::new(30.0, 24.0, 10.0, 16.0);
+
+	#[test]
+	fn a_rail_in_a_safe_area_still_gets_its_width() {
+		let mut tree = UiTree::new();
+		let root = tree.insert_root(AdaptiveScaffold::default());
+		let content = tree.insert_child(root, SafeArea::default());
+		let page = tree.insert_child(content, Spacer::new(10.0, 10.0));
+		let slot = tree.insert_child(root, SafeArea::builder().right(false).build());
+		let rail = tree.insert_child(slot, NavigationRail::default());
+		let scaffold = tree.get_widget_mut::<AdaptiveScaffold>(root).unwrap();
+		(scaffold.content, scaffold.nav_rail) = (Some(content), Some(slot));
+
+		for (width, is_expanded, rail_width) in [(720.0, false, 80.0), (1100.0, true, 220.0), (720.0, false, 80.0)] {
+			tree.layout_in_window(Rect::new(0.0, 0.0, width, 500.0), TURNED, true);
+			assert_eq!(tree.get_widget::<NavigationRail>(rail).unwrap().expanded, is_expanded);
+			assert_eq!(tree.bounds(rail), Rect::new(30.0, 24.0, rail_width, 500.0 - 24.0 - 16.0));
+			// The rail is at the left edge, so the page has nothing to keep clear there.
+			let left = 30.0 + rail_width;
+			assert_eq!(tree.bounds(page), Rect::new(left, 24.0, width - left - 10.0, 500.0 - 24.0 - 16.0));
+		}
+	}
+
+	#[test]
+	fn only_what_is_at_an_edge_keeps_clear_of_it() {
+		let mut tree = UiTree::new();
+		let root = tree.insert_root(AdaptiveScaffold::default());
+		let content = tree.insert_child(root, SafeArea::default());
+		let page = tree.insert_child(content, Spacer::new(10.0, 10.0));
+		let bottom = tree.insert_child(root, SafeArea::default());
+		let bar = tree.insert_child(bottom, Spacer::new(10.0, 60.0));
+		tree.set_anchor(bar, Some(Anchor::BottomFill));
+		let sheet = tree.insert_child(root, SafeArea::default());
+		let over = tree.insert_child(sheet, Card::default());
+		let scaffold = tree.get_widget_mut::<AdaptiveScaffold>(root).unwrap();
+		(scaffold.content, scaffold.bottom_bar) = (Some(content), Some(bottom));
+
+		let window = Rect::new(0.0, 0.0, 400.0, 800.0);
+		tree.layout_in_window(window, Insets::new(0.0, 40.0, 0.0, 20.0), true);
+		assert_eq!(tree.bounds(over), Rect::new(0.0, 40.0, 400.0, 740.0), "what lies over all has all edges");
+		assert_eq!(tree.bounds(page).y(), 40.0);
+		assert_eq!(tree.bounds(page).max.y, tree.bounds(bottom).y());
+		assert_eq!(tree.bounds(bar).max.y, 780.0);
+
+		// Without a bar the same page reaches the bottom.
+		tree.get_widget_mut::<AdaptiveScaffold>(root).unwrap().bottom_bar = None;
+		tree.set_visible(bottom, false);
+		tree.update_layout(window, Insets::new(0.0, 40.0, 0.0, 20.0), true);
+		assert_eq!(tree.bounds(page), Rect::new(0.0, 40.0, 400.0, 740.0));
+	}
 
 	#[test]
 	fn switches_between_bottom_bar_and_navigation_rail() {

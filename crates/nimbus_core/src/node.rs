@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use nimbus_math::{Rect, Vec2};
+use nimbus_math::{Insets, Rect, Vec2};
 use crate::id::ObjectID;
 use crate::layout::BoxConstraints;
 use crate::property::PropertyValue;
@@ -113,8 +113,9 @@ pub struct NodeData {
 	pub accessible_name: Option<String>,
 	/// The properties that change with the language.
 	pub(crate) translated: Vec<(String, PropertyValue)>,
-	/// What it was laid out with, and its size then. `None` when it or something in it may have changed.
-	pub(crate) laid_out: Option<(BoxConstraints, Vec2<f32>)>,
+	/// What it was laid out with, also the [safe insets](crate::UiTree::safe_insets), and its size then. `None` when it or
+	/// something in it may have changed.
+	pub(crate) laid_out: Option<(BoxConstraints, Insets, Vec2<f32>)>,
 }
 
 impl Default for NodeData {

@@ -682,9 +682,18 @@ impl UiTree {
 		self.window_corners = radii;
 	}
 
-	/// What the system covers of [`Self::content_rect`]: zero unless the window is edge to edge.
+	/// What the system covers of [`Self::content_rect`]: zero unless the window is edge to edge. During the layout of a widget
+	/// that does not reach all edges, such as the page beside a navigation rail, it may be less; see
+	/// [`LayoutCtx::layout_child_with_insets`].
 	pub fn safe_insets(&self) -> Insets {
 		self.safe_insets
+	}
+
+	pub(crate) fn layout_node_with_insets(&mut self, id: ObjectID, constraints: BoxConstraints, insets: Insets) -> Vec2<f32> {
+		let around = std::mem::replace(&mut self.safe_insets, insets);
+		let size = self.layout_node(id, constraints);
+		self.safe_insets = around;
+		size
 	}
 
 	/// How far something may draw that covers `bounds`: under the system bars too when that is the whole page.
@@ -723,13 +732,14 @@ impl UiTree {
 			self.collapse(id);
 			return Vec2::ZERO;
 		}
-		if let Some((before, size)) = self.nodes[id].laid_out
+		if let Some((before, insets, size)) = self.nodes[id].laid_out
 			&& before == constraints
+			&& insets == self.safe_insets
 		{
 			return size;
 		}
 		// What changes from here on, such as a child that this widget changes, counts for the next time.
-		self.nodes[id].laid_out = Some((constraints, Vec2::ZERO));
+		self.nodes[id].laid_out = Some((constraints, self.safe_insets, Vec2::ZERO));
 
 		let all_children = self.children(id).to_vec();
 		for child_id in all_children {
@@ -750,7 +760,7 @@ impl UiTree {
 
 		if let Some(node) = self.nodes.get_mut(id) {
 			node.bounds = Rect::new(node.bounds.x(), node.bounds.y(), final_size.x, final_size.y);
-			if let Some((_, size)) = &mut node.laid_out {
+			if let Some((.., size)) = &mut node.laid_out {
 				*size = final_size;
 			}
 		}
@@ -1293,6 +1303,7 @@ impl UiTree {
 			self.hovered_node = hit_target;
 			redraw_requested = true;
 		}
+		self.hover_control(hit_target);
 
 		if let Some(target) = self.hovered_node {
 			self.send_event(
@@ -1302,7 +1313,6 @@ impl UiTree {
 				&mut layout_requested,
 			);
 		}
-		self.hover_control(hit_target);
 
 		if let Some(pressed) = self.pressed_node
 			&& Some(pressed) != self.hovered_node

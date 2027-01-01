@@ -13,7 +13,8 @@ use nimbus_render2d::Canvas2D;
 
 
 /// Keeps its children clear of the system bars, the camera cutout and the keyboard in a window that is
-/// edge to edge. It has to reach the edges of the window itself. In other windows it adds nothing.
+/// edge to edge. It has to reach the edges of the window itself, or be in an
+/// [`AdaptiveScaffold`](crate::AdaptiveScaffold), which tells it what edges it is at. In other windows it adds nothing.
 pub struct SafeArea {
 	pub left: bool,
 	pub top: bool,

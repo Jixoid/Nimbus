@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use nimbus_math::Vec2;
+use nimbus_math::{Insets, Vec2};
 use nimbus_render2d::{Font, FontId, FontManager};
 use crate::id::ObjectID;
 use crate::node::Anchor;
@@ -137,6 +137,12 @@ impl<'a> LayoutCtx<'a> {
 
 	pub fn layout_child(&mut self, child_id: ObjectID, constraints: BoxConstraints) -> Vec2<f32> {
 		self.tree.layout_node(child_id, constraints)
+	}
+
+	/// Like [`layout_child`](Self::layout_child), for a child that does not reach all edges of the window: what is in it gets
+	/// `insets` as [`UiTree::safe_insets`], so that it does not keep clear of a system bar that something else is beside.
+	pub fn layout_child_with_insets(&mut self, child_id: ObjectID, constraints: BoxConstraints, insets: Insets) -> Vec2<f32> {
+		self.tree.layout_node_with_insets(child_id, constraints, insets)
 	}
 
 	pub fn set_child_position(&mut self, child_id: ObjectID, local_pos: Vec2<f32>) {
