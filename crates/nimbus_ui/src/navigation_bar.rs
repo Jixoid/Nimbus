@@ -66,6 +66,8 @@ pub struct NavigationBar {
 	pub inactive_color: Option<DColor>,
 	pub show_top_divider: bool,
 	pub on_changed: Option<MethodCallback>,
+	/// The selected item was tapped again, for instance to scroll its page back to the top.
+	pub on_reselect: Option<MethodCallback>,
 
 	indicator_x: RefCell<Animated<f32>>,
 	hovered: Option<usize>,
@@ -90,6 +92,7 @@ impl Default for NavigationBar {
 			inactive_color: None,
 			show_top_divider: true,
 			on_changed: None,
+			on_reselect: None,
 			indicator_x: RefCell::new(Animated::new(0.0)),
 			hovered: None,
 			pressed: None,
@@ -137,6 +140,9 @@ impl NavigationBar {
 			return;
 		}
 		if self.selected == index {
+			if emit && let Some(cb) = &mut self.on_reselect {
+				cb.call1(index);
+			}
 			return;
 		}
 		self.selected = index;
@@ -442,16 +448,16 @@ impl Widget for NavigationBar {
 	}
 
 	fn is_method(&self, name: &str) -> bool {
-		name == "on_changed"
+		matches!(name, "on_changed" | "on_reselect")
 	}
 
 	fn bind_method(&mut self, method_name: &str, callback: MethodCallback) -> bool {
-		if method_name == "on_changed" {
-			self.on_changed = Some(callback);
-			true
-		} else {
-			false
+		match method_name {
+			"on_changed" => self.on_changed = Some(callback),
+			"on_reselect" => self.on_reselect = Some(callback),
+			_ => return false,
 		}
+		true
 	}
 }
 
@@ -555,6 +561,11 @@ impl NavigationBarBuilder {
 		self
 	}
 
+	pub fn on_reselect<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
+		self.inner.on_reselect = Some(MethodCallback::new(callback));
+		self
+	}
+
 	pub fn build(self) -> NavigationBar {
 		self.inner
 	}
@@ -572,6 +583,28 @@ mod tests {
 	use super::*;
 	use nimbus_core::UiTree;
 	use std::sync::{Arc, Mutex};
+
+	#[test]
+	fn a_tap_on_the_open_page_is_told_too() {
+		let log = Arc::new(Mutex::new(Vec::new()));
+		let (changed, again) = (log.clone(), log.clone());
+		let mut tree = UiTree::new();
+		let id = tree.insert_root(
+			NavigationBar::builder()
+				.labels(["Alarm", "Clock"])
+				.on_changed(move |index: usize| changed.lock().unwrap().push(("changed", index)))
+				.on_reselect(move |index: usize| again.lock().unwrap().push(("again", index)))
+				.build(),
+		);
+		tree.layout_all(Vec2::new(200.0, 68.0));
+		for x in [50.0, 150.0, 150.0] {
+			for state in [ButtonState::Pressed, ButtonState::Released] {
+				tree.dispatch_pointer_button(MouseButton::Left, state, Vec2::new(x, 34.0));
+			}
+		}
+		tree.get_widget_mut::<NavigationBar>(id).unwrap().set_selected(1, false, false);
+		assert_eq!(*log.lock().unwrap(), [("again", 0), ("changed", 1), ("again", 1)]);
+	}
 
 	#[test]
 	fn slot_hit_test_and_pointer_selection() {

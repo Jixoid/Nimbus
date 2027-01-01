@@ -96,7 +96,7 @@ pub use responsive::{MaxWidth, ResponsiveGrid, ResponsiveGridBuilder, SizeClass}
 pub use safe_area::{SafeArea, SafeAreaBuilder};
 pub use scroll::{ScrollState, ScrollView, ScrollViewBuilder};
 pub use skeleton::{Skeleton, SkeletonBuilder, SkeletonShape};
-pub use slider::{Slider, SliderBuilder};
+pub use slider::{Slider, SliderBuilder, ValueFormat};
 pub use spacer::{Spacer, SpacerBuilder};
 pub use spinbox::{FloatSpinBox, FloatSpinBoxBuilder, SpinBox, SpinBoxBuilder};
 pub use spinner::{Spinner, SpinnerBuilder};

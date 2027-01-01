@@ -13,9 +13,11 @@ use nimbus_core::{Role, Semantics};
 use nimbus_core::{
 	BoxConstraints, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, PropertyCtx, PropertyValue, Widget,
 };
-use nimbus_math::{Color, Vec2};
+use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
+
+use crate::icon_button::IconDrawer;
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -33,6 +35,10 @@ pub struct Button {
 	pub font: Option<FontId>,
 	pub font_size: f32,
 	pub padding: Vec2<f32>,
+	/// Before the label, in its color.
+	pub icon: Option<IconDrawer>,
+	pub icon_size: f32,
+	pub icon_gap: f32,
 	pub on_click: Option<MethodCallback>,
 }
 
@@ -44,7 +50,21 @@ impl Default for Button {
 			font: None,
 			font_size: 15.0,
 			padding: Vec2::new(16.0, 8.0),
+			icon: None,
+			icon_size: 18.0,
+			icon_gap: 8.0,
 			on_click: None,
+		}
+	}
+}
+
+impl Button {
+	/// What the icon takes of the width, with the gap to the label.
+	fn icon_width(&self) -> f32 {
+		match self.icon {
+			Some(_) if self.label.is_empty() => self.icon_size,
+			Some(_) => self.icon_size + self.icon_gap,
+			None => 0.0,
 		}
 	}
 }
@@ -57,7 +77,8 @@ impl Widget for Button {
 
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
 		let (text_w, text_h) = ctx.measure_text_with_font(&self.label, self.font, self.font_size);
-		let width = text_w + self.padding.x * 2.0;
+		let width = self.icon_width() + text_w + self.padding.x * 2.0;
+		let text_h = if self.icon.is_some() { text_h.max(self.icon_size) } else { text_h };
 		let height = text_h + self.padding.y * 2.0;
 		constraints.constrain(Vec2::new(width.ceil(), height.ceil()))
 	}
@@ -157,9 +178,15 @@ impl Widget for Button {
 		canvas.draw(shape);
 
 		let font = Font::of(self.font, self.font_size);
-		let label = font.fit(&self.label, ctx.bounds.width() - 8.0);
+		let icon_width = self.icon_width();
+		let label = font.fit(&self.label, ctx.bounds.width() - 8.0 - icon_width);
 		let (text_w, text_h) = font.measure_text(&label);
-		let text_x = ctx.bounds.x() + (ctx.bounds.width() - text_w) * 0.5;
+		let start = ctx.bounds.x() + (ctx.bounds.width() - icon_width - text_w) * 0.5;
+		if let Some(draw_icon) = &self.icon {
+			let top = ctx.bounds.center().y - self.icon_size * 0.5;
+			draw_icon(ctx, canvas, Rect::new(start, top, self.icon_size, self.icon_size), fg_color);
+		}
+		let text_x = start + icon_width;
 		let text_y = ctx.bounds.y() + (ctx.bounds.height() - text_h) * 0.5;
 
 		canvas.draw(TextShape::new(&label, font, self.font_size, Vec2::new(text_x, text_y), fg_color));
@@ -279,6 +306,23 @@ impl ButtonBuilder {
 		self
 	}
 
+	/// Drawn before the label, in its color. A button with only an icon needs
+	/// [`UiTree::set_accessible_name`](nimbus_core::UiTree::set_accessible_name).
+	pub fn icon(mut self, drawer: impl Fn(&DrawCtx, &mut Canvas2D, Rect<f32>, Color) + Send + 'static) -> Self {
+		self.inner.icon = Some(Box::new(drawer));
+		self
+	}
+
+	pub fn icon_size(mut self, size: f32) -> Self {
+		self.inner.icon_size = size;
+		self
+	}
+
+	pub fn icon_gap(mut self, gap: f32) -> Self {
+		self.inner.icon_gap = gap;
+		self
+	}
+
 	pub fn on_click<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
 		self.inner.on_click = Some(MethodCallback::new(callback));
 		self
@@ -292,5 +336,29 @@ impl ButtonBuilder {
 impl From<ButtonBuilder> for Button {
 	fn from(builder: ButtonBuilder) -> Self {
 		builder.build()
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use nimbus_core::UiTree;
+
+	#[test]
+	fn an_icon_makes_room_for_itself() {
+		let size = |button: ButtonBuilder| {
+			let mut tree = UiTree::new();
+			let root = tree.insert_root(crate::Stack::default());
+			let id = tree.insert_child(root, button.build());
+			tree.layout_all(Vec2::new(400.0, 300.0));
+			tree.bounds(id).size()
+		};
+		let with_icon = |label: &str| Button::builder().text(label).icon(|_, _, _, _| {}).icon_size(40.0).icon_gap(10.0);
+		let (plain, icon) = (size(Button::builder().text("Start")), size(with_icon("Start")));
+		assert!((icon.x - plain.x - 50.0).abs() <= 1.0);
+		assert!(plain.y < 56.0);
+		assert_eq!(icon.y, 56.0);
+		assert_eq!(size(with_icon("")), Vec2::new(72.0, 56.0), "without a label there is no gap");
 	}
 }

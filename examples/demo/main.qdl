@@ -219,6 +219,13 @@ root qstd::vbox {
         min: 0
         max: 100
       }
+      node qstd::slider {
+        label: "Volume"
+        show_value: true
+        value: 60
+        min: 0
+        max: 100
+      }
       node qstd::interval {
         pos1: 25
         pos2: 75
@@ -228,6 +235,11 @@ root qstd::vbox {
 
       node qstd::choice {
         tabs: ["cho1", "cho2", "cho3"]
+      }
+      node qstd::choice {
+        tabs: ["System", "Light", "Dark"]
+        height: 44
+        expand: true
       }
       node qstd::tabs {
         tabs: ["tab1", "tab2", "tab3"]

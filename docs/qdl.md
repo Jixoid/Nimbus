@@ -260,6 +260,9 @@ A text, or `{ title, id, subtitle, trailing, badge }`.
 | `min` | number |
 | `max` | number |
 | `step` | number |
+| `label` | text above the track, at the left |
+| `show_value` | true/false; above the track, at the right |
+| `font_size` | number |
 
 | Method | Called with |
 | --- | --- |
@@ -305,9 +308,11 @@ A text, or `{ title, id, subtitle, trailing, badge }`.
 
 | Property | Value |
 | --- | --- |
-| `tabs` | list of texts |
+| `tabs` | list of texts; those that do not fit are shortened |
 | `tab_id` | number |
 | `font_size` | number |
+| `height` | number |
+| `expand` | true/false; takes all the width, with equal parts where the texts allow it |
 
 | Method | Called with |
 | --- | --- |
@@ -435,6 +440,7 @@ A text, or `{ title, id, subtitle, trailing, badge }`.
 | Method | Called with |
 | --- | --- |
 | `on_changed` | index |
+| `on_reselect` | index |
 
 ### `qstd::titlebar`
 

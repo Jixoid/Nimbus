@@ -14,16 +14,26 @@ use nimbus_core::{
 	Animated, BoxConstraints, ButtonState, Direction, DrawCtx, EventCtx, EventResponse, InputEvent, IntoMethod, LayoutCtx, MethodCallback, MouseButton,
 	PropertyCtx, PropertyValue, Spring, Widget,
 };
-use nimbus_math::{Rect, Vec2};
+use nimbus_math::{Color, Rect, Vec2};
 use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
+use crate::icon_button::IconDrawer;
 
+
+/// Options beside each other, one of which is chosen. Labels that do not fit are shortened, the longest first.
 pub struct Choice {
 	pub tabs: Vec<String>,
 	pub tab_id: i32,
+	/// Drawn before the label of the tab with the same index. May be shorter than `tabs`.
+	pub icons: Vec<Option<IconDrawer>>,
+	pub icon_size: f32,
 	pub font: Option<FontId>,
 	pub font_size: f32,
+	/// The default suits a mouse. A finger wants 40 or more.
+	pub height: f32,
+	/// Takes all the width there is, with options that are equally wide where the labels allow it.
+	pub expand: bool,
 	pub on_changed: Option<MethodCallback>,
 
 	indicator: RefCell<Animated<Rect<f32>>>,
@@ -37,8 +47,12 @@ impl Default for Choice {
 		Self {
 			tabs: Vec::new(),
 			tab_id: 0,
+			icons: Vec::new(),
+			icon_size: 18.0,
 			font: None,
 			font_size: 14.0,
+			height: 28.0,
+			expand: false,
 			on_changed: None,
 			indicator: RefCell::new(Animated::new(Rect::ZERO)),
 			hovered_tab: None,
@@ -48,43 +62,92 @@ impl Default for Choice {
 	}
 }
 
-impl Choice {
-	pub fn local_tab_rect(&self, height: f32, index: usize) -> Option<Rect<f32>> {
-		let mut x_off = -10.0;
+/// Between two options.
+const GAP: f32 = 4.0;
+/// Beside what is in an option.
+const PADDING: f32 = 6.0;
+const ICON_GAP: f32 = 6.0;
 
-		for (i, tab) in self.tabs.iter().enumerate() {
-			x_off += 16.0;
-			let (tab_w, _) = Font::of(self.font, self.font_size).measure_text(tab);
-			if i == index {
-				return Some(Rect::new(x_off - 6.0, 0.0, tab_w + 12.0, height));
-			}
-			x_off += tab_w;
+impl Choice {
+	fn icon(&self, index: usize) -> Option<&IconDrawer> {
+		self.icons.get(index)?.as_ref()
+	}
+
+	/// What the icon of an option takes of its width, with the gap to the label.
+	fn icon_width(&self, index: usize) -> f32 {
+		match self.icon(index) {
+			Some(_) if self.tabs[index].is_empty() => self.icon_size,
+			Some(_) => self.icon_size + ICON_GAP,
+			None => 0.0,
 		}
-		None
+	}
+
+	/// How wide each option wants to be.
+	fn natural_widths(&self) -> Vec<f32> {
+		let font = Font::of(self.font, self.font_size);
+		let width = |(i, tab): (usize, &String)| self.icon_width(i) + font.measure_text(tab).0 + PADDING * 2.0;
+		self.tabs.iter().enumerate().map(width).collect()
+	}
+
+	/// The left edge and the width of each option, in a widget that is `width` wide.
+	fn segments(&self, width: f32) -> Vec<(f32, f32)> {
+		let mut widths = self.natural_widths();
+		if widths.is_empty() {
+			return Vec::new();
+		}
+		let count = widths.len() as f32;
+		let room = (width - GAP * (count - 1.0)).max(0.0);
+		let wanted: f32 = widths.iter().sum();
+		let share = room / count;
+		// A width that went through a layout may have lost a little.
+		if wanted > room + 0.5 {
+			let most = most_for_each(&widths, room);
+			widths.iter_mut().for_each(|width| *width = width.min(most));
+		} else if self.expand && widths.iter().all(|width| *width <= share) {
+			widths.fill(share);
+		} else if self.expand {
+			widths.iter_mut().for_each(|width| *width += (room - wanted).max(0.0) / count);
+		}
+		let mut x = 0.0;
+		widths
+			.into_iter()
+			.map(|width| {
+				let segment = (x, width);
+				x += width + GAP;
+				segment
+			})
+			.collect()
+	}
+
+	/// The option in a widget of this height, as wide as it was drawn the last time.
+	pub fn local_tab_rect(&self, height: f32, index: usize) -> Option<Rect<f32>> {
+		let drawn = self.last_bounds.get().width();
+		let width = if drawn > 0.0 { drawn } else { f32::INFINITY };
+		self.local_rect(Vec2::new(width, height), index)
+	}
+
+	fn local_rect(&self, size: Vec2<f32>, index: usize) -> Option<Rect<f32>> {
+		let width = if size.x.is_finite() { size.x } else { self.natural_width() };
+		let &(x, width) = self.segments(width).get(index)?;
+		Some(Rect::new(x, 0.0, width, size.y))
+	}
+
+	fn natural_width(&self) -> f32 {
+		let widths = self.natural_widths();
+		widths.iter().sum::<f32>() + GAP * widths.len().saturating_sub(1) as f32
 	}
 
 	pub fn tab_rect(&self, bounds: Rect<f32>, index: usize) -> Option<Rect<f32>> {
 		self
-			.local_tab_rect(bounds.height(), index)
+			.local_rect(bounds.size(), index)
 			.map(|r| Rect::new(bounds.x() + r.x(), bounds.y() + r.y(), r.width(), r.height()))
 	}
 
+	/// The option at `x`, or the one beside the gap there.
 	pub fn tab_at_x(&self, bounds: Rect<f32>, x: f32) -> Option<usize> {
-		let mut x_off = bounds.x() - 10.0;
-
-		for (i, tab) in self.tabs.iter().enumerate() {
-			x_off += 16.0;
-			let (tab_w, _) = Font::of(self.font, self.font_size).measure_text(tab);
-			let tab_start = x_off - 6.0;
-			let tab_end = x_off + tab_w + 6.0;
-
-			if x >= tab_start && x <= tab_end {
-				return Some(i);
-			}
-
-			x_off += tab_w;
-		}
-		None
+		let x = x - bounds.x();
+		let is_at = |&(start, width): &(f32, f32)| x >= start - GAP * 0.5 && x <= start + width + GAP * 0.5;
+		self.segments(bounds.width()).iter().position(is_at)
 	}
 
 	fn select(&mut self, index: usize) {
@@ -93,14 +156,9 @@ impl Choice {
 		}
 		self.tab_id = index as i32;
 		let bounds = self.last_bounds.get();
-		let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
-		if let Some(target_local) = self.local_tab_rect(h, index) {
-			let mut ind = self.indicator.borrow_mut();
-			if *ind.target() == Rect::ZERO {
-				ind.snap_to(target_local);
-			} else {
-				ind.set_target_spring(target_local, Spring::INTERACTIVE);
-			}
+		// Before it was drawn, there is nowhere to come from.
+		if let Some(target) = self.local_rect(bounds.size(), index).filter(|_| bounds.width() > 0.0) {
+			self.indicator.get_mut().set_target_spring(target, Spring::INTERACTIVE);
 		}
 		if let Some(cb) = &mut self.on_changed {
 			cb.call2(self.tab_id, self.tabs[index].clone());
@@ -108,85 +166,85 @@ impl Choice {
 	}
 }
 
+impl Choice {
+	fn draw_options(&self, ctx: &DrawCtx, canvas: &mut Canvas2D, segments: &[(f32, f32)], role: MonetRole) {
+		let (bounds, color) = (ctx.bounds, ctx.theme.monet[role]);
+		let font = Font::of(self.font, self.font_size);
+		for (i, (tab, &(x, width))) in self.tabs.iter().zip(segments).enumerate() {
+			let icon_width = self.icon_width(i);
+			let label = font.fit(tab, (width - PADDING * 2.0 - icon_width).max(0.0));
+			let (text_w, text_h) = font.measure_text(&label);
+			let start = bounds.x() + x + (width - icon_width - text_w) * 0.5;
+			if let Some(draw_icon) = self.icon(i) {
+				let top = bounds.center().y - self.icon_size * 0.5;
+				draw_icon(ctx, canvas, Rect::new(start, top, self.icon_size, self.icon_size), color);
+			}
+			let at = Vec2::new(start + icon_width, bounds.y() + (bounds.height() - text_h) * 0.5);
+			canvas.draw(TextShape::new(&label, font, self.font_size, at, color));
+		}
+	}
+}
+
+/// The width that no option may be wider than, so that all of them fit in `room`. Those that want less keep what they have.
+fn most_for_each(widths: &[f32], room: f32) -> f32 {
+	let mut sorted = widths.to_vec();
+	sorted.sort_by(f32::total_cmp);
+	let mut left = room;
+	for (i, width) in sorted.iter().enumerate() {
+		let share = left / (sorted.len() - i) as f32;
+		if *width > share {
+			return share;
+		}
+		left -= width;
+	}
+	f32::INFINITY
+}
+
 impl Widget for Choice {
 	fn semantics(&self) -> Option<Semantics> {
 		Some(Semantics::new(Role::Tabs, "").item(self.tabs.iter().map(String::as_str), usize::try_from(self.tab_id).ok()))
 	}
 
-	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
-		let mut total_w = -3.0f32;
-		for tab in &self.tabs {
-			let (w, _) = ctx.measure_text_with_font(tab, self.font, self.font_size);
-			total_w += w + 16.0;
-		}
-		let height = 28.0;
-		constraints.constrain(Vec2::new(total_w.max(0.0).ceil(), height))
+	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
+		let width = if self.expand && constraints.max_width.is_finite() {
+			constraints.max_width
+		} else {
+			self.natural_width().ceil()
+		};
+		constraints.constrain(Vec2::new(width, self.height))
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
 		self.last_bounds.set(ctx.bounds);
-		let theme = ctx.theme;
-		let monet = &theme.monet;
+		let monet = &ctx.theme.monet;
 		let bounds = ctx.bounds;
+		let radius = ctx.theme.radius.large.min(bounds.height() * 0.5);
 
-		let track_radius = theme.radius.large.min(bounds.height() * 0.5);
+		canvas.draw(RectShape::new(bounds, monet[MonetRole::SurfaceContainerHigh]).radius(radius));
 
-		canvas.draw(RectShape::new(bounds, monet[MonetRole::SurfaceContainerHigh]).radius(track_radius));
+		let segments = self.segments(bounds.width());
+		self.draw_options(ctx, canvas, &segments, MonetRole::OnSurface);
 
-		// Animate indicator pill sliding/morphing
-		let cur_local_pill = self.indicator.borrow().value();
-		if self.indicator.borrow().is_animating() {
-			ctx.request_redraw();
-		}
-
-		let pill_radius = track_radius;
-
-		let pill_rect = if cur_local_pill != Rect::ZERO {
-			Some(Rect::new(
-				bounds.x() + cur_local_pill.x(),
-				bounds.y() + cur_local_pill.y(),
-				cur_local_pill.width(),
-				cur_local_pill.height(),
-			))
-		} else if let Some(target_local) = self.local_tab_rect(bounds.height(), self.tab_id as usize) {
-			self.indicator.borrow_mut().snap_to(target_local);
-			Some(Rect::new(
-				bounds.x() + target_local.x(),
-				bounds.y() + target_local.y(),
-				target_local.width(),
-				target_local.height(),
-			))
-		} else {
-			None
-		};
-
-		let font = Font::of(self.font, self.font_size);
-
-		// 1. Draw all labels in unselected color (OnSurface) on the track
-		let mut x_off = bounds.x() - 10.0;
-		let mut label_positions = Vec::with_capacity(self.tabs.len());
-		for tab in &self.tabs {
-			x_off += 16.0;
-			let (tab_w, tab_h) = Font::of(self.font, self.font_size).measure_text(tab);
-			let text_y = bounds.y() + (bounds.height() - tab_h) * 0.5;
-			let pos = Vec2::new(x_off, text_y);
-			label_positions.push((pos, tab_w));
-			canvas.draw(TextShape::new(tab, font, self.font_size, pos, monet[MonetRole::OnSurface]));
-			x_off += tab_w;
-		}
-
-		// 2. Draw sliding indicator pill on top, then mask OnPrimary labels inside the pill
-		if let Some(pill) = pill_rect {
-			canvas.draw(RectShape::new(pill, monet[MonetRole::Primary]).radius(pill_radius).noise(0.15));
-
-			canvas.push_clip(pill);
-			for (tab, &(pos, tab_w)) in self.tabs.iter().zip(&label_positions) {
-				if pos.x + tab_w >= pill.x() && pos.x <= pill.max.x {
-					canvas.draw(TextShape::new(tab, font, self.font_size, pos, monet[MonetRole::OnPrimary]));
-				}
+		// The chosen one: a pill that slides, with the same options in another color in it.
+		let Some(&(x, width)) = usize::try_from(self.tab_id).ok().and_then(|index| segments.get(index)) else { return };
+		let pill = {
+			let target = Rect::new(x, 0.0, width, bounds.height());
+			let mut indicator = self.indicator.borrow_mut();
+			let now = *indicator.target();
+			// On the first frame, and when the options or the width changed.
+			if (now.min.x - target.min.x).abs() > 0.5 || (now.max.x - target.max.x).abs() > 0.5 || (now.max.y - target.max.y).abs() > 0.5 {
+				indicator.snap_to(target);
 			}
-			canvas.pop_clip();
-		}
+			if indicator.is_animating() {
+				ctx.request_redraw();
+			}
+			let at = indicator.value();
+			Rect::new(bounds.x() + at.x(), bounds.y() + at.y(), at.width(), at.height())
+		};
+		canvas.draw(RectShape::new(pill, monet[MonetRole::Primary]).radius(radius).noise(0.15));
+		canvas.push_clip(pill);
+		self.draw_options(ctx, canvas, &segments, MonetRole::OnPrimary);
+		canvas.pop_clip();
 	}
 
 	fn focusable(&self) -> bool {
@@ -280,24 +338,11 @@ impl Widget for Choice {
 					}
 				}
 				self.tabs = list;
-				let bounds = self.last_bounds.get();
-				let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
-				if let Some(target_local) = self.local_tab_rect(h, self.tab_id as usize) {
-					self.indicator.borrow_mut().snap_to(target_local);
-				}
 			}
-			"tab_id" => {
-				let new_id = value.expect_f32()? as i32;
-				if self.tab_id != new_id {
-					self.tab_id = new_id;
-					let bounds = self.last_bounds.get();
-					let h = if bounds != Rect::ZERO { bounds.height() } else { 28.0 };
-					if let Some(target_local) = self.local_tab_rect(h, new_id as usize) {
-						self.indicator.borrow_mut().snap_to(target_local);
-					}
-				}
-			}
+			"tab_id" => self.tab_id = value.expect_f32()? as i32,
 			"font_size" => self.font_size = value.expect_f32()?,
+			"height" => self.height = value.expect_f32()?,
+			"expand" => self.expand = value.expect_bool()?,
 			_ => return Err(nimbus_core::PropertyError::NotFound),
 		}
 		Ok(())
@@ -348,6 +393,33 @@ impl ChoiceBuilder {
 		self
 	}
 
+	/// Another option, with an icon before its label.
+	pub fn icon_tab(
+		mut self,
+		tab: impl Into<String>,
+		drawer: impl Fn(&DrawCtx, &mut Canvas2D, Rect<f32>, Color) + Send + 'static,
+	) -> Self {
+		self.inner.icons.resize_with(self.inner.tabs.len(), || None);
+		self.inner.icons.push(Some(Box::new(drawer)));
+		self.inner.tabs.push(tab.into());
+		self
+	}
+
+	pub fn icon_size(mut self, size: f32) -> Self {
+		self.inner.icon_size = size;
+		self
+	}
+
+	pub fn height(mut self, height: f32) -> Self {
+		self.inner.height = height;
+		self
+	}
+
+	pub fn expand(mut self, expand: bool) -> Self {
+		self.inner.expand = expand;
+		self
+	}
+
 	pub fn tab_id(mut self, tab_id: i32) -> Self {
 		self.inner.tab_id = tab_id;
 		self
@@ -369,9 +441,6 @@ impl ChoiceBuilder {
 	}
 
 	pub fn build(self) -> Choice {
-		if let Some(target_local) = self.inner.local_tab_rect(28.0, self.inner.tab_id as usize) {
-			self.inner.indicator.borrow_mut().snap_to(target_local);
-		}
 		self.inner
 	}
 }
@@ -379,5 +448,82 @@ impl ChoiceBuilder {
 impl From<ChoiceBuilder> for Choice {
 	fn from(builder: ChoiceBuilder) -> Self {
 		builder.build()
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use nimbus_core::UiTree;
+	use std::sync::{Arc, Mutex};
+
+	const LABELS: [&str; 3] = ["Off", "A much longer label", "On"];
+
+	/// Where the options are in a widget that is at most this wide.
+	fn rects(choice: ChoiceBuilder, most: f32) -> Vec<Rect<f32>> {
+		let mut tree = UiTree::new();
+		let root = tree.insert_root(crate::Stack::default());
+		let id = tree.insert_child(root, choice.build());
+		tree.layout_all(Vec2::new(most, 100.0));
+		let (bounds, choice) = (tree.bounds(id), tree.get_widget::<Choice>(id).unwrap());
+		let rects: Vec<_> = (0..choice.tabs.len()).map(|i| choice.tab_rect(bounds, i).unwrap()).collect();
+		assert!(rects.last().unwrap().max.x <= bounds.max.x + 0.5, "it all fits");
+		for (i, rect) in rects.iter().enumerate() {
+			assert_eq!(choice.tab_at_x(bounds, rect.center().x), Some(i));
+		}
+		rects
+	}
+
+	#[test]
+	fn options_are_as_wide_as_their_labels() {
+		let rects = rects(Choice::builder().tabs(LABELS), 1000.0);
+		assert!(rects[1].width() > rects[0].width() * 2.0);
+		assert_eq!(rects[0].height(), 28.0);
+	}
+
+	#[test]
+	fn options_share_the_whole_width_when_they_expand() {
+		let widths = |most: f32| rects(Choice::builder().tabs(LABELS).expand(true).height(44.0), most).iter().map(Rect::width).collect::<Vec<_>>();
+		for width in widths(608.0) {
+			assert!((width - 200.0).abs() < 0.01);
+		}
+		// Here a third is too little for the long one, which takes from the others what they do not need.
+		let uneven = widths(260.0);
+		assert!(uneven[1] > uneven[0] && (uneven.iter().sum::<f32>() - 252.0).abs() < 0.01);
+	}
+
+	#[test]
+	fn only_labels_that_are_too_long_are_shortened() {
+		let (natural, tight) = (rects(Choice::builder().tabs(LABELS), 1000.0), rects(Choice::builder().tabs(LABELS), 120.0));
+		assert_eq!(tight[0].width(), natural[0].width());
+		assert!((tight[2].width() - natural[2].width()).abs() < 0.01);
+		assert!(tight[1].width() < natural[1].width());
+		rects(Choice::builder().tabs(LABELS), 10.0);
+	}
+
+	#[test]
+	fn an_icon_belongs_to_the_option_that_it_came_with() {
+		let plain = rects(Choice::builder().tab("Day").tab("Night"), 1000.0);
+		let icons = rects(Choice::builder().tab("Day").icon_tab("Night", |_, _, _, _| {}), 1000.0);
+		assert_eq!(plain[0], icons[0]);
+		assert!((icons[1].width() - plain[1].width() - 24.0).abs() < 0.01);
+	}
+
+	#[test]
+	fn a_tap_chooses_also_between_two_options() {
+		let log = Arc::new(Mutex::new(Vec::new()));
+		let chosen = log.clone();
+		let mut tree = UiTree::new();
+		let on_changed = move |index: i32, label: String| chosen.lock().unwrap().push((index, label));
+		let id = tree.insert_root(Choice::builder().tabs(["A", "B"]).expand(true).on_changed(on_changed).build());
+		tree.layout_all(Vec2::new(204.0, 44.0));
+		tree.get_widget::<Choice>(id).unwrap().last_bounds.set(Rect::new(0.0, 0.0, 204.0, 44.0));
+		for x in [150.0, 101.0, 103.0] {
+			for state in [ButtonState::Pressed, ButtonState::Released] {
+				tree.dispatch_pointer_button(MouseButton::Left, state, Vec2::new(x, 20.0));
+			}
+		}
+		assert_eq!(*log.lock().unwrap(), [(1, "B".into()), (0, "A".into()), (1, "B".into())]);
 	}
 }

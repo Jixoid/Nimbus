@@ -16,15 +16,26 @@ use nimbus_core::{
 	Widget,
 };
 use nimbus_math::{Rect, Vec2};
-use nimbus_render2d::{Canvas2D, RectShape};
+use nimbus_render2d::{Canvas2D, Font, FontId, RectShape, TextShape};
 use nimbus_theme::MonetRole;
 
 
+pub type ValueFormat = Box<dyn Fn(f32) -> String + Send>;
+
+/// Picks a number between two limits. With a [`label`](Self::label) or [`show_value`](Self::show_value) it has a line of text
+/// above the track, the label at the left and the value at the right.
 pub struct Slider {
 	pub value: f32,
 	pub min: f32,
 	pub max: f32,
 	pub step: Option<f32>,
+	/// What it is for; also for a screen reader.
+	pub label: String,
+	pub show_value: bool,
+	/// How the value is written, for instance with a unit. Else it is a number with the decimals of `step`.
+	pub format: Option<ValueFormat>,
+	pub font: Option<FontId>,
+	pub font_size: f32,
 	pub is_dragging: bool,
 	pub on_changed: Option<MethodCallback>,
 	drag_start_value: f32,
@@ -32,6 +43,38 @@ pub struct Slider {
 }
 
 impl Slider {
+	const TRACK_HEIGHT: f32 = 28.0;
+	const LABEL_GAP: f32 = 4.0;
+
+	/// The height of the text above the track, with the gap.
+	fn header_height(&self) -> f32 {
+		if self.label.is_empty() && !self.show_value {
+			return 0.0;
+		}
+		Font::of(self.font, self.font_size).measure_text("0").1.ceil() + Self::LABEL_GAP
+	}
+
+	/// The part of `bounds` that is dragged.
+	fn track(&self, bounds: Rect<f32>) -> Rect<f32> {
+		let header = self.header_height().min(bounds.height());
+		Rect::new(bounds.x(), bounds.y() + header, bounds.width(), bounds.height() - header)
+	}
+
+	/// The value as it is shown.
+	pub fn value_text(&self) -> String {
+		if let Some(format) = &self.format {
+			return format(self.value);
+		}
+		// A hundredth of the way is the smallest difference that is worth to be seen.
+		let step = self.step.filter(|step| *step > 0.0).unwrap_or((self.max - self.min).abs() * 0.01);
+		let is_whole = |decimals: &usize| {
+			let scaled = step * 10f32.powi(*decimals as i32);
+			scaled >= 0.999 && (self.step.is_none() || (scaled - scaled.round()).abs() < 0.001)
+		};
+		let decimals = if step > 0.0 { (0..3).find(is_whole).unwrap_or(3) } else { 0 };
+		format!("{:.decimals$}", self.value)
+	}
+
 	fn calculate_value_from_pos(&self, pos_x: f32) -> f32 {
 		let bounds = self.last_bounds.get();
 		if bounds.width() <= 0.0 {
@@ -63,6 +106,11 @@ impl Default for Slider {
 			min: 0.0,
 			max: 100.0,
 			step: None,
+			label: String::new(),
+			show_value: false,
+			format: None,
+			font: None,
+			font_size: 14.0,
 			is_dragging: false,
 			on_changed: None,
 			drag_start_value: 30.0,
@@ -74,7 +122,9 @@ impl Default for Slider {
 
 impl Widget for Slider {
 	fn semantics(&self) -> Option<Semantics> {
-		Some(Semantics::new(Role::Slider, "").number(self.value.into(), self.min.into(), self.max.into(), self.step.map(f64::from)))
+		let slider = Semantics::new(Role::Slider, self.label.as_str());
+		let slider = slider.number(self.value.into(), self.min.into(), self.max.into(), self.step.map(f64::from));
+		Some(if self.format.is_some() { slider.value(self.value_text()) } else { slider })
 	}
 
 	fn layout(&mut self, _ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
@@ -83,14 +133,29 @@ impl Widget for Slider {
 		} else {
 			160.0
 		};
-		constraints.constrain(Vec2::new(width, 28.0))
+		constraints.constrain(Vec2::new(width, self.header_height() + Self::TRACK_HEIGHT))
 	}
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
-		self.last_bounds.set(ctx.bounds);
+		let bounds = self.track(ctx.bounds);
+		self.last_bounds.set(bounds);
 
 		let monet = &ctx.theme.monet;
-		let bounds = ctx.bounds;
+		if bounds.y() > ctx.bounds.y() {
+			let font = Font::of(self.font, self.font_size);
+			let mut room = bounds.width();
+			if self.show_value {
+				let value = self.value_text();
+				let width = font.measure_text(&value).0;
+				let at = Vec2::new(bounds.max.x - width, ctx.bounds.y());
+				canvas.draw(TextShape::new(&value, font, self.font_size, at, monet[MonetRole::OnSurfaceVariant]));
+				room -= width + 8.0;
+			}
+			if !self.label.is_empty() {
+				let label = font.fit(&self.label, room.max(0.0));
+				canvas.draw(TextShape::new(&label, font, self.font_size, ctx.bounds.min, monet[MonetRole::OnSurface]));
+			}
+		}
 		let w = bounds.width();
 		let h = bounds.height();
 
@@ -154,8 +219,20 @@ impl Widget for Slider {
 	}
 
 	fn handle_event(&mut self, ctx: &mut EventCtx, event: &InputEvent) -> EventResponse {
-		self.last_bounds.set(ctx.bounds());
+		let track = self.track(ctx.bounds());
+		self.last_bounds.set(track);
 		match event {
+			// The text above the track is no part of it.
+			InputEvent::PointerButton {
+				state: ButtonState::Pressed,
+				position,
+				..
+			}
+			| InputEvent::Click { position }
+				if position.y < track.y() =>
+			{
+				EventResponse::Ignored
+			}
 			InputEvent::PointerButton {
 				button: MouseButton::Left,
 				state,
@@ -250,6 +327,9 @@ impl Widget for Slider {
 			"min" => self.min = value.expect_f32()?,
 			"max" => self.max = value.expect_f32()?,
 			"step" => self.step = Some(value.expect_f32()?),
+			"label" => self.label = value.expect_str()?.to_string(),
+			"show_value" => self.show_value = value.expect_bool()?,
+			"font_size" => self.font_size = value.expect_f32()?,
 			_ => return Err(nimbus_core::PropertyError::NotFound),
 		}
 		Ok(())
@@ -316,6 +396,33 @@ impl SliderBuilder {
 		self
 	}
 
+	pub fn label(mut self, label: impl Into<String>) -> Self {
+		self.inner.label = label.into();
+		self
+	}
+
+	pub fn show_value(mut self, show: bool) -> Self {
+		self.inner.show_value = show;
+		self
+	}
+
+	/// Shows the value, written like this.
+	pub fn format(mut self, format: impl Fn(f32) -> String + Send + 'static) -> Self {
+		self.inner.format = Some(Box::new(format));
+		self.inner.show_value = true;
+		self
+	}
+
+	pub fn font(mut self, font: FontId) -> Self {
+		self.inner.font = Some(font);
+		self
+	}
+
+	pub fn font_size(mut self, size: f32) -> Self {
+		self.inner.font_size = size;
+		self
+	}
+
 	pub fn on_changed<M, F: IntoMethod<M>>(mut self, callback: F) -> Self {
 		self.inner.on_changed = Some(MethodCallback::new(callback));
 		self
@@ -330,5 +437,52 @@ impl SliderBuilder {
 impl From<SliderBuilder> for Slider {
 	fn from(builder: SliderBuilder) -> Self {
 		builder.build()
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use nimbus_core::UiTree;
+
+	#[test]
+	fn only_the_track_below_the_label_is_dragged() {
+		let mut tree = UiTree::new();
+		let root = tree.insert_root(crate::Stack::default());
+		let plain = tree.insert_child(root, Slider::default());
+		let id = tree.insert_child(root, Slider::builder().label("Volume").show_value(true).value(20.0).build());
+		tree.layout_all(Vec2::new(200.0, 300.0));
+		assert_eq!(tree.bounds(plain).height(), 28.0);
+		let bounds = tree.bounds(id);
+		assert!(bounds.height() > 28.0 + 10.0);
+
+		let mut tap = |y: f32| {
+			for state in [ButtonState::Pressed, ButtonState::Released] {
+				tree.dispatch_pointer_button(MouseButton::Left, state, Vec2::new(150.0, y));
+			}
+			tree.get_widget::<Slider>(id).unwrap().value
+		};
+		assert_eq!(tap(bounds.y() + 4.0), 20.0);
+		assert_eq!(tap(bounds.max.y - 27.0), 75.0);
+	}
+
+	#[test]
+	fn the_value_has_the_decimals_that_matter() {
+		let text = |slider: SliderBuilder, value: f32| slider.value(value).build().value_text();
+		assert_eq!(text(Slider::builder(), 42.4), "42");
+		assert_eq!(text(Slider::builder().range(0.0, 1.0), 0.426), "0.43");
+		assert_eq!(text(Slider::builder().range(0.0, 2.0).step(0.25), 1.25), "1.25");
+		assert_eq!(text(Slider::builder().range(0.0, 2.0).step(0.5), 1.5), "1.5");
+		assert_eq!(text(Slider::builder().step(5.0), 25.0), "25");
+		assert_eq!(text(Slider::builder().range(3.0, 3.0), 3.0), "3");
+	}
+
+	#[test]
+	fn a_screen_reader_hears_the_label_and_the_written_value() {
+		let slider = Slider::builder().label("Snooze").value(5.0).format(|minutes| format!("{minutes} min")).build();
+		let semantics = slider.semantics().unwrap();
+		assert_eq!((semantics.name.as_str(), semantics.value.as_deref()), ("Snooze", Some("5 min")));
+		assert_eq!(semantics.number.unwrap().value, 5.0);
 	}
 }
