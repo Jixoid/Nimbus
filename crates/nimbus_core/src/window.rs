@@ -984,6 +984,14 @@ impl Window {
 		}
 	}
 
+	/// Shows or hides the keyboard of a phone for the widget that has the focus now. Needed after everything that may move the focus.
+	pub(crate) fn follow_focus(&mut self, force_show: bool) {
+		// The keyboard would move the text away under the finger.
+		if !matches!(self.touch.gesture, TouchGesture::Holding | TouchGesture::Handle) {
+			self.sync_ime(force_show);
+		}
+	}
+
 	fn sync_ime(&mut self, force_show: bool) {
 		let state = self.tree.focused_ime_state();
 		let next_type = state.as_ref().map(|s| s.input_type);
@@ -1229,10 +1237,7 @@ impl Window {
 		if self.process_tasks() {
 			redraw_needed = true;
 		}
-		// The keyboard would move the text away under the finger.
-		if !matches!(self.touch.gesture, TouchGesture::Holding | TouchGesture::Handle) {
-			self.sync_ime(retrigger_ime);
-		}
+		self.follow_focus(retrigger_ime);
 
 		if redraw_needed || self.tree.needs_redraw || self.tree.wants_layout() {
 			self.request_redraw();

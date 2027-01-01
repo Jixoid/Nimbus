@@ -796,7 +796,8 @@ impl ApplicationHandler for AppRunner {
 		let mut any_wants_back = false;
 		for window in self.windows.values_mut() {
 			window.set_system_insets(insets);
-			if !window.tree.task_queue.is_empty() || has_ime {
+			let has_tasks = !window.tree.task_queue.is_empty() || has_ime;
+			if has_tasks {
 				window.process_tasks();
 			}
 			let scale = window.scale_factor().max(1.0);
@@ -811,6 +812,10 @@ impl ApplicationHandler for AppRunner {
 					other => other,
 				};
 				window.dispatch_back(ev);
+			}
+			// No event of the window follows, which would do this.
+			if has_tasks || !back_events.is_empty() {
+				window.follow_focus(false);
 			}
 			if window.wants_back() {
 				any_wants_back = true;
