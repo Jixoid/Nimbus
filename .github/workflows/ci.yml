@@ -41,7 +41,9 @@ jobs:
         run: |
           gh release download "$MESA" -R mmozeiko/build-mesa -p "mesa-lavapipe-x64-$MESA.7z" -D "$RUNNER_TEMP"
           7z x "$RUNNER_TEMP/mesa-lavapipe-x64-$MESA.7z" -o"$RUNNER_TEMP/lavapipe"
-          echo "VK_DRIVER_FILES=$(cygpath -w "$RUNNER_TEMP/lavapipe/lvp_icd.x86_64.json")" >> "$GITHUB_ENV"
+          DRIVER="$(cygpath -w "$RUNNER_TEMP/lavapipe/lvp_icd.x86_64.json")"
+          # Not with VK_DRIVER_FILES, which the loader ignores for an administrator, as everything runs here.
+          MSYS_NO_PATHCONV=1 reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$DRIVER" /t REG_DWORD /d 0 /f
       # Without a device, the GPU tests would pass and check nothing.
       - run: cargo self-test
         env:
