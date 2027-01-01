@@ -123,7 +123,7 @@ root qstd::vbox {
   }
 
   node qstd::tabs "main_tabs" {
-    tabs: ["Components", "PurplePrint", "Gizmo", "Dock", "Timeline", "Inspector", "Drag & Drop", "Pen"]
+    tabs: ["Components", "PurplePrint", "Gizmo", "Dock", "Timeline", "Inspector", "Drag & Drop", "Pen", "Pickers"]
     on_changed: "SwitchPage"
   }
 
@@ -820,6 +820,105 @@ root qstd::vbox {
         accept: "os/files"
         effect: "copy"
         on_drop: "OnDndDrop"
+      }
+    }
+  }
+
+  node qstd::hbox "page_pickers" {
+    anchor: "fill"
+    visible: false
+    spacing: 10
+    paddings: 4
+    color: "transparent"
+
+    node qstd::vbox {
+      spacing: 16
+      paddings: 16
+      color: "monet(SurfaceContainerLow)"
+      corner_radius: 16
+      scrollable: true
+
+      node qstd::section_header {
+        title: "Time"
+        action: "Show all"
+      }
+      node qstd::time_picker {
+        hour: 7
+        minute: 30
+      }
+      node qstd::duration_picker {
+        seconds: 300
+        rows: 3
+      }
+      node qstd::wheel_picker {
+        items: ["Small", "Medium", "Large"]
+        selected: 1
+        rows: 3
+      }
+      node qstd::day_picker {
+        days: 31
+      }
+      node qstd::range_dial {
+        start: 1380
+        end: 420
+
+        node qstd::animated_number {
+          text: "08:00"
+          font_size: 32
+        }
+      }
+    }
+
+    node qstd::vbox {
+      spacing: 16
+      paddings: 16
+      color: "monet(SurfaceContainerLow)"
+      corner_radius: 16
+      scrollable: true
+
+      node qstd::search_field {
+        placeholder: "Search"
+      }
+      node qstd::date_picker {
+        year: 2027
+        month: 1
+        day: 15
+      }
+      node qstd::progress_ring {
+        value: 0.7
+        diameter: 140
+
+        node qstd::text {
+          text: "70 %"
+          font_size: 24
+        }
+      }
+      node qstd::settings_group {
+        title: "Alarms"
+
+        node qstd::settings_row {
+          title: "Volume rises slowly"
+          subtitle: "It starts quiet and is at its loudest after half a minute"
+          checked: true
+        }
+        node qstd::settings_row {
+          title: "Theme"
+
+          node qstd::choice {
+            tabs: ["System", "Dark", "Light"]
+            height: 40
+          }
+        }
+        node qstd::settings_row {
+          title: "Language"
+          value: "English"
+          chevron: true
+          on_click: "ShowToast"
+        }
+      }
+      node qstd::slide_to_act {
+        text: "Slide to turn off"
+        on_act: "ShowToast"
       }
     }
   }

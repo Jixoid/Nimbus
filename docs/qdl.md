@@ -810,3 +810,197 @@ No properties of its own.
 | `top` | number |
 | `right` | number |
 | `bottom` | number |
+
+### `qstd::wheel_picker`
+
+| Property | Value |
+| --- | --- |
+| `items` | list of texts |
+| `selected` | number, from 0 |
+| `wraps` | true/false; whether the first item comes after the last |
+| `unit` | text |
+| `rows` | number of items that show |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_changed` | `index`, `item` |
+
+### `qstd::time_picker`
+
+| Property | Value |
+| --- | --- |
+| `hour` | number from 0 to 23 |
+| `minute` | number |
+| `use_24h` | true/false |
+| `minute_step` | number |
+| `rows` | number of rows that show |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_changed` | `hour`, `minute` |
+
+### `qstd::duration_picker`
+
+| Property | Value |
+| --- | --- |
+| `seconds` | number, all of it |
+| `max_hours` | number; 0 leaves the hours out |
+| `has_seconds` | true/false |
+| `rows` | number of rows that show |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_changed` | `seconds` |
+
+### `qstd::date_picker`
+
+| Property | Value |
+| --- | --- |
+| `year` | number |
+| `month` | number from 1 to 12 |
+| `day` | number |
+| `first_day` | number: 0 is Monday, 6 is Sunday |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_changed` | `year`, `month`, `day` |
+
+### `qstd::day_picker`
+
+| Property | Value |
+| --- | --- |
+| `days` | number, the sum of 1 for Monday, 2 for Tuesday, 4 and so on up to 64 for Sunday |
+| `first_day` | number: 0 is Monday, 6 is Sunday |
+| `labels` | list of 7 texts, from Monday on |
+| `size` | number |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_changed` | `days` |
+
+### `qstd::range_dial`
+
+| Property | Value |
+| --- | --- |
+| `start` | number, in minutes since midnight |
+| `end` | number, in minutes since midnight |
+| `step` | number, in minutes |
+| `diameter` | number |
+| `thickness` | number |
+| `color` | color |
+
+| Method | Called with |
+| --- | --- |
+| `on_changed` | `start`, `end` |
+| `on_finished` | `start`, `end` |
+
+### `qstd::progress_ring`
+
+| Property | Value |
+| --- | --- |
+| `value` | number from 0 to 1 |
+| `marker` | number from 0 to 1 |
+| `diameter` | number |
+| `thickness` | number |
+| `color` | color |
+| `track_color` | color |
+
+### `qstd::animated_number`
+
+| Property | Value |
+| --- | --- |
+| `text` | text |
+| `is_still` | true/false |
+| `font_size` | number |
+| `color` | color |
+
+### `qstd::search_field`
+
+| Property | Value |
+| --- | --- |
+| `text` | text |
+| `placeholder` | text |
+| `height` | number |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_changed` | `text` |
+| `on_submit` | `text` |
+| `on_enter` | `text` |
+
+### `qstd::top_bar`
+
+| Property | Value |
+| --- | --- |
+| `title` | text |
+| `title_after` | number |
+| `height` | number |
+| `color` | color |
+| `font_size` | number |
+
+### `qstd::section_header`
+
+| Property | Value |
+| --- | --- |
+| `title` | text |
+| `action` | text |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_action` | nothing |
+
+### `qstd::settings_group`
+
+| Property | Value |
+| --- | --- |
+| `title` | text |
+| `color` | color |
+| `corner_radius` | number |
+| `font_size` | number |
+
+### `qstd::settings_row`
+
+| Property | Value |
+| --- | --- |
+| `title` | text |
+| `subtitle` | text |
+| `value` | text |
+| `chevron` | true/false |
+| `checked` | true/false; gives it a switch |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_click` | nothing |
+| `on_changed` | `checked` |
+
+### `qstd::swipe_to_dismiss`
+
+| Property | Value |
+| --- | --- |
+| `color` | color |
+| `corner_radius` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_dismissed` | nothing |
+
+### `qstd::slide_to_act`
+
+| Property | Value |
+| --- | --- |
+| `text` | text |
+| `height` | number |
+| `color` | color |
+| `font_size` | number |
+
+| Method | Called with |
+| --- | --- |
+| `on_act` | nothing |

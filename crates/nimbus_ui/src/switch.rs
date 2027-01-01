@@ -43,14 +43,64 @@ impl Default for Switch {
 	}
 }
 
+pub(crate) const SWITCH_SIZE: Vec2<f32> = Vec2::new(51.0, 26.0);
+
+/// The switch alone, which other widgets show too. `progress` goes from 0 to 1 when it is turned on.
+pub(crate) fn draw_switch(ctx: &DrawCtx, canvas: &mut Canvas2D, track: Rect<f32>, progress: &Animated<f32>) {
+	let monet = &ctx.theme.monet;
+	let t = progress.value();
+	if progress.is_animating() {
+		ctx.request_redraw();
+	}
+
+	let t_clamped = t.clamp(0.0, 1.0);
+	let active_bg = monet[MonetRole::Primary];
+	let inactive_bg = Color::TRANSPARENT;
+	let track_bg = inactive_bg.interpolate(&active_bg, t_clamped);
+
+	let border_color = if ctx.hovered {
+		monet[MonetRole::Primary]
+	} else {
+		monet[MonetRole::PrimaryOutline]
+	};
+	let border_w = (1.0 - t_clamped) * ctx.theme.stroke.thick;
+
+	let track_radius = ctx.theme.radius.large.min(track.height() * 0.5);
+	let mut track_shape = RectShape::new(track, track_bg).radius(track_radius);
+	if border_w > 0.05 {
+		track_shape = track_shape.border(border_color, border_w);
+	}
+	if t_clamped > 0.02 {
+		track_shape = track_shape.noise(0.15 * t_clamped);
+	}
+	canvas.draw(track_shape);
+
+	let inactive_thumb_x = track.x() + 6.0;
+	let active_thumb_x = track.x() + track.width() - 18.0 - 4.0;
+	let thumb_x = inactive_thumb_x.interpolate(&active_thumb_x, t);
+
+	let thumb_size = 14.0f32.interpolate(&18.0f32, t_clamped);
+	let thumb_y = track.y() + (track.height() - thumb_size) * 0.5;
+	let thumb_radius = thumb_size * 0.5;
+
+	let thumb_inactive_color = monet[MonetRole::Primary];
+	let thumb_active_color = monet[MonetRole::SurfaceContainerLow];
+	let thumb_color = thumb_inactive_color.interpolate(&thumb_active_color, t_clamped);
+
+	canvas.draw(
+		RectShape::new(Rect::new(thumb_x, thumb_y, thumb_size, thumb_size), thumb_color)
+			.radius(thumb_radius)
+			.noise(0.15 * (1.0 - t_clamped)),
+	);
+}
+
 impl Widget for Switch {
 	fn semantics(&self) -> Option<Semantics> {
 		Some(Semantics::new(Role::Switch, &self.label).on(self.checked))
 	}
 
 	fn layout(&mut self, ctx: &mut LayoutCtx, constraints: BoxConstraints) -> Vec2<f32> {
-		let switch_w = 51.0f32;
-		let switch_h = 26.0f32;
+		let Vec2 { x: switch_w, y: switch_h } = SWITCH_SIZE;
 
 		if self.label.is_empty() {
 			constraints.constrain(Vec2::new(switch_w, switch_h))
@@ -68,8 +118,7 @@ impl Widget for Switch {
 
 	fn draw(&self, ctx: &DrawCtx, canvas: &mut Canvas2D) {
 		let monet = &ctx.theme.monet;
-		let switch_w = 51.0f32;
-		let switch_h = 26.0f32;
+		let Vec2 { x: switch_w, y: switch_h } = SWITCH_SIZE;
 
 		let track_x = if self.label.is_empty() {
 			ctx.bounds.x()
@@ -77,52 +126,9 @@ impl Widget for Switch {
 			ctx.bounds.x() + ctx.bounds.width() - switch_w
 		};
 		let track_y = ctx.bounds.y() + (ctx.bounds.height() - switch_h) * 0.5;
-		let track_rect = Rect::new(track_x, track_y, switch_w, switch_h);
+		let track_rect = Rect::new(track_x, track_y, SWITCH_SIZE.x, SWITCH_SIZE.y);
 
-		let t = self.progress.value();
-		if self.progress.is_animating() {
-			ctx.request_redraw();
-		}
-
-		let t_clamped = t.clamp(0.0, 1.0);
-		let active_bg = monet[MonetRole::Primary];
-		let inactive_bg = Color::TRANSPARENT;
-		let track_bg = inactive_bg.interpolate(&active_bg, t_clamped);
-
-		let border_color = if ctx.hovered {
-			monet[MonetRole::Primary]
-		} else {
-			monet[MonetRole::PrimaryOutline]
-		};
-		let border_w = (1.0 - t_clamped) * ctx.theme.stroke.thick;
-
-		let track_radius = ctx.theme.radius.large.min(switch_h * 0.5);
-		let mut track_shape = RectShape::new(track_rect, track_bg).radius(track_radius);
-		if border_w > 0.05 {
-			track_shape = track_shape.border(border_color, border_w);
-		}
-		if t_clamped > 0.02 {
-			track_shape = track_shape.noise(0.15 * t_clamped);
-		}
-		canvas.draw(track_shape);
-
-		let inactive_thumb_x = track_x + 6.0;
-		let active_thumb_x = track_x + switch_w - 18.0 - 4.0;
-		let thumb_x = inactive_thumb_x.interpolate(&active_thumb_x, t);
-
-		let thumb_size = 14.0f32.interpolate(&18.0f32, t_clamped);
-		let thumb_y = track_y + (switch_h - thumb_size) * 0.5;
-		let thumb_radius = thumb_size * 0.5;
-
-		let thumb_inactive_color = monet[MonetRole::Primary];
-		let thumb_active_color = monet[MonetRole::SurfaceContainerLow];
-		let thumb_color = thumb_inactive_color.interpolate(&thumb_active_color, t_clamped);
-
-		canvas.draw(
-			RectShape::new(Rect::new(thumb_x, thumb_y, thumb_size, thumb_size), thumb_color)
-				.radius(thumb_radius)
-				.noise(0.15 * (1.0 - t_clamped)),
-		);
+		draw_switch(ctx, canvas, track_rect, &self.progress);
 
 		if !self.label.is_empty() {
 			let (_, text_h) = Font::of(self.font, self.font_size).measure_text(&self.label);

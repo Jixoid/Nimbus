@@ -41,6 +41,8 @@ pub struct Edit {
 	/// Enter only.
 	pub on_enter: Option<MethodCallback>,
 
+	/// For a widget that draws something around the text: room at the left and right, and no border.
+	pub(crate) inside: Option<(f32, f32)>,
 	scroll_x: Cell<f32>,
 	last_bounds: Cell<Rect<f32>>,
 	is_dragging: bool,
@@ -60,6 +62,7 @@ impl Default for Edit {
 			on_changed: None,
 			on_submit: None,
 			on_enter: None,
+			inside: None,
 			scroll_x: Cell::new(0.0),
 			last_bounds: Cell::new(Rect::ZERO),
 			is_dragging: false,
@@ -87,10 +90,11 @@ impl Edit {
 
 	fn text_area(&self, bounds: Rect<f32>) -> Rect<f32> {
 		let top = if self.title.is_empty() { 0.0 } else { 5.0 };
+		let (left, right) = self.inside.unwrap_or((PADDING, PADDING));
 		Rect::new(
-			bounds.x() + PADDING,
+			bounds.x() + left,
 			bounds.y() + top,
-			(bounds.width() - PADDING * 2.0).max(0.0),
+			(bounds.width() - left - right).max(0.0),
 			(bounds.height() - top).max(0.0),
 		)
 	}
@@ -152,11 +156,13 @@ impl Widget for Edit {
 
 		let stroke_w = ctx.theme.stroke.thick;
 		let border_radius = self.border_radius.unwrap_or(ctx.theme.radius.small);
-		canvas.draw(
-			RectShape::new(box_bounds, Color::TRANSPARENT)
-				.border(border_color, stroke_w)
-				.radius(border_radius),
-		);
+		if self.inside.is_none() {
+			canvas.draw(
+				RectShape::new(box_bounds, Color::TRANSPARENT)
+					.border(border_color, stroke_w)
+					.radius(border_radius),
+			);
+		}
 
 
 		if has_title {

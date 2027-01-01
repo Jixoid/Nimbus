@@ -636,6 +636,12 @@ impl UiTree {
 		while let Some(node) = next.and_then(|id| self.nodes.get_mut(id)) {
 			node.laid_out = None;
 			next = node.parent;
+			for follower in node.followers.clone() {
+				// One that is forgotten already ends this, also when two follow each other.
+				if self.nodes.get(follower).is_some_and(|node| node.laid_out.is_some()) {
+					self.forget_layout(follower);
+				}
+			}
 		}
 	}
 

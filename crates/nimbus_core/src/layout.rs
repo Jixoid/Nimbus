@@ -149,6 +149,16 @@ impl<'a> LayoutCtx<'a> {
 		self.tree.set_child_position(self.node_id, child_id, local_pos);
 	}
 
+	/// From now on this widget is laid out whenever `other` is, such as a bar that looks at how far a view beside it is
+	/// scrolled. `other` has to come first in the tree, or what the bar sees is from the last time.
+	pub fn follow(&mut self, other: ObjectID) {
+		if let Some(node) = self.tree.node_mut(other)
+			&& !node.followers.contains(&self.node_id)
+		{
+			node.followers.push(self.node_id);
+		}
+	}
+
 	pub fn set_clip_children(&mut self, clip: bool) {
 		self.tree.set_clip_children(self.node_id, clip);
 	}

@@ -116,6 +116,8 @@ pub struct NodeData {
 	/// What it was laid out with, also the [safe insets](crate::UiTree::safe_insets), and its size then. `None` when it or
 	/// something in it may have changed.
 	pub(crate) laid_out: Option<(BoxConstraints, Insets, Vec2<f32>)>,
+	/// Those that are laid out again whenever this one is.
+	pub(crate) followers: Vec<ObjectID>,
 }
 
 impl Default for NodeData {
@@ -135,6 +137,7 @@ impl Default for NodeData {
 			accessible_name: None,
 			translated: Vec::new(),
 			laid_out: None,
+			followers: Vec::new(),
 		}
 	}
 }
